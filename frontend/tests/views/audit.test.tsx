@@ -13,12 +13,15 @@ import {
   jwt,
 } from '../core/harness';
 
-// N8b — the activity register (S13/S17/S1/S2). `/v1/audit` is a parameterless,
-// admin-only endpoint. The view renders the durable metadata the endpoint now
-// carries: its own stable `event_id`, the verified `actor_name` (falling back to
-// the opaque `actor_id` when no name was captured), `action`, `event_kind`,
-// the free-text `detail`, and the legacy `job_id`, `trace_id` and `occurred_at`.
-// An explicit 403 is stated for a non-administrator, and an entry that does not
+// N8b — the activity register (S13/S17/S1/S2). `/v1/audit` is a parameterless
+// `GET` read, and the ratified D-C matrix answers it for viewer, analista and
+// admin (`odd/plan-produccion/16-producto-mandante.md`, row «Consultas `GET`»),
+// exactly as the Go role tests pin it (`roles_test.go`, `api_test.go`). The view
+// renders the durable metadata the endpoint now carries: its own stable
+// `event_id`, the verified `actor_name` (falling back to the opaque `actor_id`
+// when no name was captured), `action`, `event_kind`, the free-text `detail`, and
+// the legacy `job_id`, `trace_id` and `occurred_at`. A 403 is stated as what it
+// is — a token that declares none of the three roles — and an entry that does not
 // say WHAT happened and WHEN fails closed.
 //
 // The transport, storage and crypto are stubbed exactly as `tests/core/harness.ts`
@@ -136,9 +139,13 @@ test('the audit panel carries the durable event columns and no longer declares t
     'Ocurrido (occurred_at)',
   ]);
   expect(document.querySelector('.panel-note')?.textContent).toMatch(/identidad verificada/i);
+  // The standing note states the ratified access rule, not an administrators-only
+  // endpoint: the matrix answers «Consultas GET» for viewer, analista and admin.
+  expect(document.querySelector('.panel-note')?.textContent).toMatch(/viewer, analista y admin/i);
+  expect(document.querySelector('.panel-note')?.textContent).not.toMatch(/solo administradores/i);
 });
 
-test('the panel reads the parameterless admin endpoint once and renders the durable metadata verbatim', async () => {
+test('the panel reads the parameterless GET endpoint once and renders the durable metadata verbatim', async () => {
   await connect(ADMIN_TOKEN);
   render(<AuditView />);
 
@@ -213,6 +220,10 @@ test('the panel reads the parameterless admin endpoint once and renders the dura
   expect(badgeText()).toBe('LEÍDO');
   expect(document.getElementById('audit-table')?.hasAttribute('hidden')).toBe(false);
   expect(text('audit-status')).toMatch(/Registro real devuelto por \/v1\/audit/);
+  // The read states the ratified policy instead of repeating the retired
+  // administrators-only claim.
+  expect(text('audit-status')).toMatch(/viewer, analista y admin/i);
+  expect(text('audit-status')).not.toMatch(/solo administradores/i);
   expect((document.getElementById('audit-refresh') as HTMLButtonElement).disabled).toBe(false);
 
   // Nothing the endpoint does not provide is rendered: no severity and no
@@ -220,7 +231,7 @@ test('the panel reads the parameterless admin endpoint once and renders the dura
   expect(text('audit-status')).not.toMatch(/severidad|riesgo/i);
 });
 
-test('audit 403 renders an explicit admin-only reason instead of hiding the panel', async () => {
+test('a 403 renders an explicit reason instead of hiding the panel: it names the roles the matrix grants', async () => {
   await connect(VIEWER_TOKEN);
   render(<AuditView />);
 
@@ -233,6 +244,10 @@ test('audit 403 renders an explicit admin-only reason instead of hiding the pane
   const status = text('audit-status');
   expect(badgeText()).toBe('SIN PERMISO');
   expect(status).toMatch(/403/);
+  // The ratified D-C matrix grants this read to viewer, analista and admin, so the
+  // refusal now states that a token declaring one of them never sees it.
+  expect(status).toMatch(/viewer, analista y admin/i);
+  expect(status).toMatch(/matriz de permisos ratificada/i);
   expect(status).toMatch(/administrador/i);
   expect(status).toMatch(/forbidden/);
   expect(status).toMatch(/req-9/);
@@ -241,7 +256,7 @@ test('audit 403 renders an explicit admin-only reason instead of hiding the pane
   expect(text('audit-count')).toBe('—');
 });
 
-test('a viewer reaches the audit view and reads the server 403 instead of being gated by role', async () => {
+test('a viewer reaches the audit view and reads the register the server returns', async () => {
   await connect(VIEWER_TOKEN);
   const { container } = render(<AuditView />);
 
@@ -258,10 +273,14 @@ test('a viewer reaches the audit view and reads the server 403 instead of being 
     `Bearer ${VIEWER_TOKEN}`,
   );
 
-  await answerAudit({ code: 'forbidden' }, 403, 'req-viewer');
-  expect(badgeText()).toBe('SIN PERMISO');
-  expect(text('audit-status')).toMatch(/403/);
-  expect(text('audit-status')).toMatch(/req-viewer/);
+  // The ratified matrix grants this read to viewer, so the answer is a plain read
+  // of rows rather than a refusal the client would have predicted.
+  await answerAudit([auditEntry({ event_id: 'audit-viewer', actor_name: 'Demo Viewer', event_kind: 'query' })]);
+  expect(badgeText()).toBe('LEÍDO');
+  expect(document.querySelectorAll('#audit-rows tr')).toHaveLength(1);
+  expect(text('audit-count')).toBe('1');
+  expect(text('audit-status')).toMatch(/viewer, analista y admin/i);
+  expect(text('audit-status')).not.toMatch(/solo administradores/i);
   expect(refresh.disabled).toBe(false);
 });
 
@@ -425,7 +444,10 @@ test('the register keeps its head inside the panel and states its four answers (
   expect(head).not.toBeNull();
   expect(panel?.querySelector('#audit-head h2#audit-title')).not.toBeNull();
   expect(head?.querySelector('.eyebrow')).toHaveTextContent('COORDINACIÓN');
-  expect(head).toHaveTextContent('Solo admin');
+  // The access chip states the ratified policy: this read is granted to all three
+  // declared roles, so the head must not claim an administrators-only endpoint.
+  expect(document.getElementById('audit-access')).toHaveTextContent('viewer · analista · admin');
+  expect(head).not.toHaveTextContent('Solo admin');
   // The badge keeps its own id and only states what the register observed.
   expect(document.getElementById('audit-badge')).not.toBeNull();
 

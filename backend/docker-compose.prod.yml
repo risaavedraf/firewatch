@@ -177,6 +177,7 @@ services:
       KC_HEALTH_ENABLED: 'true'
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?required}
       DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:?required}
+      DEMO_ANALISTA_PASSWORD: ${DEMO_ANALISTA_PASSWORD:?required}
     volumes:
       - ./deploy/local/firewatch-realm.json:/opt/keycloak/data/import/firewatch-realm.json:ro
       # The FireWatch login theme (sign-in and sign-up pages). The realm selects it

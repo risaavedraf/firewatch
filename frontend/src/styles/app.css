@@ -72,7 +72,16 @@ code { font-size: 0.6875rem; overflow-wrap: anywhere; }
    horizontal scroll SC 1.4.4 must not introduce. */
 .topbar-lead { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; min-width: 0; }
 .topbar-route { display: grid; gap: 1px; min-width: 0; padding-left: 14px; border-left: 1px solid var(--line); }
-.topbar-utils { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+/* The utility cluster is the header's inline-end column at every width.
+   `space-between` only reaches it while both clusters share one row: once the
+   utilities wrap onto a row of their own there is no second item to push against,
+   and the measured layout put that row at the inline-start padding, leaving the
+   session tablet in the middle of the page (`#logout` at x 826 of 1280 at
+   1280×720). The auto margin ends the wrapped row where the single row already
+   ends, and `flex-end` ends the cluster's own wrapped lines the same way, so the
+   tablet always sits in the column the navigation menu reserves — at 768×1024 the
+   cluster itself wraps and the tablet was the lone first-item of its second line. */
+.topbar-utils { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; min-width: 0; margin-inline-start: auto; }
 .topbar h1 { margin: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 1.125rem; font-weight: 600; letter-spacing: -.5px; line-height: 1.2; }
 .breadcrumbs { color: var(--muted); font-size: 0.5625rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; color: var(--ink); }
@@ -114,6 +123,19 @@ code { font-size: 0.6875rem; overflow-wrap: anywhere; }
 .session-card small { color: var(--muted); font-size: 0.53125rem; line-height: 1.35; }
 .session-card button { min-height: 36px; margin-left: 2px; padding: 4px 10px; border: 1px solid var(--edge-strong); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 0.625rem; font-weight: 650; white-space: nowrap; }
 .session-card button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* The session tablet is chrome, not workspace, and it carries the only sign-out
+   control. The product navigation's grouped menu starts at the bar and reaches
+   down over this header (`.product-nav__panel`, z-index 31), so its box used to
+   cover the tablet and the control: at the control's own centre the top element
+   was a menu row and a trial click timed out. The menu now reserves the tablet's
+   column (`--product-nav-session-gutter` in `product-nav.css`) and, from 721px
+   up, the tablet is also painted above the overlay, so the control stays visible
+   and clickable even if its copy grows past that column. Below 721px the menu is
+   full-width by design and the tablet keeps its pre-existing covered state. */
+@media (min-width: 721px) {
+  .session-card { position: relative; z-index: 32; }
+}
 .icon-button { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--line); border-radius: 6px; background: transparent; color: var(--ink); }
 .menu-button { display: none; }
 .update-bar { display: flex; align-items: center; gap: 7px; padding: 16px 34px 0; color: var(--muted); font-size: 0.625rem; }

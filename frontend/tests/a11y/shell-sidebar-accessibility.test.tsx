@@ -304,6 +304,57 @@ test('the disclosure panel is out of flow, bounded and multi-column at every wid
   expect(narrow).toMatch(/\.product-nav\s*\{[^}]*flex-wrap:\s*wrap/);
 });
 
+// ── The menu may never cover the only sign-out control ────────────────────
+// The grouped menu is an out-of-flow overlay anchored to the bar, so its box
+// reaches down over the shell header — where the session tablet and the one
+// sign-out control live. Measured before the fix, with the menu open: the top
+// element at `#logout`'s own centre was `A#nav-status` at 1280×720 and
+// `A#nav-session` at 1024×768, `DIV#product-nav-panel` at 1366×768 and 1440×900,
+// and `click({ trial: true })` timed out at all four. Geometry is measured in a
+// browser; what is pinned here is the shipped stylesheet the browser receives.
+// Three declarations make the reachability structural: the header's utility
+// cluster ends its row at the inline end at every width, the menu reserves the
+// session tablet's column instead of reaching the viewport edge, and the tablet is
+// painted above the overlay wherever that column is reserved.
+//
+// Comments are stripped the way a CSS parser strips them, so the documented
+// measured column below cannot be read as a declaration.
+const withoutComments = (body: string): string => body.replace(/\/\*[\s\S]*?\*\//g, ' ');
+
+test('the grouped menu reserves the session column and never paints over the sign-out control', () => {
+  // The tablet is the inline end of the header at every width: without this the
+  // wrapped utilities row started at the inline-start padding and put the tablet
+  // in the middle of the page, where the menu's box still covered it.
+  expect(declaration(ruleBody(appCss, '.topbar-utils'), 'margin-inline-start')).toBe('auto');
+
+  const bar = withoutComments(ruleBody(productNavCss, '.product-nav'));
+  const gutter = Number.parseFloat(declaration(bar, '--product-nav-session-gutter'));
+  expect(Number.isFinite(gutter)).toBe(true);
+  // Measured tablet: 256 px wide, on a header whose inline padding is 34 px
+  // (24 px at ≤1200 px). The reserved column has to clear it with a gap.
+  expect(gutter).toBeGreaterThanOrEqual(256 + 24);
+
+  const panel = withoutComments(ruleBody(productNavCss, '.product-nav__panel'));
+  expect(declaration(panel, 'right')).toBe('var(--product-nav-session-gutter)');
+  expect(declaration(panel, 'width')).toContain('var(--product-nav-session-gutter)');
+
+  // The menu keeps its overlay layer (31) and the tablet sits above it, so a copy
+  // that outgrows the reserved column degrades to a wider tablet rather than to a
+  // covered control.
+  const panelLayer = Number.parseInt(declaration(panel, 'z-index'), 10);
+  expect(Number.isInteger(panelLayer)).toBe(true);
+  const tabletBlock = appCss.match(/@media\s*\(min-width:\s*721px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
+  expect(tabletBlock).toMatch(/\.session-card\s*\{[^}]*position:\s*relative/);
+  const tabletLayer = Number.parseInt(declaration(tabletBlock.match(/\.session-card\s*\{([^}]*)\}/)?.[1] ?? '', 'z-index'), 10);
+  expect(tabletLayer).toBeGreaterThan(panelLayer);
+
+  // The 720px layout is the shipped full-width overlay and keeps its own inset; the
+  // reservation is a rule for the widths where the header and the menu share a row.
+  const small = productNavCss.match(/@media\s*\(max-width:\s*720px\)[\s\S]*?\n\}/)?.[0] ?? '';
+  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*right:\s*8px/);
+  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*width:\s*calc\(100% - 16px\)/);
+});
+
 // ── The skip link ─────────────────────────────────────────────────────────
 //
 // The workspace's "Saltar al contenido" never actually skipped: the link was a

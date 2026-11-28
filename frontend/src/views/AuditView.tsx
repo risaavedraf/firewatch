@@ -9,9 +9,12 @@ import type { SessionState } from '../core/session';
 import type { AuditEntry } from '../types/api';
 import '../styles/operations-workspace.css';
 
-// N8b — the activity register (S13/S17/S1/S2). `/v1/audit` is admin-only and
-// accepts no parameter: the service bounds the answer itself, so the panel sends
-// no limit or offset and never pages. Every entry is rendered with the durable
+// N8b — the activity register (S13/S17/S1/S2). `/v1/audit` is a `GET` read and the
+// ratified D-C matrix answers it for viewer, analista and admin alike
+// (`odd/plan-produccion/16-producto-mandante.md`, row «Consultas `GET`»), so the
+// view states that policy and lets the server refuse; it accepts no parameter:
+// the service bounds the answer itself, so the panel sends no limit or offset and
+// never pages. Every entry is rendered with the durable
 // fields the endpoint carries — `event_id`, `actor_id`, `actor_name`, `action`,
 // `event_kind`, `detail`, `job_id`, `trace_id`, `occurred_at`. The actor column
 // shows the verified display name when it was captured and falls back to the
@@ -20,7 +23,8 @@ import '../styles/operations-workspace.css';
 // place instead of being hidden or filled in from another field.
 //
 // The view is reachable for every role on purpose: the server decides, so a
-// `viewer` must be able to arrive here and read its own explicit 403. There is no
+// `viewer` must be able to arrive here and read the register the service returns,
+// or its explicit 403 when the token declares no role of the matrix. There is no
 // client-side role gating anywhere.
 
 type AuditPhase = 'idle' | 'loading' | 'read' | 'denied' | 'unavailable';
@@ -88,7 +92,7 @@ function registerFromOutcome(outcome: Outcome<AuditEntry[]>): RegisterState {
       phase: 'read',
       badge: 'LEÍDO',
       message:
-        'Registro real devuelto por /v1/audit. Es un endpoint de solo administradores y no acepta parámetros: el servicio acota la respuesta por sí mismo. Cada fila muestra su identificador de evento, el actor verificado y el detalle cuando existen.',
+        'Registro real devuelto por /v1/audit. Es una consulta GET que la matriz de permisos ratificada concede a viewer, analista y admin, y no acepta parámetros: el servicio acota la respuesta por sí mismo. Cada fila muestra su identificador de evento, el actor verificado y el detalle cuando existen.',
       entries,
       showTable: true,
     };
@@ -102,7 +106,7 @@ function registerFromOutcome(outcome: Outcome<AuditEntry[]>): RegisterState {
     return {
       phase: 'denied',
       badge: 'SIN PERMISO',
-      message: `La API denegó el permiso para consultar el registro de actividad (HTTP 403${code}${request}). Es un endpoint de solo administradores: solicita acceso a un administrador; la página no oculta ni simula los eventos.`,
+      message: `La API denegó el permiso para consultar el registro de actividad (HTTP 403${code}${request}). Consultar el registro es una lectura GET que la matriz de permisos ratificada concede a viewer, analista y admin: un 403 significa que el token no declara ninguno de esos roles. Solicita acceso a un administrador; la página no oculta ni simula los eventos.`,
       entries: [],
       showTable: false,
     };
@@ -175,7 +179,9 @@ function AuditRegister({ session }: { session: SessionState }) {
             </>
           }
         >
-          <span className="admin-tag">Solo admin</span>
+          <span className="neutral-tag" id="audit-access">
+            viewer · analista · admin
+          </span>
           <span className="neutral-tag" id="audit-badge">
             {state.badge}
           </span>
@@ -189,8 +195,9 @@ function AuditRegister({ session }: { session: SessionState }) {
           {message}
         </p>
         <p className="panel-note">
-          Endpoint de solo administradores. No acepta parámetros: el servicio acota la respuesta por sí mismo (hasta 100
-          eventos recientes) y esta página no pagina, no filtra ni ordena. El nombre del actor proviene de la identidad
+          Consulta GET concedida a viewer, analista y admin por la matriz de permisos ratificada; el servidor sigue
+          siendo la única autoridad. No acepta parámetros: el servicio acota la respuesta por sí mismo (hasta 100 eventos
+          recientes) y esta página no pagina, no filtra ni ordena. El nombre del actor proviene de la identidad
           verificada; cuando el registro no lo capturó, se muestra el <code>actor_id</code> sin inventar un nombre.
         </p>
         <TableWrap label="Eventos del registro de actividad" id="audit-table" hidden={!state.showTable}>

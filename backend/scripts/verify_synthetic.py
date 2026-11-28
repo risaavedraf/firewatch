@@ -317,6 +317,7 @@ class Harness:
             "KEYCLOAK_ADMIN_PASSWORD": secrets.token_hex(16),
             "DEMO_ADMIN_PASSWORD": secrets.token_hex(16),
             "DEMO_VIEWER_PASSWORD": secrets.token_hex(16),
+            "DEMO_ANALISTA_PASSWORD": secrets.token_hex(16),
         }
         # The only values that may ever appear in diagnostics are non-secret
         # literals; every generated credential is registered for redaction.
@@ -586,6 +587,7 @@ class Harness:
                 "KC_HOSTNAME": f"http://localhost:{self.identity_port}",
                 "DEMO_ADMIN_PASSWORD": self.secrets["DEMO_ADMIN_PASSWORD"],
                 "DEMO_VIEWER_PASSWORD": self.secrets["DEMO_VIEWER_PASSWORD"],
+                "DEMO_ANALISTA_PASSWORD": self.secrets["DEMO_ANALISTA_PASSWORD"],
             },
             ports=[f"127.0.0.1:{self.identity_port}:8080"],
             mounts=[

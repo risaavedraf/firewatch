@@ -45,6 +45,14 @@
      measured value published on `body`: if the bar sized itself from the offset it
      publishes, a wrapped bar would pin itself at two rows and could not return to
      one when the viewport grows again. */
+  /* The inline-end column the shell header's session tablet occupies, reserved by
+     the grouped menu so opening it never covers that tablet or its only sign-out
+     control. Measured at 1440×900/1280×720: the tablet is 256 px wide and the
+     header's inline padding is 34 px (24 px at ≤1200 px), so 300 px leaves a
+     10–20 px gap at every width where the header and the menu share the page.
+     `.session-card` is also painted above this overlay (`app.css`), so a longer
+     tablet copy degrades to a wider tablet rather than to a covered control. */
+  --product-nav-session-gutter: 300px;
   --product-nav-h: 48px;
   min-height: var(--product-nav-h, 48px);
   padding: 3px 16px;
@@ -133,13 +141,14 @@
 /* Out of flow at every width: opening the panel cannot push the shell, the header
    cluster, the sign-out control or `main` down. The height is bounded and the
    panel scrolls inside itself, with padding for the focus ring of its first and
-   last rows. */
+   last rows. Its inline end stops where the header's session column begins, so the
+   one sign-out control is never under the menu (`app.css` declares that column). */
 .product-nav__panel {
   position: absolute;
   top: calc(100% + 4px);
-  right: 16px;
+  right: var(--product-nav-session-gutter);
   z-index: 31;
-  width: min(760px, calc(100% - 24px));
+  width: min(760px, calc(100% - 24px - var(--product-nav-session-gutter)));
   max-height: min(70dvh, 520px);
   overflow-y: auto;
   overscroll-behavior: contain;

@@ -116,6 +116,7 @@ services:
       KC_HEALTH_ENABLED: 'true'
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?required}
       DEMO_VIEWER_PASSWORD: ${DEMO_VIEWER_PASSWORD:?required}
+      DEMO_ANALISTA_PASSWORD: ${DEMO_ANALISTA_PASSWORD:?required}
       # The directory client's secret is substituted into the imported realm, so
       # the realm file carries a placeholder and never a credential. It defaults
       # to empty: the stack then starts with a directory that is not configured and
