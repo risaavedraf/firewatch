@@ -10,6 +10,7 @@ Requirements: Docker Desktop running Linux containers and Python 3. Go 1.27.4+ i
 python scripts/init_env.py
 docker compose up -d --build
 python scripts/smoke.py
+make seed-demo          # demonstration publications for the map and panels
 ```
 
 `init_env.py` creates random local credentials and refuses to overwrite `.env`. On a previously initialized checkout, skip that command. The smoke script waits for identity startup, verifies permissions and input validation, submits a job, checks idempotency, waits for publication, queries history/audit and checks dead-letter routing. It reads local credentials without printing them.
@@ -28,6 +29,17 @@ python scripts/smoke.py
 | `http://localhost:3000` | Grafana, when the observability profile is enabled (`admin`; password in `.env`) |
 
 The endpoints bind only to host loopback. HTTP/password grants and the local RabbitMQ credentials are local-only choices: one required secret backs three identities — `firewatch` for provisioning and the management UI, and `firewatch-jobs`/`firewatch-risk` for the two services, which hold no management tag. PostgreSQL and the service APIs have no published host ports.
+
+### Demo publications for the map and panels
+
+`make seed-demo` publishes the demonstration batches the browser needs, from `backend/`: two publications for the commune `05101` (Valparaíso) and one for `05109` (Viña del Mar), each carrying the five canonical variables, plus the `bajo` → `medio` transition alert the publisher would have written. It reads the zone catalogue, so the stack must be up and past its migrations (the risk migrate step seeds the catalogue) before it runs.
+
+```sh
+make seed-demo        # write, then print the seeded publications and the stored alert
+make seed-demo-check  # print the same state and write nothing; exits 1 when nothing is seeded
+```
+
+The seed is idempotent: every row carries a fixed identifier and every insert is guarded, so a second run stores and rewrites nothing and prints the same state. It writes with `psql` inside the `postgres` container of the compose project `make` runs in, not through the API — which is why it is its own target rather than part of `make demo`, whose `scripts/smoke.py` only ever talks HTTP. The seeded publications keep the publication path's 15-minute window: the newest Valparaíso batch is anchored two minutes in the past, so it reads `current` for about 13 minutes and then `stale`, while the Viña del Mar batch is anchored twenty minutes in the past and already reads `stale` when it is written. Nothing renews them; the next real evaluation of a commune publishes its own newest batch. This is demonstration data an operator loads deliberately, not a migration: `docker compose down` keeps it with the volume, and `valparaiso-demo` and the smoke checks built on it are untouched.
 
 ### Classifier selection and activation
 
@@ -52,6 +64,12 @@ printf 'GRAFANA_ADMIN_PASSWORD=%s\n' "$(python -c 'import secrets;print(secrets.
 ```
 
 The password is required rather than defaulted on purpose: a shipped default would be a working credential nobody chose, and anonymous access would expose the panels to anyone with access to the host. Two things this profile still does **not** do, declared rather than implied: there is no Alertmanager, so a firing alert is visible in the Prometheus UI and as the `ALERTS` series but is not routed anywhere; and `/metrics` on each service is unauthenticated, the same posture it had before, which is a network or ingress concern for a real deployment.
+
+**A checkout whose `.env` predates the `analista` role needs one more line.** The identity service now requires `DEMO_ANALISTA_PASSWORD` the same way, so Compose fails the parse with `required variable DEMO_ANALISTA_PASSWORD is missing a value` until the line exists. `scripts/init_env.py` writes it on a fresh checkout and never overwrites an existing file, so add it yourself:
+
+```sh
+printf 'DEMO_ANALISTA_PASSWORD=%s\n' "$(python -c 'import secrets;print(secrets.token_hex(24))')" >> .env
+```
 
 ```sh
 docker compose --profile observability up -d
@@ -161,7 +179,7 @@ Repository integration tests skip unless `TEST_DATABASE_URL` points to the corre
 
 For independent builds, run `GOWORK=off go test ./...` from a service directory (PowerShell: `$env:GOWORK='off'; go test ./...`). Service-local `replace` directives resolve only the shared wire-contract module. They are also available inside each Docker build; `go.work` is excluded from images.
 
-`Makefile` exposes `test`, `build SERVICE=jobs`, `up`, `down`, `logs SERVICE=risk`, `integration` and `demo`; its loop-based test target requires a POSIX shell. The direct commands above work on PowerShell.
+`Makefile` exposes `test`, `build SERVICE=jobs`, `up`, `down`, `logs SERVICE=risk`, `integration`, `demo`, `seed-demo` and `seed-demo-check`; its loop-based test target requires a POSIX shell. The direct commands above work on PowerShell.
 
 ## What is implemented and what comes next
 
