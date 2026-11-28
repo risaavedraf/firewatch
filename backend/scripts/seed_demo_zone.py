@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
-"""Load the demonstration publications the demo stack was missing.
+"""Load the demonstration data the demo stack was missing: publications and actions.
 
 The page could not exercise four delivered units because the demo data never
 reached them: the only published batch belonged to the legacy zone
 ``valparaiso-demo``, which is not a commune and has no geometry, so the map
 rendered 0 of its 38 shapes for it and no selectable commune carried a batch.
 ``seed_demo_zone.sql`` publishes batches for two communes that are in the
-catalogue, and this script applies it and reports what the panels will read.
+catalogue. Two more delivered units read ``prevention.actions`` and not
+``batches`` - V1-P-03's four ``stage_group`` chips and V1-P-06's manual advance and
+synthetic re-evaluation - and that table held 0 rows, so ``seed_demo_actions.sql``
+writes one action per state of the frozen vocabulary (except the one the store's
+acceptance guard reserves for a human evidence review). This script applies both
+artifacts, in that order, and reports what the panels will read.
 
 The SQL is the artifact; this runner only carries it to a database. It is
 deliberately thin, because the guarantees live next to the statements that make
 them:
 
-* ``seed_demo_zone.sql`` states why this is a seed and not a numbered migration,
-  where every value comes from, and what it refuses to write;
-* it is idempotent - every row carries a fixed identifier and every insert is
+* each SQL file states why it is a seed and not a numbered migration, where every
+  value comes from, and what it refuses to write;
+* each is idempotent - every row carries a fixed identifier and every insert is
   guarded - so a second application stores nothing and rewrites nothing;
-* it verifies what it stored in a postcondition block instead of reporting success
-  from the absence of an error, and ``-1`` keeps a failing run from leaving a
-  half-seeded database behind.
+* each verifies what it stored in a postcondition block instead of reporting
+  success from the absence of an error, and ``-1`` keeps a failing application from
+  leaving a half-seeded database behind. Each file is applied in its own
+  transaction, so a failure names the artifact that failed.
 
 ``psql`` is invoked inside the PostgreSQL container rather than on the host: the
 local stack publishes no database port and the credential lives in ``.env``, which
@@ -42,7 +48,18 @@ import subprocess
 import sys
 from pathlib import Path
 
-SEED_SQL = Path(__file__).resolve().parent / "seed_demo_zone.sql"
+SEED_ZONE_SQL = Path(__file__).resolve().parent / "seed_demo_zone.sql"
+SEED_ACTIONS_SQL = Path(__file__).resolve().parent / "seed_demo_actions.sql"
+
+# The artifacts this runner applies, in order. Each one is self-contained and
+# idempotent, so applying the actions after the publications (or re-applying both)
+# is the same operator gesture.
+SEEDS = (SEED_ZONE_SQL, SEED_ACTIONS_SQL)
+
+# The action report is only meaningful once the prevention schema is migrated. The
+# check comes first so `--check` can say that in words instead of failing on a
+# missing relation.
+HAS_PREVENTION_SQL = "SELECT to_regclass('prevention.actions') IS NOT NULL"
 
 # The communes the seed publishes for, and the report the operator reads back.
 # It is the same data the API derives its answers from: the newest published batch
@@ -76,6 +93,59 @@ FROM (
 ) AS seeded
 """
 
+# The actions the #actions page will read, with the projection the service computes.
+# The CASE is the transcription of services/prevention/internal/state/stage.go kept
+# next to the report so the operator reads the same 8 -> 4 table the API applies,
+# without this script calling the API (the report must work before any token is
+# issued). The groups are listed in contract order, so the four chips are counted
+# the order the page renders them.
+ACTION_REPORT_SQL = """
+WITH projected AS (
+    SELECT action.id::text AS id,
+           action.community_code,
+           action.title,
+           action.status,
+           CASE action.status
+               WHEN 'propuesta' THEN 'candidate'
+               WHEN 'asignada'  THEN 'candidate'
+               WHEN 'en_curso'  THEN 'in_progress'
+               WHEN 'enviada'   THEN 'in_progress'
+               WHEN 'bloqueada' THEN 'reviewed'
+               WHEN 'devuelta'  THEN 'reviewed'
+               WHEN 'aceptada'  THEN 'closed'
+               WHEN 'cancelada' THEN 'closed'
+           END AS stage_group,
+           to_char(action.due_date, 'YYYY-MM-DD') AS due_date
+    FROM prevention.actions AS action
+)
+SELECT jsonb_pretty(jsonb_build_object(
+           'actions_total', (SELECT count(*) FROM projected),
+           'every_status_projects_onto_a_group', (SELECT bool_and(stage_group IS NOT NULL) FROM projected),
+           'stage_groups', (
+               SELECT jsonb_agg(jsonb_build_object('stage_group', groups.name, 'count', tallied.count)
+                                ORDER BY groups.position)
+               FROM (VALUES ('candidate', 1), ('in_progress', 2), ('reviewed', 3), ('closed', 4))
+                    AS groups(name, position)
+               LEFT JOIN LATERAL (
+                   SELECT count(*) AS count
+                   FROM projected
+                   WHERE projected.stage_group = groups.name
+               ) AS tallied ON true
+           ),
+           'rows', (
+               SELECT coalesce(jsonb_agg(jsonb_build_object(
+                          'id', projected.id,
+                          'community_code', projected.community_code,
+                          'title', projected.title,
+                          'status', projected.status,
+                          'stage_group', projected.stage_group,
+                          'due_date', projected.due_date
+                      ) ORDER BY projected.id), '[]'::jsonb)
+               FROM projected
+           )
+       ));
+"""
+
 # The alert tally PM-08 reads: one stored transition is what makes a mark possible.
 ALERT_SQL = """
 SELECT coalesce(jsonb_agg(jsonb_build_object(
@@ -93,8 +163,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="seed_demo_zone.py",
         description=(
-            "Publish demonstration batches for two real catalogue communes and report them. "
-            "Idempotent: applying it again stores nothing."
+            "Publish demonstration batches and preventive actions for two real catalogue "
+            "communes and report them. Idempotent: applying it again stores nothing."
         ),
     )
     parser.add_argument(
@@ -162,14 +232,22 @@ def main(argv: list[str] | None = None) -> int:
     docker = shutil.which("docker")
     if docker is None:
         raise SystemExit("the Docker CLI is not on PATH; this runner reaches the database through docker exec")
-    if not SEED_SQL.is_file():
-        raise SystemExit(f"the seed SQL is missing next to this script: {SEED_SQL}")
+    for seed in SEEDS:
+        if not seed.is_file():
+            raise SystemExit(f"the seed SQL is missing next to this script: {seed}")
 
     if not args.check:
-        seed = SEED_SQL.read_text(encoding="utf-8")
-        run_psql(docker, args.container, args.database, args.user, seed, single_transaction=True)
-        print(f"Applied {SEED_SQL.name} to {args.database} in {args.container}.")
-        print("Re-running it is a no-op: every row carries a fixed identifier and every insert is guarded.")
+        for seed in SEEDS:
+            run_psql(
+                docker,
+                args.container,
+                args.database,
+                args.user,
+                seed.read_text(encoding="utf-8"),
+                single_transaction=True,
+            )
+            print(f"Applied {seed.name} to {args.database} in {args.container}.")
+        print("Re-running them is a no-op: every row carries a fixed identifier and every insert is guarded.")
 
     report = run_psql(docker, args.container, args.database, args.user, REPORT_SQL, single_transaction=False)
     if not report.strip() or report.strip() == "null":
@@ -180,6 +258,15 @@ def main(argv: list[str] | None = None) -> int:
     alerts = run_psql(docker, args.container, args.database, args.user, ALERT_SQL, single_transaction=False)
     print("Stored transition alerts available to PM-08:")
     print(alerts.rstrip())
+
+    if run_psql(docker, args.container, args.database, args.user, HAS_PREVENTION_SQL, single_transaction=False).strip() != "t":
+        print("The prevention schema is not migrated in this database, so no action is stored and the")
+        print("action report cannot be produced. Start the stack so the prevention service runs its")
+        print("migrations, then apply this seed again.")
+        return 1
+    actions = run_psql(docker, args.container, args.database, args.user, ACTION_REPORT_SQL, single_transaction=False)
+    print("Preventive actions the #actions page will read (stage_group is derived from status, never stored):")
+    print(actions.rstrip())
     return 0
 
 
