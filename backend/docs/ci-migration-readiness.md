@@ -133,7 +133,8 @@ cd backend
 printf '' > ../tmp/empty.env            # temporary, not committed
 for k in POSTGRES_PASSWORD JOBS_DB_PASSWORD RISK_DB_PASSWORD \
          KEYCLOAK_DB_PASSWORD RABBITMQ_PASSWORD KEYCLOAK_ADMIN_PASSWORD \
-         DEMO_ADMIN_PASSWORD DEMO_VIEWER_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+         DEMO_ADMIN_PASSWORD DEMO_VIEWER_PASSWORD DEMO_ANALISTA_PASSWORD \
+         GRAFANA_ADMIN_PASSWORD; do
   export "$k=$(python -c 'import secrets;print(secrets.token_hex(24))')"
 done
 docker compose -p firewatch-ci-check-1 --env-file ../tmp/empty.env \

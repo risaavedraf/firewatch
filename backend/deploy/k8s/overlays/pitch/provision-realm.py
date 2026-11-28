@@ -1,11 +1,12 @@
 """Create (or update) the `firewatch` realm on the pitch cluster.
 
 The base deliberately does not import a realm (base/keycloak.yaml): the only
-realm file in the repository is the development one, whose three ${...}
+realm file in the repository is the development one, whose four ${...}
 placeholders no Secret supplies. For the pitch this script supplies them:
 
-  - DEMO_ADMIN_PASSWORD and DEMO_VIEWER_PASSWORD are generated once and kept in
-    the Secret `pitch-demo-users`, so a re-run reuses them;
+  - DEMO_ADMIN_PASSWORD, DEMO_VIEWER_PASSWORD and DEMO_ANALISTA_PASSWORD are
+    generated once and kept in the Secret `pitch-demo-users`, so a re-run reuses
+    them;
   - DIRECTORY_CLIENT_SECRET is generated as well (the k8s base does not wire the
     directory client, so prevention answers /v1/users with 503, as it does in
     the base);
@@ -83,12 +84,22 @@ def demo_passwords():
                             capture_output=True).returncode == 0
     if not exists:
         values = {key: secrets.token_urlsafe(18) for key in
-                  ("DEMO_ADMIN_PASSWORD", "DEMO_VIEWER_PASSWORD", "DIRECTORY_CLIENT_SECRET")}
+                  ("DEMO_ADMIN_PASSWORD", "DEMO_VIEWER_PASSWORD", "DEMO_ANALISTA_PASSWORD",
+                   "DIRECTORY_CLIENT_SECRET")}
         kubectl("create", "secret", "generic", DEMO_SECRET,
                 *[f"--from-literal={k}={v}" for k, v in values.items()])
         print(f"Created Secret {DEMO_SECRET} with generated demo passwords.")
-    return {key: secret_value(DEMO_SECRET, key) for key in
-            ("DEMO_ADMIN_PASSWORD", "DEMO_VIEWER_PASSWORD", "DIRECTORY_CLIENT_SECRET")}
+    passwords = {key: secret_value(DEMO_SECRET, key) for key in
+                 ("DEMO_ADMIN_PASSWORD", "DEMO_VIEWER_PASSWORD", "DEMO_ANALISTA_PASSWORD",
+                  "DIRECTORY_CLIENT_SECRET")}
+    # A Secret written before the analista role has no such key, and reading a
+    # missing key returns "". Substituting that would import an empty credential,
+    # so this fails instead of provisioning a password nobody chose.
+    if not passwords["DEMO_ANALISTA_PASSWORD"]:
+        raise SystemExit(
+            f"Secret {DEMO_SECRET} has no DEMO_ANALISTA_PASSWORD; add the key "
+            "or delete the Secret so a run regenerates the demo passwords")
+    return passwords
 
 
 def substitute(node, values):
@@ -295,7 +306,7 @@ def main():
         forward.terminate()
         os.unlink(ca.name)
 
-    print("Demo users: demo-admin and demo-viewer. Read a password with:")
+    print("Demo users: demo-admin, demo-viewer and demo-analista. Read a password with:")
     print(f"  kubectl -n {NAMESPACE} get secret {DEMO_SECRET} -o jsonpath='{{.data.DEMO_ADMIN_PASSWORD}}' | base64 -d; echo")
 
 

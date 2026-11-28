@@ -39,7 +39,7 @@ Compose reads `backend/.env` on the VM (write it there, `chmod 600`, never commi
 | `RABBITMQ_JOBS_PASSWORD` | 48 hex chars | Broker identity `firewatch-jobs`, used by the `jobs` service. Manual, and distinct from the risk one. |
 | `RABBITMQ_RISK_PASSWORD` | 48 hex chars | Broker identity `firewatch-risk`, used by the `risk` service. Manual, and distinct from the jobs one. |
 | `KEYCLOAK_ADMIN_PASSWORD` | strong password | Bootstrap administrator password. |
-| `DEMO_ADMIN_PASSWORD`, `DEMO_VIEWER_PASSWORD` | strong password | Realm users imported from the development realm. |
+| `DEMO_ADMIN_PASSWORD`, `DEMO_VIEWER_PASSWORD`, `DEMO_ANALISTA_PASSWORD` | strong password | Realm users imported from the development realm. |
 | `GRAFANA_ADMIN_PASSWORD` | strong password | Grafana `admin`. |
 
 Every one of them is declared with `:?`, so a missing value stops the parse instead of starting a stack with a development credential:
