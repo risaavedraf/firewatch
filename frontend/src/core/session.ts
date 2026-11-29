@@ -112,8 +112,10 @@ export function getAccessToken(): string {
 //
 // This is that missing fact, published SEPARATELY so nothing else changes meaning.
 // It is a monotonic COUNT, never the token: a consumer may compare generations and
-// never sees a credential. It moves when the in-memory instance moves — a token
-// adopted, a token dropped — and stays put when there was nothing to replace.
+// never sees a credential. It moves when a new in-memory instance is ADOPTED over
+// one that was there, and stays put when there was nothing to replace. An expiry is
+// deliberately NOT such a move: it drops the bearer and keeps the instance, so the
+// state the session already read survives it (S5.3).
 let sessionGeneration = 0;
 const generationListeners = new Set<() => void>();
 
@@ -373,15 +375,21 @@ export function renewAccessToken(signal?: AbortSignal): Promise<RenewalOutcome> 
 // stays `signed-in`, so `App` keeps the workspace mounted with the data it already
 // loaded and `store` does not clear the selected zone. The fact travels on the
 // expiry channel and the notice above the workspace explains it (S5.3, S5.8).
+//
+// The instance is NOT replaced either: the generation answers "which session owns
+// this state", not "does this session still hold a usable bearer", so moving it
+// here would make every reader keyed on the instance — the actions directory, the
+// chosen responsible, the executive summary — discard what this same session read.
+// The next sign-in adopts a new instance and clears them then. A read already in
+// flight belongs to this session too: its answer is either data this session asked
+// for or the refusal the panel now states.
 export function expireSession(): void {
   if (snapshot.status !== 'signed-in') return;
-  const hadInstance = accessToken !== '' || idToken !== '' || refreshToken !== '';
   accessToken = '';
   idToken = '';
   refreshToken = '';
   accessExpiresAtMs = 0;
   persistRefreshToken('');
-  if (hadInstance) adoptGeneration();
   setExpired(true);
 }
 

@@ -479,6 +479,32 @@ test('the generation moves only when the memory instance does, and never leaks t
   expect(getSessionGeneration()).toBe(settled);
 });
 
+// S5.3 — the generation answers "which instance owns this state", not "does this
+// session still hold a usable bearer". Expiry drops the credential and keeps the
+// instance: the workspace, its directory and its summary stay with the session
+// that read them, and the next sign-in is what adopts a new instance.
+test('expiry does not move the instance, so the state the session loaded survives it (S5.3)', async () => {
+  setup();
+  await connectRenewable();
+  const generation = getSessionGeneration();
+  const generationListener = vi.fn();
+  const unsubscribe = subscribeSessionGeneration(generationListener);
+
+  expireSession();
+  unsubscribe();
+
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionGeneration()).toBe(generation);
+  // A consumer keyed on the instance is not woken up by an expiry: nothing it
+  // holds became another session's data.
+  expect(generationListener).not.toHaveBeenCalled();
+
+  // The next sign-in IS another instance, and that is what discards the state the
+  // expired one had read.
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] }, sub: 'again' }), 'refresh-token-9');
+  expect(getSessionGeneration()).toBeGreaterThan(generation);
+});
+
 // Registration is the same Authorization Code + PKCE round trip as a sign-in: only
 // the Keycloak entry point differs. Everything that protects the sign-in — the
 // state, the S256 challenge, the redirect URI, the short-lived transaction — must

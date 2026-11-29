@@ -1038,6 +1038,60 @@ test('a 401 renews once and expires the session without unmounting the view (S5.
   expect(shown).not.toMatch(/\b401\b/);
 });
 
+// S5.3 — the expiry keeps what the workspace already loaded, and the actions
+// directory is part of it. The renewal failing is not another instance: the rows
+// the identity provider served and the responsible the operator chose are still
+// this session's, so they stay on screen under the alert that explains the expiry.
+test('a failed renewal keeps the directory and the chosen assignee the session already read (S5.3)', async () => {
+  await connect(ADMIN_TOKEN, 'refresh-token-1');
+  render(
+    <>
+      <SessionExpiryNotice />
+      <ActionsView />
+    </>,
+  );
+  await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(1));
+  await waitFor(() => expect(fetchStub.callsFor(USERS_URL)).toHaveLength(1));
+  await answerList([actionFixture(), actionFixture({ id: 'action-2', title: 'Charla vecinal' })]);
+  await answerUsers(DIRECTORY);
+  expect(text('create-assignee-status')).toMatch(/2 usuario/);
+  await userEvent.selectOptions(assigneeSelect(), USER_REVIEWER);
+
+  // The state the expiry must preserve: the two directory rows, one of them
+  // chosen, over the two actions this session read.
+  expect(optionValues()).toEqual(['', USER_ADMIN, USER_REVIEWER]);
+  expect(assigneeSelect().value).toBe(USER_REVIEWER);
+  expect(text('create-assignee-status')).toMatch(/Se asignaría a Revisor del Directorio/);
+  expect(document.querySelectorAll('#actions-rows tr')).toHaveLength(2);
+
+  // An ordinary authenticated read is refused; the one renewal behind it is
+  // refused too, so the session expires.
+  await userEvent.click(document.querySelector('[data-action-id="action-1"]') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(`${ACTIONS_URL}/action-1`)).toHaveLength(1));
+  await act(async () => {
+    fetchStub.answer(`${ACTIONS_URL}/action-1`, { code: 'unauthorized' }, 401, 'req-401');
+    await flush();
+  });
+  await act(async () => {
+    fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
+    await flush();
+  });
+  await waitFor(() => expect(isSessionExpired()).toBe(true));
+
+  // S5.3: the workspace stays mounted with the data it already loaded — the same
+  // directory, the same chosen responsible, the same rows — and no read of the
+  // directory is spent on a session that can no longer make it.
+  expect(document.getElementById('actions')).toBeInTheDocument();
+  expect(optionValues()).toEqual(['', USER_ADMIN, USER_REVIEWER]);
+  expect(assigneeSelect().value).toBe(USER_REVIEWER);
+  expect(text('create-assignee-status')).toMatch(/Se asignaría a Revisor del Directorio/);
+  expect(document.querySelectorAll('#actions-rows tr')).toHaveLength(2);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(fetchStub.callsFor(USERS_URL)).toHaveLength(1);
+  // The way out is stated above the workspace, in the glossary's sentence.
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(SESSION_EXPIRED);
+});
+
 test('a malformed list fails closed instead of showing partial rows', async () => {
   await connect(ADMIN_TOKEN);
   render(<ActionsView />);
