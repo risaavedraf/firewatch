@@ -27,6 +27,7 @@ import {
   getSelectedZone,
   rememberZoneCatalogue,
   rememberZoneLevel,
+  reportJobProgress,
   selectZone,
   useSelectedZone,
   useSessionState,
@@ -45,10 +46,14 @@ import '../styles/aerial-workspace.css';
 import '../styles/history-workspace.css';
 import {
   batches,
+  createJob,
+  EXPLAIN_INPUT_PASS,
+  EXPLAIN_OUTPUT_PASS,
   EXPLAIN_QUESTION_LIMIT,
   EXPLAIN_TOPICS,
   explainRisk,
   history,
+  job as readJob,
   latest,
   modelVersions,
   vegetation,
@@ -58,8 +63,10 @@ import {
   type Failure,
   type Outcome,
 } from '../core/api';
+import { timing } from '../config';
 import type { SessionState } from '../core/session';
 import {
+  batchProvenance,
   computeFactorBars,
   environmentDistribution,
   evaluateActiveModel,
@@ -138,7 +145,20 @@ const EXPLAIN_TOPIC_LABELS: Record<ExplainTopic, string> = {
 // the scope rules in the same order the service applies them, so the reader can tell
 // which one applied instead of seeing a generic "no permitido".
 const EXPLAIN_INPUT_REJECTED_COPY =
-  'GRD-I1 rechazó la consulta (GUARDRAIL_INPUT_REJECTED): el tópico, la comuna o la pregunta están fuera del alcance permitido. Cada palabra de la pregunta debe pertenecer al vocabulario de FireWatch —no se admite un término ajeno como «fotosíntesis»—, la pregunta debe usar el vocabulario del tópico elegido y anclarse en el lote, la regla o la lectura, referirse solo a la comuna seleccionada, y preguntar por la lectura del lote publicado, no por el clima de hoy ni por un pronóstico. No se leyó ningún lote y no se compuso ninguna respuesta.';
+  'La consulta quedó fuera del alcance permitido: el tópico, la comuna o la pregunta no son admisibles. Cada palabra de la pregunta debe pertenecer al vocabulario de FireWatch —no se admite un término ajeno como «fotosíntesis»—, la pregunta debe usar el vocabulario del tópico elegido y anclarse en el lote, la regla o la lectura, referirse solo a la comuna seleccionada, y preguntar por la lectura del lote publicado, no por el clima de hoy ni por un pronóstico. No se leyó ningún lote y no se compuso ninguna respuesta.';
+
+// S11.5 — `GRD-I1:PASS` y `GRD-I2:PASS` son la forma en que el servicio declara que
+// revisó la pregunta y la respuesta. La ficha dice qué admitió cada revisión, nunca
+// el código que la implementa: el identificador es vocabulario interno y el lector
+// no puede hacer nada con él.
+const GUARDRAIL_LABELS: Readonly<Record<string, string>> = {
+  [EXPLAIN_INPUT_PASS]: 'pregunta admitida',
+  [EXPLAIN_OUTPUT_PASS]: 'respuesta admitida',
+};
+
+function guardrailLabel(value: string): string {
+  return GUARDRAIL_LABELS[value] ?? 'revisión sin resultado declarado';
+}
 
 // One settled exchange with the assistant. A refused answer and an unavailable one
 // are separate states on purpose: the first is a decision about the request, the
@@ -160,7 +180,7 @@ function explainFailureMessage(failure: Failure): string {
     return 'La comuna no tiene un lote publicado, así que no hay nada que explicar. El asistente no inventa un nivel.';
   }
   if (failure.reason === 'GUARDRAIL_OUTPUT_BLOCKED') {
-    return 'La respuesta no superó la verificación GRD-I2 y el servicio la bloqueó. No se muestra ningún texto sin verificar.';
+    return 'La respuesta no superó la revisión de salida y el servicio la bloqueó. No se muestra ningún texto sin revisar.';
   }
   if (failure.reason === 'zone_mismatch' || failure.reason === 'batch_mismatch' || failure.reason === 'topic_mismatch') {
     return 'La API devolvió una explicación de otra zona, otro lote u otro tópico; se descartó.';
@@ -274,7 +294,17 @@ function factorRowText(bar: FactorBar): string {
   if (factor.known !== true) {
     return `${factor.name}: ${NO_READING}${isNonEmpty(factor.note) ? ` · ${factor.note}` : ''}`;
   }
-  return `${factor.name}: ${factor.value} · contribución ${factor.contribution} · ${factor.note}`;
+  return `${factor.name}: ${factor.value} · contribución ${contributionText(factor.contribution)} · ${factor.note}`;
+}
+
+// S11.5 — la contribución es una fracción de la regla y se lee con dos decimales
+// como máximo. Sin redondeo, una fila imprime «0.216» al lado de otra que imprime
+// «0.4», y la lista parece afirmar una precisión que la regla no declara. El
+// asistente puede citar un factor sin la cifra: esa ausencia se nombra, nunca se
+// imprime como el hueco de un número que no llegó.
+function contributionText(value: number | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 'no informada';
+  return String(Math.round(value * 100) / 100);
 }
 
 function factorRow(bar: FactorBar, key: string): FactorRow {
@@ -485,6 +515,47 @@ function batchResultText(batch: BatchState, presentation: BatchPresentation | nu
   }
 }
 
+// S11.3 — quién evaluó el lote y de qué modo, con las palabras del producto. El
+// par `evaluation_trigger`/`evaluated_by` ya lo lee `batchProvenance`, que solo
+// acepta una evaluación manual con operador verificado o una programada sin actor:
+// aquí no se reinterpreta, solo se traduce. Ni `scheduler` ni el nombre de las
+// columnas llegan a la página.
+interface EvaluationCopy {
+  mode: string;
+  actor: string;
+}
+
+function evaluationCopy(batchData: RiskBatch | null): EvaluationCopy {
+  if (batchData === null) return { mode: 'Sin consultar', actor: 'Sin consultar' };
+  const provenance = batchProvenance(batchData);
+  if (!provenance.reported) return { mode: 'no informada', actor: 'no informado' };
+  if (provenance.trigger === 'manual') return { mode: 'manual', actor: provenance.actor };
+  return { mode: 'programado', actor: 'nadie: la generó el ciclo automático' };
+}
+
+// S11.4 — la solicitud que la ficha puede disparar, con sus desenlaces separados:
+// enviar no es haber aceptado, aceptar no es haber publicado, y un plazo agotado no
+// es un fallo del servicio. Cada estado se puede leer sin deducir el anterior.
+type ZoneRequestState =
+  | { kind: 'idle' }
+  | { kind: 'sending'; zone: string }
+  | { kind: 'processing'; zone: string }
+  | { kind: 'published'; zone: string }
+  | { kind: 'unconfirmed'; zone: string }
+  | { kind: 'failed'; zone: string; message: string };
+
+// El mensaje de una solicitud fallida, en palabras de producto: el código de estado
+// no ayuda a nadie que esté mirando el mapa, y el permiso se nombra como permiso.
+function requestFailureCopy(failure: Failure): string {
+  if (failure.kind === 'forbidden') {
+    return 'Tu cuenta no tiene permiso para solicitar datos de esta comuna. Pide acceso a un administrador.';
+  }
+  if (failure.kind === 'malformed') {
+    return 'El servicio respondió con un formato que esta página no puede usar; no se registró ninguna solicitud.';
+  }
+  return 'No fue posible solicitar los datos de esta comuna. Vuelve a intentarlo.';
+}
+
 // PM-14 — la ficha se compone en el navegador y se guarda por las mismas dos
 // costuras que la exportación del historial: el Blob que recibe `createObjectURL`
 // y el ancla con `download`. Nada sale del cliente, no hay petición y no hay
@@ -545,6 +616,26 @@ export function OverviewView() {
   // (the count is still unknown, `—`) from "the session was closed" (the count
   // is explicitly uninformed), which the retired page distinguished the same way.
   const hadSession = useRef(false);
+  // S11.4 — la solicitud que la ficha dispara, y el ticket que la aísla: la respuesta
+  // de una solicitud anterior no puede pintarse sobre otra comuna ni sobre una
+  // segunda solicitud de la misma.
+  const [zoneRequest, setZoneRequest] = useState<ZoneRequestState>({ kind: 'idle' });
+  const requestTicket = useRef(0);
+  const requestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // La revisión de la lectura de la zona. La solicitud no lee el lote por su cuenta:
+  // pide que la lectura que esta vista ya hace se repita, así hay un solo camino
+  // para pintar `latest` y `history`.
+  const [readRevision, setReadRevision] = useState(0);
+
+  // Unmount is a hard stop for the follow-up read: no timer may outlive the view,
+  // and the ticket bump discards whatever was already in flight.
+  useEffect(() => () => {
+    requestTicket.current += 1;
+    if (requestTimer.current !== null) {
+      clearTimeout(requestTimer.current);
+      requestTimer.current = null;
+    }
+  }, []);
 
   // The catalogue: read once per session and abandoned the moment the session
   // closes, so a late answer cannot repopulate a view that no longer exists.
@@ -658,7 +749,7 @@ export function OverviewView() {
       active = false;
       controller.abort();
     };
-  }, [signedIn, selectedZone]);
+  }, [signedIn, selectedZone, readRevision]);
 
   // T13 — the active model version, read from the model registry. The read is
   // independent of the zone chain: a registry that is unreachable or does not
@@ -695,6 +786,12 @@ export function OverviewView() {
     setActiveModel(null);
     setLayer({ kind: 'idle' });
     setSessionClosed(true);
+    // S11.4 — una solicitud de la sesión cerrada no sigue viva: se descarta el
+    // seguimiento y el estado vuelve a idle, porque lo que dijera describe un lote
+    // que esta sesión ya no puede leer.
+    requestTicket.current += 1;
+    stopFollowUp();
+    setZoneRequest({ kind: 'idle' });
   }, [signedIn]);
 
   // The bounded validity re-evaluation. `evaluateValidity` caps the delay at
@@ -798,19 +895,48 @@ export function OverviewView() {
   // T2 — la estación de trabajo. Cada frase es un hecho que esta vista ya leyó: la
   // única solicitud de lote de la sesión, la zona compartida, el tipo de respuesta
   // del último lote y cuántas comunas tienen un nivel realmente leído. Ninguna
-  // crea una solicitud, ninguna inventa un número y ninguna repite el nivel: la
-  // clasificación se queda en la ficha que la sostiene.
+  // inventa un número y ninguna repite el nivel: la clasificación se queda en la
+  // ficha que la sostiene.
   const selectedZoneName = selectedZone === '' ? '' : zoneNames.get(selectedZone) ?? selectedZone;
   const progressZoneName = jobProgress.zone === '' ? '' : zoneNames.get(jobProgress.zone) ?? jobProgress.zone;
+  // S11.1 — sin comuna elegida la barra no puede quedarse con un hueco: el mapa es
+  // la única forma de abrir una ficha, así que la frase enseña el gesto. Una sesión
+  // cerrada conserva la instrucción de conexión que ya usan todas las vistas.
+  const zonePrompt = !signedIn
+    ? idleCopy(session, 'elegir una comuna en el mapa')
+    : 'Selecciona una comuna en el mapa: haz clic en su forma, o recórrelas con Tab y confirma con Enter o Espacio. Su ficha se abre aquí al lado con el nombre, el nivel y la hora de su último lote.';
   const workstation = {
     requestText: batchRequestText(jobProgress, progressZoneName, session),
     // El mapa ya anuncia el progreso de la zona que muestra; la barra solo toma
     // la región viva cuando esa solicitud no es la que el mapa está contando.
     announceRequest: jobProgress.zone !== '' && jobProgress.zone !== selectedZone,
-    zoneText: selectedZoneName === '' ? 'Sin seleccionar' : selectedZoneName,
+    zoneText: selectedZoneName,
+    zonePrompt,
     resultText: batchResultText(currentBatch, presentation),
     levelsText: !signedIn ? 'Sin consultar' : cataloguePhase === 'loading' ? '—' : String(levels.size),
   };
+
+  // S11.3 — la ficha de la comuna dice cuándo se publicó su lote, quién lo evaluó y
+  // de qué modo. Los dos últimos salen del par que el lote ya trae, traducido a
+  // palabras de producto.
+  const evaluation = evaluationCopy(batchData);
+
+  // S11.4 — el estado visible de la solicitud disparada desde la ficha. Nombra
+  // siempre la comuna a la que pertenece, porque una selección posterior no cambia
+  // a quién se le pidió el lote.
+  const requestZoneName = (zone: string): string => zoneNames.get(zone) ?? zone;
+  const zoneRequestText =
+    zoneRequest.kind === 'idle'
+      ? 'Sin solicitudes desde esta ficha en esta sesión.'
+      : zoneRequest.kind === 'sending'
+        ? `Solicitando los datos de ${requestZoneName(zoneRequest.zone)}…`
+        : zoneRequest.kind === 'processing'
+          ? `Solicitud aceptada: el servicio está preparando el lote de ${requestZoneName(zoneRequest.zone)}. El mapa muestra el avance.`
+          : zoneRequest.kind === 'published'
+            ? `Lote publicado para ${requestZoneName(zoneRequest.zone)}. La ficha ya muestra su nivel y su vigencia.`
+            : zoneRequest.kind === 'unconfirmed'
+              ? `El servicio no confirmó la publicación del lote de ${requestZoneName(zoneRequest.zone)} dentro del plazo. Vuelve a solicitar los datos.`
+              : zoneRequest.message;
 
   // PM-18 — the catalogue composes from the payload the card already accepted. A
   // batch the fail-closed guard rejected has no validated level, so the catalogue
@@ -852,12 +978,131 @@ export function OverviewView() {
     }
   };
 
+  // S11.4 — la solicitud de la ficha. Reutiliza las llamadas que ya existen en
+  // `core/api.ts` —`createJob` para pedir el lote de una comuna y `job` para
+  // seguirlo— y publica el avance por el canal que el mapa y la estación de trabajo
+  // ya leen (`reportJobProgress`). No hay endpoint nuevo y el lote no se lee por un
+  // segundo camino: cuando se publica, la lectura de la zona se repite.
+  const requestPending =
+    (zoneRequest.kind === 'sending' || zoneRequest.kind === 'processing') && zoneRequest.zone === selectedZone;
+  const requestBlocked = !signedIn || selectedZone === '' || requestPending;
+
+  function stopFollowUp(): void {
+    if (requestTimer.current === null) return;
+    clearTimeout(requestTimer.current);
+    requestTimer.current = null;
+  }
+
+  function settlePublished(zone: string): void {
+    stopFollowUp();
+    setZoneRequest({ kind: 'published', zone });
+    // El servicio ya publicó: nada se está produciendo, y la ficha se relee por la
+    // lectura de la zona que esta vista ya hace.
+    reportJobProgress('idle', '');
+    setReadRevision(revision => revision + 1);
+  }
+
+  // Un paso del seguimiento. El plazo se cuenta en intentos, igual que el del panel
+  // de procesamiento: al agotarse, la publicación queda SIN CONFIRMAR, que no es un
+  // fallo del servicio ni un lote inexistente.
+  function followJob(jobId: string, zone: string, ticket: number, attempt: number): void {
+    if (requestTicket.current !== ticket) return;
+    if (attempt >= timing.maxPollAttempts) {
+      setZoneRequest({ kind: 'unconfirmed', zone });
+      reportJobProgress('unconfirmed', zone);
+      return;
+    }
+    void (async () => {
+      const outcome = await readJob(jobId);
+      if (requestTicket.current !== ticket) return;
+      if (!outcome.ok) {
+        // Un 401 lo cuenta el aviso de sesión: la ficha vuelve a su estado inicial
+        // en lugar de seguir diciendo que está solicitando.
+        if (outcome.failure.kind === 'unauthorized') {
+          setZoneRequest({ kind: 'idle' });
+          return;
+        }
+        setZoneRequest({ kind: 'failed', zone, message: requestFailureCopy(outcome.failure) });
+        reportJobProgress('failed', zone);
+        return;
+      }
+      const fetched = outcome.data;
+      if (fetched.zone_id !== zone) {
+        setZoneRequest({
+          kind: 'failed',
+          zone,
+          message: 'El servicio respondió por otra comuna; la solicitud se descartó.',
+        });
+        reportJobProgress('unconfirmed', zone);
+        return;
+      }
+      if (fetched.state === 'failed') {
+        setZoneRequest({
+          kind: 'failed',
+          zone,
+          message: 'El servicio informó que el análisis de esta comuna falló. Vuelve a solicitar los datos.',
+        });
+        reportJobProgress('failed', zone);
+        return;
+      }
+      if (fetched.state === 'published') {
+        settlePublished(zone);
+        return;
+      }
+      reportJobProgress('processing', zone);
+      requestTimer.current = setTimeout(() => {
+        requestTimer.current = null;
+        followJob(jobId, zone, ticket, attempt + 1);
+      }, timing.pollIntervalMs);
+    })();
+  }
+
+  function requestZoneData(): void {
+    if (!signedIn || selectedZone === '' || requestPending) return;
+    // La comuna se captura al pulsar: mover la selección después no puede cambiar
+    // a quién se le pidió el lote.
+    const zone = selectedZone;
+    const ticket = (requestTicket.current += 1);
+    stopFollowUp();
+    setZoneRequest({ kind: 'sending', zone });
+    reportJobProgress('processing', zone);
+    void (async () => {
+      const outcome = await createJob({ zoneId: zone, idempotencyKey: crypto.randomUUID() });
+      if (requestTicket.current !== ticket) return;
+      if (!outcome.ok) {
+        if (outcome.failure.kind === 'unauthorized') {
+          setZoneRequest({ kind: 'idle' });
+          return;
+        }
+        setZoneRequest({ kind: 'failed', zone, message: requestFailureCopy(outcome.failure) });
+        reportJobProgress('failed', zone);
+        return;
+      }
+      const created = outcome.data;
+      if (created.zone_id !== zone || created.id === '') {
+        setZoneRequest({
+          kind: 'failed',
+          zone,
+          message: 'El servicio respondió por otra comuna; la solicitud se descartó.',
+        });
+        reportJobProgress('failed', zone);
+        return;
+      }
+      if (created.state === 'published') {
+        settlePublished(zone);
+        return;
+      }
+      setZoneRequest({ kind: 'processing', zone });
+      followJob(created.id, zone, ticket, 0);
+    })();
+  }
+
   // PM-17 — el estado visible del asistente. Una respuesta asentada pertenece a la
   // zona sobre la que se preguntó, así que mover la selección deriva `idle` en vez de
   // volver a etiquetarla para otra comuna. La insignia y el texto distinguen tres
-  // desenlaces que no se pueden confundir: la respuesta verificada por los dos
-  // guardrails, el rechazo de alcance de `GRD-I1` y un intercambio que no se pudo
-  // completar.
+  // desenlaces que no se pueden confundir: la respuesta verificada por las dos
+  // revisiones, el rechazo de alcance de la revisión de entrada y un intercambio que
+  // no se pudo completar.
   const currentExplain: ExplainState =
     explainState.kind === 'idle' || explainState.zone === selectedZone ? explainState : { kind: 'idle' };
   const explainStateText =
@@ -868,13 +1113,13 @@ export function OverviewView() {
       : currentExplain.kind === 'loading'
         ? 'Componiendo la explicación desde el lote publicado…'
         : currentExplain.kind === 'ready'
-          ? `Explicación verificada · ${currentExplain.result.guardrails.input} · ${currentExplain.result.guardrails.output}`
+          ? `Explicación verificada · ${guardrailLabel(currentExplain.result.guardrails.input)} · ${guardrailLabel(currentExplain.result.guardrails.output)}`
           : currentExplain.message;
   const explainBadge =
     currentExplain.kind === 'ready'
-      ? 'GRD-I1 + GRD-I2'
+      ? 'VERIFICADA'
       : currentExplain.kind === 'rejected'
-        ? 'GRD-I1 · RECHAZADO'
+        ? 'CONSULTA RECHAZADA'
         : currentExplain.kind === 'failed'
           ? 'NO DISPONIBLE'
           : 'SIN CONSULTAR';
@@ -983,6 +1228,7 @@ export function OverviewView() {
           requestText={workstation.requestText}
           announceRequest={workstation.announceRequest}
           zoneText={workstation.zoneText}
+          zonePrompt={workstation.zonePrompt}
           resultText={workstation.resultText}
           levelsText={workstation.levelsText}
         />
@@ -1015,8 +1261,40 @@ export function OverviewView() {
                 label: 'Provincia',
                 value: <span id="zone-province">{orUninformed(selectedFeature?.properties.province)}</span>,
               },
+              /*
+                S11.2/S11.3 — la ficha que abre el clic dice la hora del lote, quién
+                lo evaluó y de qué modo. La hora es la que el lote declara como su
+                publicación, sin reformatear y sin sustituirla por la del navegador;
+                el modo y el actor salen del par que el lote ya trae.
+              */
+              { label: 'Publicado', value: <span id="batch-published">{batchField(batchData?.published_at)}</span> },
+              { label: 'Evaluación', value: <span id="batch-evaluation-mode">{evaluation.mode}</span> },
+              { label: 'Evaluada por', value: <span id="batch-evaluated-by">{evaluation.actor}</span> },
             ]}
           />
+          {/*
+            S11.4 — la ficha pide el lote de su comuna sin salir del mapa. Usa las
+            llamadas que ya existen (`createJob` y `job`) y publica el avance por el
+            canal que el mapa y la estación de trabajo ya leen, así que no hay
+            endpoint nuevo ni una segunda forma de pintar el mismo lote.
+          */}
+          <div className="zone-request">
+            <button
+              id="zone-request-data"
+              className="primary-button"
+              type="button"
+              disabled={requestBlocked}
+              aria-describedby="zone-request-note"
+              onClick={requestZoneData}
+            >
+              Solicitar datos
+            </button>
+            <p className="panel-note" id="zone-request-note">
+              Pide al servicio el lote de esta comuna y sigue su publicación desde aquí: mientras se prepara, el mapa y
+              la estación de trabajo anuncian el avance, y la ficha se actualiza sola cuando el lote se publica.
+            </p>
+            <StatusCopy id="zone-request-status">{zoneRequestText}</StatusCopy>
+          </div>
           <p id="batch-origin">{originText}</p>
           <p id="batch-notice">{noticeText}</p>
           <StatusCopy id="batch-validity">{validityText}</StatusCopy>
@@ -1187,8 +1465,9 @@ export function OverviewView() {
         {/*
           PM-17 — el asistente explicativo. Responde solo sobre el lote publicado de la
           comuna seleccionada, con un texto que el servicio compone por plantilla y
-          verifica con GRD-I1 (entrada) y GRD-I2 (salida). No hay modelo de lenguaje:
-          la página no envía nada por tecleo y el envío es explícito.
+          revisa dos veces: la pregunta antes de leer el lote y la respuesta antes de
+          mostrarla. No hay modelo de lenguaje: la página no envía nada por tecleo y
+          el envío es explícito.
         */}
         <article className="panel assistant-panel" id="assistant-panel" aria-labelledby="assistant-title">
           <PanelHeading
@@ -1222,8 +1501,7 @@ export function OverviewView() {
                 Cinco tópicos operativos: factores del cálculo, prioridad, tendencia, recomendaciones y fuentes. La
                 pregunta solo admite el vocabulario de FireWatch —un término ajeno la hace rechazar—, debe usar las
                 palabras del tópico elegido y nombrar el lote, la regla o la lectura: sin ese anclaje, o si nombra otra
-                comuna, o si pide el clima de hoy o un pronóstico, se rechaza con GRD-I1 (GUARDRAIL_INPUT_REJECTED)
-                antes de leer ningún lote.
+                comuna, o si pide el clima de hoy o un pronóstico, la consulta se rechaza antes de leer ningún lote.
               </p>
             </div>
             <div className="field">
@@ -1253,10 +1531,10 @@ export function OverviewView() {
             <div id="assistant-answer">
               <p id="assistant-guardrails">
                 <span className="neutral-tag" id="assistant-guardrail-input">
-                  {currentExplain.result.guardrails.input}
+                  {guardrailLabel(currentExplain.result.guardrails.input)}
                 </span>{' '}
                 <span className="neutral-tag" id="assistant-guardrail-output">
-                  {currentExplain.result.guardrails.output}
+                  {guardrailLabel(currentExplain.result.guardrails.output)}
                 </span>
               </p>
               <p id="assistant-citation">{`Lote citado: ${currentExplain.result.batch_id} · ${currentExplain.result.zone_name} (${currentExplain.result.zone_id}) · nivel ${currentExplain.result.risk_level}`}</p>
@@ -1265,7 +1543,7 @@ export function OverviewView() {
                 {currentExplain.result.factors.map((factor) => (
                   <li key={factor.name}>
                     {factor.known
-                      ? `${factor.name}: ${factor.value} · contribución ${factor.contribution}`
+                      ? `${factor.name}: ${factor.value} · contribución ${contributionText(factor.contribution)}`
                       : `${factor.name}: ${NO_READING}`}
                   </li>
                 ))}
@@ -1278,7 +1556,7 @@ export function OverviewView() {
 
           {currentExplain.kind === 'rejected' ? (
             <p id="assistant-rejected">
-              <strong>GRD-I1:</strong> {currentExplain.message}
+              <strong>Consulta rechazada:</strong> {currentExplain.message}
             </p>
           ) : null}
 

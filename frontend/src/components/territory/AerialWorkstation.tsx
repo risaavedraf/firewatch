@@ -22,8 +22,14 @@ export interface AerialWorkstationProps {
   // solicitud es de otra comuna, o de una zona que el mapa no está mostrando, el
   // mapa no dice nada y esta línea es la única que puede anunciarlo.
   announceRequest: boolean;
-  // La zona compartida que el mapa y la ficha ya usan.
+  // La zona compartida que el mapa y la ficha ya usan. Vacía mientras no haya
+  // ninguna elegida.
   zoneText: string;
+  // S11.1 — lo que la barra dice cuando todavía no hay comuna elegida. Es una
+  // instrucción, no un hueco: el mapa es la única forma de abrir una ficha, así que
+  // sin esta frase la página parece vacía. La vista la compone porque la vista es
+  // dueña de los textos y de los hechos que los sostienen.
+  zonePrompt: string;
   // El tipo de respuesta del último lote de esa zona, nunca su nivel.
   resultText: string;
   // Cuántas comunas tienen un nivel realmente leído en esta sesión.
@@ -66,6 +72,7 @@ export function AerialWorkstation({
   requestText,
   announceRequest,
   zoneText,
+  zonePrompt,
   resultText,
   levelsText,
 }: AerialWorkstationProps) {
@@ -88,8 +95,9 @@ export function AerialWorkstation({
           {requestText}
         </p>
         <p className="aerial-note">
-          El servicio procesa una solicitud a la vez. Esta vista no crea solicitudes: informa el estado que
-          Procesamiento ya registró y enlaza la ruta donde se pide y se sigue el lote.
+          El servicio procesa una solicitud a la vez. La ficha de la comuna pide su lote desde esta misma página y
+          esta barra informa el estado que esa solicitud registra; Procesamiento sigue siendo la ruta donde se elige
+          el escenario y se sigue el lote completo.
         </p>
         <ul className="aerial-links" aria-label="Rutas del lote">
           {linksFor('request').map(link => (
@@ -104,10 +112,18 @@ export function AerialWorkstation({
 
       <section className="aerial-block" aria-labelledby="aerial-readings-title">
         <h4 id="aerial-readings-title">Lecturas y resultados</h4>
+        {/* S11.1 — sin comuna elegida la barra no muestra un hueco: dice qué gesto
+            abre una ficha y dónde. En cuanto hay selección, la frase desaparece
+            porque ya no hay nada que enseñar. */}
+        {zoneText === '' ? (
+          <p className="aerial-note" id="aerial-zone-instruction">
+            {zonePrompt}
+          </p>
+        ) : null}
         <dl className="aerial-readings">
           <div>
             <dt>Zona seleccionada</dt>
-            <dd id="aerial-zone">{zoneText}</dd>
+            <dd id="aerial-zone">{zoneText === '' ? 'Ninguna todavía' : zoneText}</dd>
           </div>
           <div>
             <dt>Resultado leído</dt>
