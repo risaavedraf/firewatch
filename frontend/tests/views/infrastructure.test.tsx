@@ -379,46 +379,9 @@ test('reads only the dedicated endpoint with the bearer and renders every breakd
   expect(document.querySelector('#infrastructure-elements-05101 [data-element-id="ruta-1"]')).not.toBeNull();
 });
 
-test('draws the fictional points and route lines and names every type in the legend', async () => {
-  await openSignedIn();
-  await serve(fixture());
-
-  const svg = document.getElementById('infrastructure-map-svg');
-  expect(svg).not.toBeNull();
-  expect(svg).not.toHaveAttribute('hidden');
-  expect(text('infrastructure-map-desc')).toMatch(/ficticia/i);
-
-  expect(svg?.querySelector('[data-element-id="colegio-1"]')?.tagName.toLowerCase()).toBe('rect');
-  expect(svg?.querySelector('[data-element-id="vivienda-1"]')?.tagName.toLowerCase()).toBe('circle');
-  expect(svg?.querySelector('[data-element-id="ruta-1"]')?.tagName.toLowerCase()).toBe('path');
-
-  const legend = text('infrastructure-map-legend');
-  for (const label of ['Colegio', 'Vivienda', 'Hospital', 'Ruta', 'Hidrante']) {
-    expect(legend).toContain(label);
-  }
-});
-
-// S7/S8 — «que el mapa sea interactivo como lo diseñamos, que resalte». The plate is
-// now a dark cartographic surface, and the chart grid that gives it that reading is
-// decoration: it carries no place, it is not announced, and it adds no focusable
-// target. The figures stay the only content of the drawing.
-test('the chart grid is decoration behind the figures, not a basemap or a control', async () => {
-  await openSignedIn();
-  await serve(fixture());
-
-  const svg = document.getElementById('infrastructure-map-svg') as unknown as SVGSVGElement;
-  const grid = svg.querySelector('.infrastructure-map-graticule');
-  const shapes = svg.querySelector('.infrastructure-map-shapes');
-  expect(grid).not.toBeNull();
-  expect(shapes).not.toBeNull();
-  expect(grid?.getAttribute('aria-hidden')).toBe('true');
-  expect(grid?.querySelectorAll('line').length).toBeGreaterThan(0);
-  // The grid paints first, so it can never cover a published geometry.
-  expect(grid?.nextElementSibling).toBe(shapes);
-  // No new target: the drawing stays a figure, and the legend/rows keep the only
-  // controls of the map region.
-  expect(svg.querySelectorAll('[tabindex], a, button').length).toBe(0);
-});
+// T4 / S13.3 — the fictional points are no longer drawn. The plate read as
+// cartography, so the page stopped drawing it and says where the fictional
+// positions can still be read: as coordinates, in the breakdown.
 
 test('prints through the browser and the print stylesheet keeps the synthetic label, formula and table', async () => {
   await openSignedIn();
@@ -546,14 +509,15 @@ test('T3 composes the coverage stage: map canvas, commune rail and reading panel
   const breakdown = document.getElementById('infrastructure-breakdown') as Element;
   const detail = stage?.parentElement?.querySelector('.coverage-detail') as Element;
 
-  // The map is the canvas: the shipped figure keeps its own ids and legend.
-  expect(canvas.querySelector('#infrastructure-map')).not.toBeNull();
-  expect(canvas.querySelector('#infrastructure-map-svg')).not.toBeNull();
-  expect(canvas.querySelector('#infrastructure-map-legend')).not.toBeNull();
+  // T4/S13.3 — the canvas keeps its heading and says why the fictional points are
+  // not drawn; no cartographic plate is rendered any more.
+  expect(canvas.querySelector('#coverage-map-title')).not.toBeNull();
+  expect(canvas.querySelector('#infrastructure-map-withheld')).not.toBeNull();
+  expect(canvas.querySelector('#infrastructure-map-svg')).toBeNull();
 
   // Reading order is the composition: canvas, rail, the per-type table, the
   // breakdown the rail links to, and finally the reading panels.
-  expect(follows(canvas, rail), 'the rail must follow the map canvas').toBe(true);
+  expect(follows(canvas, rail), 'the rail must follow the canvas').toBe(true);
   expect(follows(rail, table), 'the table must follow the rail').toBe(true);
   expect(follows(table, breakdown), 'the breakdown must follow the table').toBe(true);
   expect(follows(breakdown, detail), 'the reading panels must follow the breakdown').toBe(true);
@@ -712,11 +676,11 @@ test('T3 offers only declared routes and simulates none of the prototype control
   for (const link of document.querySelectorAll<HTMLAnchorElement>('#infrastructure a[href]')) {
     expect(link.getAttribute('href')).not.toMatch(/^https?:/i);
   }
-  // No invented geometry: the only drawing surface is the real catalogue map,
-  // plus the shipped metric icons.
+  // No invented geometry and no cartography of fiction: the only drawings left in
+  // the view are the shipped metric icons.
   const drawings = [...document.querySelectorAll('#infrastructure svg')];
   expect(drawings.length).toBeGreaterThan(0);
-  expect(drawings.every(svg => svg.id === 'infrastructure-map-svg' || svg.classList.contains('icon'))).toBe(true);
+  expect(drawings.every(svg => svg.classList.contains('icon'))).toBe(true);
 });
 
 test('T3 renders no coverage stage without a catalogue: the failed read owns its empty state', async () => {
@@ -751,18 +715,18 @@ test('V1-P-02 shows the per-comuna priority and exposure read from the published
   const first = document.querySelector('#infrastructure-rows [data-zone="05101"]') as HTMLElement;
   expect(first.querySelector('[data-exposure]')?.textContent).toBe('61');
   expect(first.querySelector('[data-priority]')?.textContent).toBe('86');
-  expect(first.querySelector('[data-rank]')?.textContent).toBe('#1 de 3');
+  expect(first.querySelector('[data-rank]')?.textContent).toBe('prioridad relativa 1 de 3');
 
   const second = document.querySelector('#infrastructure-rows [data-zone="05102"]') as HTMLElement;
   expect(second.querySelector('[data-exposure]')?.textContent).toBe('0');
   expect(second.querySelector('[data-priority]')?.textContent).toBe('20');
-  expect(second.querySelector('[data-rank]')?.textContent).toBe('#2 de 3');
+  expect(second.querySelector('[data-rank]')?.textContent).toBe('prioridad relativa 2 de 3');
 
-  // The per-comuna breakdown names the served priority, its position and the
-  // category the ratified table makes dominant, without recomputing anything.
+  // The per-comuna breakdown names the served priority, its relative position and
+  // the category the ratified table makes dominant, without recomputing anything.
   const breakdown = text('infrastructure-priority-05101');
   expect(breakdown).toMatch(/prioridad 86 de 100/i);
-  expect(breakdown).toMatch(/#1 de 3/);
+  expect(breakdown).toMatch(/prioridad relativa 1 de 3/i);
   expect(breakdown).toMatch(/hospital/i);
   // The zone with no weighted element says so instead of inventing a category.
   expect(text('infrastructure-priority-05102')).toMatch(/sin categoría ponderada/i);
@@ -822,3 +786,116 @@ test('V1-P-02 the coverage rail states the ratified weighted exposure index', as
   expect(note).not.toMatch(/un punto por elemento/i);
   expect(note).not.toMatch(/puntaje del catálogo/i);
 });
+
+// --- T4 / S13: honest infrastructure ---------------------------------------
+//
+// The demo catalogue stopped being presented as if it were real cartography: the
+// page declares what it is, explains the exposure in one plain sentence, reads
+// the served position as a relative priority, and no longer draws the fictional
+// points on a chart plate.
+
+test('S13.1 states plainly, above the catalogue, that it is synthetic and a demonstration', async () => {
+  await openSignedIn();
+  await serve(fixture());
+
+  const declaration = text('infrastructure-declaration');
+  expect(declaration).toMatch(/sintético/i);
+  expect(declaration).toMatch(/demostración/i);
+  expect(declaration).toMatch(/no describe infraestructura real/i);
+
+  // It is a page-level statement under the title, not a footnote after the data.
+  const title = document.getElementById('infrastructure-title') as HTMLElement | null;
+  const paragraph = document.getElementById('infrastructure-declaration') as HTMLElement | null;
+  expect(title).not.toBeNull();
+  expect(paragraph).not.toBeNull();
+  expect(follows(title as HTMLElement, paragraph as HTMLElement)).toBe(true);
+});
+
+test('S13.2 explains the exposure in one plain sentence beside the number', async () => {
+  await openSignedIn();
+  await serve(fixture());
+
+  const explanation = text('infrastructure-exposure-plain');
+  expect(explanation).toMatch(/0 a 100/);
+  expect(explanation).toMatch(/no es un riesgo medido/i);
+  // One sentence: a single full stop and no semicolon chain.
+  expect(explanation.match(/\./g) ?? []).toHaveLength(1);
+  expect(explanation).not.toMatch(/;/);
+
+  // It sits between the exposure metric and the table that print the number.
+  const metric = document.getElementById('infrastructure-exposure-max') as HTMLElement | null;
+  const paragraph = document.getElementById('infrastructure-exposure-plain') as HTMLElement | null;
+  const table = document.getElementById('infrastructure-zones') as HTMLElement | null;
+  expect(metric).not.toBeNull();
+  expect(paragraph).not.toBeNull();
+  expect(table).not.toBeNull();
+  expect(follows(metric as HTMLElement, paragraph as HTMLElement)).toBe(true);
+  expect(follows(paragraph as HTMLElement, table as HTMLElement)).toBe(true);
+});
+
+test('S13.2 reads the served position as a relative priority, not as a ranking post', async () => {
+  await openSignedIn();
+  await serve(fixture());
+  await serveBatches({
+    batches: [
+      batchBody('05101', priorityEntry()),
+      batchBody(
+        '05102',
+        priorityEntry({ zone_id: '05102', priority_rank: 2, priority_score: 20, exposure_score: 0, dominant_category: null }),
+      ),
+    ],
+  });
+
+  const first = document.querySelector('#infrastructure-rows [data-zone="05101"]') as HTMLElement;
+  expect(first.querySelector('[data-rank]')?.textContent).toBe('prioridad relativa 1 de 3');
+
+  // The column says what the figure is, and no `#N de M` survives anywhere in the
+  // rendered page: the ranking mark is gone, not merely footnoted.
+  const head = document.querySelector('#infrastructure-zones thead')?.textContent ?? '';
+  expect(head).toMatch(/prioridad relativa/i);
+  expect(document.getElementById('infrastructure')?.textContent ?? '').not.toMatch(/#\d+ de \d+/);
+  expect(text('infrastructure-priority-05101')).toMatch(/prioridad relativa 1 de 3/i);
+});
+
+// S13.3 — of the two allowed outcomes, this view stops drawing. The plate looked
+// like cartography, and a label on a map still reads as a map, so the fictitious
+// positions stay readable as coordinates in the breakdown instead.
+test('S13.3 stops drawing the fictional points as cartography and says where they are', async () => {
+  await openSignedIn();
+  await serve(fixture());
+
+  expect(document.getElementById('infrastructure-map')).toBeNull();
+  expect(document.getElementById('infrastructure-map-svg')).toBeNull();
+  expect(document.getElementById('infrastructure-map-legend')).toBeNull();
+
+  const withheld = text('infrastructure-map-withheld');
+  expect(withheld).toMatch(/no dibuja/i);
+  expect(withheld).toMatch(/cartografía/i);
+  expect(withheld).toMatch(/coordenadas/i);
+
+  // The positions remain readable, as coordinates, in the zone breakdown.
+  expect(text('infrastructure-elements-05101')).toMatch(/Punto ficticio \(-71\.6200, -33\.0500\)/);
+  expect(text('infrastructure-elements-05101')).toMatch(/Línea ficticia de 2 posiciones/);
+});
+
+// S13.4 / T4 — the reported «3652» could not be reproduced from the code or from
+// the served shape: no literal exists and every number the page prints is a
+// served integer or a client-formatted coordinate. This test keeps that reading
+// observable instead of patching a phantom, and guards the numerics it rules out.
+test('S13.4 prints the served numerics as served, and the reported «3652» is not among them', async () => {
+  await openSignedIn();
+  await serve(fixture());
+  await serveBatches({ batches: [batchBody('05101', priorityEntry())] });
+
+  expect(text('infrastructure-zone-count')).toBe('2');
+  expect(text('infrastructure-element-count')).toBe('6');
+  expect(text('infrastructure-exposure-max')).toBe('61');
+
+  const first = document.querySelector('#infrastructure-rows [data-zone="05101"]') as HTMLElement;
+  expect(first.querySelector('[data-exposure]')?.textContent).toBe('61');
+  expect(first.querySelector('[data-priority]')?.textContent).toBe('86');
+  // Coordinates are the only four-decimal figures the page prints.
+  expect(text('infrastructure-elements-05101')).toMatch(/\(-71\.6200, -33\.0500\)/);
+  expect(document.getElementById('infrastructure')?.textContent ?? '').not.toContain('3652');
+});
+
