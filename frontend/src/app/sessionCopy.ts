@@ -8,6 +8,19 @@
 // first-visit text after a rejection.
 import type { SessionState } from '../core/session';
 
+// S5.3/S5.4 — the one sentence of the expired flow, verbatim from the glossary.
+// The renewal could not be completed, so the page states the outcome and offers the
+// existing sign-in: no status code, no word about tokens, no blank screen.
+export const SESSION_EXPIRED = 'Tu sesión expiró. Vuelve a entrar.';
+
+// The control that starts the flow the page already has. It is a label, not a
+// second mechanism: the notice calls `startLogin`, the same SSO round trip.
+export const SESSION_EXPIRED_ACTION = 'Vuelve a entrar';
+
+export function sessionExpiredCopy(): string {
+  return SESSION_EXPIRED;
+}
+
 // The sentence that names the rejection. It deliberately does not say "conecta"
 // as if nothing had happened: the token existed and the server rejected it.
 const REJECTED_SESSION =

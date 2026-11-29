@@ -14,6 +14,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { routes } from '../../src/app/routes';
+import { SESSION_EXPIRED } from '../../src/app/sessionCopy';
+import { SessionExpiryNotice } from '../../src/components/SessionExpiryNotice';
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import {
   INFRASTRUCTURE_TYPES,
@@ -24,7 +26,7 @@ import {
   type InfrastructureType,
   type InfrastructureWeighting,
 } from '../../src/core/infrastructure';
-import { completeLogin, resetSession } from '../../src/core/session';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import { InfrastructureView } from '../../src/views/InfrastructureView';
 
 import { createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -176,13 +178,14 @@ async function settle(): Promise<void> {
   });
 }
 
-async function openSignedIn(): Promise<void> {
+async function openSignedIn(refresh = ''): Promise<void> {
   storageStub.storage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'v' }));
   const login = completeLogin('?code=c&state=s');
   await flush();
   fetchStub.answer(TOKEN_URL, {
     access_token: jwt({ realm_access: { roles: ['viewer'] } }),
     id_token: jwt({ sub: 'u' }),
+    ...(refresh === '' ? {} : { refresh_token: refresh }),
   });
   await login;
   fetchStub.calls.length = 0;
@@ -249,6 +252,51 @@ function text(id: string): string {
 function rows(): Element[] {
   return [...document.querySelectorAll('#infrastructure-rows tr')];
 }
+
+// S5 — a refused regional read renews once; when the renewal is refused the
+// session expires and the catalogue the operator already had stays on screen,
+// with the glossary sentence instead of a status code.
+test('a refused regional read expires the session and keeps the catalogue on screen (S5.3, S5.8)', async () => {
+  storageStub.storage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'v' }));
+  const login = completeLogin('?code=c&state=s');
+  await flush();
+  fetchStub.answer(TOKEN_URL, {
+    access_token: jwt({ realm_access: { roles: ['viewer'] } }),
+    id_token: jwt({ sub: 'u' }),
+    refresh_token: 'refresh-token-1',
+  });
+  await login;
+  fetchStub.calls.length = 0;
+  render(
+    <>
+      <SessionExpiryNotice />
+      <InfrastructureView />
+    </>,
+  );
+  await settle();
+
+  await serve(fixture());
+  const loaded = rows().length;
+  expect(loaded).toBeGreaterThan(0);
+
+  // The second read is refused. The view already holds the catalogue.
+  await serveBatches({ code: 'unauthorized' }, 401);
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  await act(async () => {
+    fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
+    await flushMicrotasks();
+  });
+  await vi.waitFor(() => expect(isSessionExpired()).toBe(true));
+
+  // One renewal, no retry, and the page is the same page.
+  expect(fetchStub.callsFor(BATCHES_URL)).toHaveLength(1);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('infrastructure')).toBeInTheDocument();
+  expect(rows().length).toBe(loaded);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(SESSION_EXPIRED);
+  expect(text('infrastructure-status')).not.toMatch(/\b401\b/);
+  expect(text('infrastructure-status')).not.toMatch(/rechazó el token/i);
+});
 
 test('shows a prominent Spanish synthetic-data label, the declared origin and the ratified weighting rule', async () => {
   await openSignedIn();

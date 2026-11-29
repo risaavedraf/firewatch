@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { clearZoneState, selectZone } from '../../src/app/store';
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { historySeries, type HistoryGranularity } from '../../src/core/api';
-import { completeLogin, resetSession } from '../../src/core/session';
+import { completeLogin, isSessionExpired, resetSession } from '../../src/core/session';
 import type { RiskBatch } from '../../src/types/api';
 import { HistoryView } from '../../src/views/HistoryView';
 
@@ -695,7 +695,10 @@ test('an unavailable export is stated with its status and saves nothing', async 
   expect(tbody().children).toHaveLength(1);
 });
 
-test('a 401 during the export lowers the session and downloads nothing', async () => {
+// S5.7 — the export states its refusal and downloads nothing; the session is
+// expired by the shared transport, so the panel stays mounted instead of returning
+// to its connect state.
+test('a 401 during the export expires the session and downloads nothing (S5.7)', async () => {
   const { fetchStub } = await connect();
   const csv = serveCsv(fetchStub);
   const download = captureDownloads();
@@ -709,14 +712,16 @@ test('a 401 during the export lowers the session and downloads nothing', async (
   fireEvent.click(downloadButton());
   csv.answer('{"code":"unauthorized"}', { status: 401, contentType: 'application/json' });
 
-  // The session unit owns the copy: the panel returns to its connect state and
-  // the export's own state is dropped with the session it belonged to.
-  await waitFor(() => expect(state()).toHaveTextContent(/rechazó el token \(401\)/i));
-  expect(state()).toHaveTextContent(/conecta nuevamente un token autorizado/i);
+  // The export's own state names the refusal and no bytes are saved; the rows of
+  // the table are still the ones the session already had.
+  await waitFor(() => expect(csvStatus()).toHaveTextContent(/rechazó el token \(401\)/i));
+  expect(csvStatus()).toHaveTextContent(/no se descargó ningún archivo/i);
   expect(download.createObjectURL).not.toHaveBeenCalled();
   expect(download.names).toHaveLength(0);
-  expect(downloadButton()).toBeDisabled();
-  expect(csvStatus()).toHaveTextContent('La descarga necesita una sesión autorizada; no se solicitó nada.');
+  expect(tbody().children).toHaveLength(1);
+  // The refusal settles the session as an expiry: the workspace is not unmounted.
+  expect(isSessionExpired()).toBe(true);
+  expect(document.getElementById('history')).toBeInTheDocument();
 });
 
 test('a refused browser save is stated and never reported as a download', async () => {

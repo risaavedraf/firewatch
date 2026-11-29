@@ -8,7 +8,7 @@ import {
   type Failure,
   type Outcome,
 } from '../../src/core/api';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import type { Observation, ObservationZone } from '../../src/types/api';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -216,7 +216,7 @@ test('a refused creation keeps the server code, the HTTP status and the request 
   expect(storageFailure.requestId).toBe('req-503');
 });
 
-test('a 403 stays a stated permission denial and a 401 closes the session', async () => {
+test('a 403 stays a stated permission denial and a 401 expires the session', async () => {
   await connect();
 
   const denied = observations();
@@ -233,8 +233,9 @@ test('a 403 stays a stated permission denial and a 401 closes the session', asyn
   const unauthorized = expectFailure(await refused);
   expect(unauthorized.kind).toBe('unauthorized');
   expect(unauthorized.requestId).toBe('req-401');
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  // S5.7 — an expiry, not a close: the refuse is stated and the workspace stays.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 test('a creation response that does not echo the selected zone is refused instead of rendered', async () => {

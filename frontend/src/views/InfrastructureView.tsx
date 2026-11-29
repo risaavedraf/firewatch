@@ -10,7 +10,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { routes, type ViewId } from '../app/routes';
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, sessionExpiredCopy } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { InfrastructureMap } from '../components/map/InfrastructureMap';
 import { CoverageRail } from '../components/territory/CoverageRail';
@@ -105,7 +105,8 @@ function failureMessage(failure: Failure): string {
     return 'La API denegó el permiso para consultar la infraestructura (403). Solicita acceso a un administrador.';
   }
   if (failure.kind === 'unauthorized') {
-    return 'La API rechazó el token (401); la sesión se cerró.';
+    // S5.4 — the expired flow states the outcome, never the internal refusal.
+    return sessionExpiredCopy();
   }
   if (failure.kind === 'malformed') {
     return 'La API devolvió un catálogo de infraestructura ilegible; se muestra como no disponible.';

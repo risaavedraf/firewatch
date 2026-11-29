@@ -45,11 +45,13 @@
      measured value published on `body`: if the bar sized itself from the offset it
      publishes, a wrapped bar would pin itself at two rows and could not return to
      one when the viewport grows again. */
-  /* The inline-end column the shell header's session tablet occupies, reserved by
-     the grouped menu so opening it never covers that tablet or its only sign-out
-     control. Measured at 1440×900/1280×720: the tablet is 256 px wide and the
-     header's inline padding is 34 px (24 px at ≤1200 px), so 300 px leaves a
-     10–20 px gap at every width where the header and the menu share the page.
+  /* The inline-end column the shell header's session tablet occupies. S8.2 moved
+     the reservation from the panel to the trigger: the panel is anchored to the
+     trigger's inline-end edge, so the trigger is what has to stop short of the
+     tablet's column. Measured at 1440×900/1280×720: the tablet is 256 px wide and
+     the header's inline padding is 34 px (24 px at ≤1200 px), so 300 px leaves a
+     26 px gap at every width where the header and the panel share the page, and a
+     panel opening leftward from the trigger can never reach it.
      `.session-card` is also painted above this overlay (`app.css`), so a longer
      tablet copy degrades to a wider tablet rather than to a covered control. */
   --product-nav-session-gutter: 300px;
@@ -138,17 +140,35 @@
   transform: rotate(180deg);
 }
 
+/* The trigger's own box is the panel's positioning context: S8.2 anchors the panel
+   to the edge of the control that opens it, not to the bar's inline end, so the
+   two cannot drift apart when the shortcuts change width. The box also carries the
+   session column the panel may never reach (see the variable above). */
+.product-nav__disclosure {
+  position: relative;
+  display: inline-flex;
+  /* The shortcuts stay at the bar's inline start; the disclosure sits at its
+     inline end, short of the session tablet's column. */
+  margin-inline-start: auto;
+  margin-inline-end: var(--product-nav-session-gutter);
+}
+
 /* Out of flow at every width: opening the panel cannot push the shell, the header
    cluster, the sign-out control or `main` down. The height is bounded and the
    panel scrolls inside itself, with padding for the focus ring of its first and
-   last rows. Its inline end stops where the header's session column begins, so the
-   one sign-out control is never under the menu (`app.css` declares that column). */
+   last rows. It is anchored to the trigger: `right: 0` inside the disclosure's box
+   puts its inline-end edge on the trigger's inline-end edge, `top: 100%` leaves no
+   vertical gap at all, and with no inline-start offset it opens leftward. The
+   width is measured from the viewport rather than from the trigger, which is a
+   button and knows nothing about the space to its left: `100vw` less the reserved
+   column and the bar's two inline paddings, plus 16 px for the scrollbar `100vw`
+   counts and the bar's own box does not. */
 .product-nav__panel {
   position: absolute;
-  top: calc(100% + 4px);
-  right: var(--product-nav-session-gutter);
+  top: 100%;
+  right: 0;
   z-index: 31;
-  width: min(760px, calc(100% - 24px - var(--product-nav-session-gutter)));
+  width: min(760px, calc(100vw - var(--product-nav-session-gutter) - 48px));
   max-height: min(70dvh, 520px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -229,27 +249,19 @@
   line-height: 1.5;
 }
 
-.product-nav__where {
-  min-width: 0;
-  margin: 0 0 0 auto;
+/* S8.4 — the visible «ESTÁS EN …» line is gone; the announcement it carried stays
+   in the accessibility tree as a clipped live region, so a hash route change is
+   still spoken. The recipe is the one the retired line used at phone widths. */
+.product-nav__announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
   overflow: hidden;
-  color: var(--ink);
-  font-size: 0.6875rem;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.product-nav__where-label {
-  margin-right: 6px;
-  color: var(--muted);
-  font-size: 0.5625rem;
-  font-weight: 800;
-  letter-spacing: 1.2px;
-  text-transform: uppercase;
-}
-
-.product-nav__where strong {
-  font-weight: 650;
 }
 
 .product-nav :is(a, button):focus-visible {
@@ -273,9 +285,17 @@
     padding-inline: 12px;
   }
 
+  /* Below 721px the header wraps onto its own rows, so no row is shared with the
+     session tablet and the trigger needs no reserved column. The anchor and the
+     zero vertical gap are unchanged: the panel still hangs from the trigger's
+     inline-end edge and opens leftward. */
+  .product-nav__disclosure {
+    margin-inline-end: 0;
+  }
+
   .product-nav__panel {
-    right: 8px;
-    width: calc(100% - 16px);
+    right: 0;
+    width: calc(100vw - 32px);
     max-height: min(72dvh, 480px);
     padding: 12px 14px;
   }
@@ -298,20 +318,6 @@
   .product-nav__link,
   .product-nav__summary {
     padding-inline: 8px;
-  }
-}
-
-/* The location line stops taking row width on a phone but stays in the
-   accessibility tree: it is the polite live region that names the new route. */
-@media (max-width: 560px) {
-  .product-nav__where {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
   }
 }
 

@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { gatewayOrigin, issuer, pkceTransactionKey, routes } from '../../src/config';
 import { routes as declaredRoutes } from '../../src/app/routes';
 import { clearZoneState, getSelectedZone, getSelectedZoneLabel, getZoneLevels, reportJobProgress } from '../../src/app/store';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import type { RiskBatch, ZoneCollection, ZoneFeature, ZoneLandCover, ZonePriority } from '../../src/types/api';
 import { OverviewView } from '../../src/views/OverviewView';
 import { createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -759,23 +759,26 @@ test('the factor list names the five canonical inputs, states every missing read
   expect(unavailableRows[0].querySelector('.factor-track')).toBeNull();
 });
 
-test('superseded /v1/risk/zones after a 401 reset cannot repopulate map, count, selector or risk status', async () => {
+// S5 — a token-bearing 401 expires the session instead of closing it: the
+// workstation stays mounted, no late read repopulates it, and the expired flow
+// states no status code and no internal wording.
+test('a 401 whose renewal fails expires the session without closing the workstation (S5.3)', async () => {
   await openSignedIn();
   // The catalogue read is in flight when the 401 arrives.
   fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
   await settle();
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(textOf('zone-count')).toBe('No informado');
-  const clearedRisk = textOf('risk-status');
-  // The catalogue read carried the bearer, so this is a rejected token, not a
-  // first visit: the panel must name the rejection (S2).
-  expect(clearedRisk).toMatch(/rechazó el token/i);
-  expect(mapIsHidden()).toBe(true);
-  expect(selector().disabled).toBe(true);
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(getAccessToken()).toBe('');
+  // The page is the same page: its map, its selector and its risk panel are here.
+  expect(screen.getByRole('heading', { name: 'Vista territorial de las comunas' })).toBeInTheDocument();
+  expect(textOf('map-empty')).not.toMatch(/\b401\b/);
+  expect(textOf('map-empty')).not.toMatch(/rechazó el token/i);
+  expect(textOf('risk-status')).not.toMatch(/\b401\b/);
+  expect(textOf('risk-status')).not.toMatch(/rechazó el token/i);
 
   // No late read may chain a selection, and no zone read may have been issued.
-  expect(textOf('risk-status')).toBe(clearedRisk);
   expect(latestCallCount()).toBe(0);
   expect(historyCallCount()).toBe(0);
 });
@@ -798,31 +801,19 @@ test('superseded /v1/risk/zones after logout cannot repopulate state nor chain l
   expect(historyCallCount()).toBe(0);
 });
 
-// S2 — a rejected token is the visible consequence of the model change: the
-// map's empty message and the risk panel name the rejection instead of telling
-// the operator they never connected.
-test('a token-bearing 401 names the rejection in the map and the risk panel (S2)', async () => {
+// S5/S6 — the expired fact belongs to the session that is still on screen. A
+// logout is what closes it, and the anonymous copy is the one a closed session
+// shows.
+test('logging out of an expired session returns to the anonymous copy (S5, S6)', async () => {
   await openSignedIn();
   fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
   await settle();
-
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
-  expect(textOf('map-empty')).not.toBe('Conecta un token autorizado para cargar las zonas analizadas.');
-  expect(textOf('map-empty')).toMatch(/rechazó el token/i);
-  expect(textOf('risk-status')).toMatch(/rechazó el token/i);
-});
-
-// S6 — the reason belongs to the rejected session only: once the session is
-// closed (the state `signOut` publishes) the anonymous copy is the correct one.
-test('closing a rejected session returns to the anonymous copy (S6)', async () => {
-  await openSignedIn();
-  fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
-  await settle();
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  expect(isSessionExpired()).toBe(true);
 
   await logOut();
 
   expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: null });
+  expect(isSessionExpired()).toBe(false);
   expect(textOf('map-empty')).toBe('Conecta un token autorizado para cargar las zonas analizadas.');
   expect(textOf('risk-status')).toBe('Conecta un token autorizado para consultar la API.');
 });
@@ -968,19 +959,23 @@ test('a failed aggregate answer leaves the map as the per-zone reads leave it (S
   expect(textOf('metric-high')).toBe('1');
 });
 
-// S5 — a 401 is the one aggregate failure that changes the session: the transport
-// lowers it, so the map is emptied by the session ending rather than by anything
-// this read decided, and no comuna is painted from a refusal.
-test('a 401 on the aggregate read closes the session instead of painting the map (S5)', async () => {
+// S5 — a 401 on the aggregate read renews once and, when the renewal fails, expires
+// the session: the map keeps the catalogue it already loaded and no comuna is
+// painted from a refusal.
+test('a 401 on the aggregate read expires the session instead of painting the map (S5)', async () => {
   await openSignedIn();
   await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca')]));
 
   fetchStub.answer(BATCHES_URL, { code: 'unauthorized' }, 401);
   await settle();
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
   expect(getZoneLevels().size).toBe(0);
-  expect(selector().disabled).toBe(true);
+  // The workstation is still the page: its map heading and its selector are here.
+  expect(screen.getByRole('heading', { name: 'Vista territorial de las comunas' })).toBeInTheDocument();
+  expect(selector().disabled).toBe(false);
+  expect(textOf('risk-status')).not.toMatch(/\b401\b/);
 });
 
 // S2 — leaving the map and coming back must not move the selection back to the

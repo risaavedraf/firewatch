@@ -2,7 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 
 import { clearZoneState, getJobProgress, getZoneLevels, selectZone } from '../../src/app/store';
 import { gatewayOrigin, issuer, pkceTransactionKey, timing } from '../../src/config';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import { JobsView } from '../../src/views/JobsView';
 
 import { createCryptoStub, createFetchStub, flush, jwt } from '../core/harness';
@@ -631,7 +631,9 @@ test('a viewer is refused with the role message and no publication is claimed', 
   expect(element<HTMLButtonElement>('publish-batch')).not.toBeDisabled();
 });
 
-test('an unauthenticated answer closes the session instead of reporting a publication', async () => {
+// S5.7 — a 401 on the write still reports the refusal and claims no publication,
+// but it now expires the session instead of closing it: the page stays mounted.
+test('an unauthenticated answer expires the session instead of reporting a publication (S5.7)', async () => {
   await connect();
   await mount();
   await serveCatalogue();
@@ -640,11 +642,13 @@ test('an unauthenticated answer closes the session instead of reporting a public
   await flush();
   await answer(CYCLE_URL, { code: 'unauthorized' }, 401);
 
-  // 401 is not a 403: the token was refused, so the session closes and the view
-  // states the rejection rather than a permission decision.
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(element('cycle-status')).toHaveTextContent(/rechazó el token \(401\)/);
-  expect(element<HTMLButtonElement>('publish-batch')).toBeDisabled();
+  // 401 is not a 403: the token was refused, so the session expires and the view
+  // never states a permission decision, claims a publication or reads a batch back.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('jobs')).toBeInTheDocument();
+  expect(element('cycle-status')).toHaveTextContent(/Sin publicación manual en esta vista/);
+  expect(element('cycle-status')).not.toHaveTextContent(/denegó el permiso/);
   expect(fetchStub.callsFor(latestUrl('05101'))).toHaveLength(0);
 });
 

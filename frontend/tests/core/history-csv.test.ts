@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { historyCsv, historyCsvFilename } from '../../src/core/history-csv';
 import type { Failure, Outcome } from '../../src/core/api';
-import { completeLogin, getAccessToken, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 
 import { createCryptoStub, createStorageStub, flush, jwt } from './harness';
 
@@ -330,7 +330,10 @@ test('another non-200 success status is a failure too', async () => {
   expect(failure.reason).toBe('http_201');
 });
 
-test('a 401 keeps the JSON transport session lifecycle and downloads nothing', async () => {
+// S5.7 — the export reports its own refusal and no longer closes the session: the
+// shared transport expires it, so the same bearer lifecycle the JSON transport has
+// now applies here too, and nothing is downloaded.
+test('a 401 states its envelope and expires the session without downloading (S5.7)', async () => {
   const stub = createCsvFetchStub();
   await connect(stub);
   expect(getAccessToken()).not.toBe('');
@@ -342,9 +345,11 @@ test('a 401 keeps the JSON transport session lifecycle and downloads nothing', a
 
   expect(failure.kind).toBe('unauthorized');
   expect(failure.status).toBe(401);
+  // The credential is gone and the session is expired, not signed out: the export
+  // never decided to end the session (S5.7).
   expect(getAccessToken()).toBe('');
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 test('an aborted read is an aborted outcome, never a document', async () => {

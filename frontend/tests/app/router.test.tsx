@@ -134,50 +134,50 @@ test('the navigation offers every view, including the "not implemented yet" inve
   expect(screen.getByRole('link', { name: /aún no implementado/i })).toHaveAttribute('href', '#pending');
 });
 
-// The reported grouped→grouped history defect: the reader closed the panel on
-// #audit, went Back to #notifications, and the new current grouped destination
-// never became visible. A route change the reader did not make from the menu
-// reveals it; a same-route re-render does not reopen what they closed; choosing
-// a destination from the menu closes the menu on arrival.
-test('Back/Forward reveals the new current grouped destination and menu selection closes the panel', async () => {
+// The reported defect: the reader navigated and the panel was still open over the
+// screen they had just opened. It was not a missing handler — the route-change
+// effect reopened the panel for every grouped destination. The panel now closes on
+// every route change, whatever caused it — an edited hash, Back/Forward or a menu
+// selection — and the destination arrived at stays marked.
+test('every route change closes the panel and still marks the destination arrived at (S8.1)', async () => {
   const user = userEvent.setup();
   render(<App />);
 
+  // An edited hash lands on a grouped destination with the panel closed.
   navigate('#audit');
   const button = screen.getByRole('button', { name: /más destinos/i });
-  // A route change to a grouped destination reveals its entry, so the reader
-  // starts from an open panel and closes it, which is the reported sequence.
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  await user.click(button);
+  const panel = document.querySelector('.product-nav__panel') as HTMLElement;
   expect(button).toHaveAttribute('aria-expanded', 'false');
 
-  // Back to a previously visited grouped route: its current entry is revealed.
+  // The reader opens it, then the history moves: Back/Forward is a route change
+  // the menu did not cause, so it closes the panel instead of revealing an entry.
+  await user.click(button);
+  expect(button).toHaveAttribute('aria-expanded', 'true');
   navigate('#notifications');
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  const revealed = [...document.querySelectorAll('.product-nav [aria-current="page"]')];
-  expect(revealed).toHaveLength(1);
-  expect(revealed[0]).toHaveAttribute('href', '#notifications');
-  expect(document.querySelector('.product-nav__panel')).not.toHaveAttribute('hidden');
-
-  // Same-route re-render must not reopen a panel the reader closed.
-  await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(panel).toHaveAttribute('hidden');
+  expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#notifications']);
+
+  // A hashchange for the route already open is not a route change: it must not
+  // open what the reader closed.
   act(() => {
     window.dispatchEvent(new Event('hashchange'));
   });
   expect(button).toHaveAttribute('aria-expanded', 'false');
 
-  // Selecting a destination from the menu closes the menu on arrival.
+  // Choosing a destination from the menu closes it on arrival.
   await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
   await user.click(screen.getByRole('link', { name: 'Registro de actividad' }));
   expect(window.location.hash).toBe('#audit');
   expect(button).toHaveAttribute('aria-expanded', 'false');
   expect(renderedViews()).toEqual(['audit']);
+  expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#audit']);
 
-  // Back again is a history change: the previous grouped entry is revealed.
+  // …including a destination the reader had already visited.
+  await user.click(button);
   navigate('#notifications');
-  expect(button).toHaveAttribute('aria-expanded', 'true');
+  expect(button).toHaveAttribute('aria-expanded', 'false');
   expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#notifications']);
 });
 
@@ -237,35 +237,30 @@ test('the executive panel has a dedicated #executive route, shortcut and documen
   const current = [...document.querySelectorAll('.product-nav [aria-current="page"]')];
   expect(current).toHaveLength(1);
   expect(current[0]).toHaveAttribute('href', '#executive');
-  expect(document.querySelector('.product-nav__where')?.textContent).toContain('Panel ejecutivo');
+  // The clipped live region names the open screen, not the previous one.
+  expect(document.querySelector('.product-nav__announcement')?.textContent).toContain('Panel ejecutivo');
 });
 
-// The remaining grouped→grouped history case: a modified activation is the
-// browser's, so it must not touch this tab. Ctrl/Cmd+click (and a non-primary
-// button) opens elsewhere and leaves the document on #notifications; the menu
-// and the "selected from the menu" flag must stay exactly as they were, or the
-// later Forward to #audit is mistaken for a menu selection and never reveals the
-// new current grouped destination. jsdom navigates unconditionally on a
-// dispatched click, so the harness prevents the same-tab default exactly where a
-// browser would use a new tab; the product never calls preventDefault itself.
+// A modified activation is the browser's, so it must not touch this tab.
+// Ctrl/Cmd+click (and a non-primary button) opens elsewhere and leaves the
+// document exactly where it was — and the panel with it: a navigation this tab
+// never made must not close the reader's menu behind their back. jsdom navigates
+// unconditionally on a dispatched click, so the harness prevents the same-tab
+// default exactly where a browser would use a new tab; the product never calls
+// preventDefault itself.
 test.each([
   ['Control', { ctrlKey: true, button: 0 }],
   ['Meta', { metaKey: true, button: 0 }],
   ['non-primary', { button: 1 }],
-] as const)('a %s activation on a grouped destination leaves this tab current, and Forward still reveals the next grouped route', async (_label, clickOptions) => {
+] as const)('a %s activation on a grouped destination leaves this tab and its panel exactly where they were (S8.1)', async (_label, clickOptions) => {
   const user = userEvent.setup();
   render(<App />);
 
-  // Start on a grouped route, then choose #audit from the menu as usual.
+  // A route change closes the panel, so the reader opens it themselves.
   navigate('#notifications');
   const button = screen.getByRole('button', { name: /más destinos/i });
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  await user.click(screen.getByRole('link', { name: 'Registro de actividad' }));
-  expect(window.location.hash).toBe('#audit');
   expect(button).toHaveAttribute('aria-expanded', 'false');
-
-  // Back reveals #notifications again.
-  navigate('#notifications');
+  await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
 
   const compare = screen.getByRole('link', { name: /comparador/i });
@@ -280,14 +275,6 @@ test.each([
   expect(window.location.hash).toBe('#notifications');
   expect(button).toHaveAttribute('aria-expanded', 'true');
   expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#notifications']);
-
-  // The reader closes the panel, then uses Forward in this tab. The history
-  // change is not a menu selection: it must reveal the new current destination.
-  await user.click(button);
-  expect(button).toHaveAttribute('aria-expanded', 'false');
-  navigate('#audit');
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#audit']);
 });
 
 // The reported keyboard defect (L20): pressing Enter on the workspace "Saltar al
@@ -327,8 +314,8 @@ test('the active navigation entry follows every opened view and marks nothing el
     const active = [...document.querySelectorAll('nav a[aria-current="page"]')];
     expect(active).toHaveLength(1);
     expect(active[0]).toHaveAttribute('href', route.hash);
-    // The location line names the open screen, not the previous one.
-    expect(document.querySelector('.product-nav__where')?.textContent).toContain(route.label);
+    // The clipped live region names the open screen, not the previous one.
+    expect(document.querySelector('.product-nav__announcement')?.textContent).toContain(route.label);
   }
 });
 
@@ -339,6 +326,8 @@ test('the notification centre has its own hash and navigation entry', async () =
   navigate('#notifications');
   expect(renderedViews()).toEqual(['notifications']);
 
+  // The route change closed the menu; the entry is still there and still marked.
+  await openMoreDestinations();
   const link = screen.getByRole('link', { name: /notificaciones/i });
   expect(link).toHaveAttribute('href', '#notifications');
   expect(link).toHaveAttribute('aria-current', 'page');
@@ -356,6 +345,8 @@ test('the zone comparator has a dedicated #compare route and navigation entry', 
   navigate('#compare');
   expect(renderedViews()).toEqual(['compare']);
   expect(document.getElementById('compare-title')?.textContent).toBe('Comparador de zonas');
+  // The route change closed the menu; reopen it to read the marked entry.
+  await openMoreDestinations();
   expect(screen.getByRole('link', { name: /comparador/i })).toHaveAttribute('aria-current', 'page');
 });
 

@@ -16,7 +16,8 @@
 import { gatewayOrigin, routes } from '../config';
 
 import type { Failure, Outcome } from './api';
-import { getAccessToken, resetSession } from './session';
+import { authorizedRequest } from './authorized-request';
+import { getAccessToken } from './session';
 
 export const INFRASTRUCTURE_TYPES = ['colegio', 'vivienda', 'hospital', 'ruta', 'hidrante'] as const;
 
@@ -411,11 +412,11 @@ function failureOutcome<T>(value: Failure): Outcome<T> {
   return { ok: false, failure: value };
 }
 
-// The one read this view performs. It carries the same bearer and the same
-// bounded deadline as every other gateway read, and it resets the session on a
-// 401 exactly like the shared transport does.
+// The one read this view performs. It carries the same bearer and the same bounded
+// deadline as every other gateway read, and the shared transport owns the expiry
+// decision: a `401` renews once and retries, or expires the session. This module
+// never closes the session by itself (S5.7).
 export async function infrastructure(signal?: AbortSignal): Promise<Outcome<InfrastructureCatalogue>> {
-  const token = getAccessToken();
   const controller = new AbortController();
   let stopped: 'none' | 'aborted' | 'deadline' = 'none';
   // Read through an accessor: the assignments happen in callbacks, so the
@@ -438,21 +439,21 @@ export async function infrastructure(signal?: AbortSignal): Promise<Outcome<Infr
   }, DEADLINE_MS);
 
   try {
-    const response = await fetch(`${gatewayOrigin}${routes.infrastructure}`, {
+    const authorized = await authorizedRequest({
+      url: `${gatewayOrigin}${routes.infrastructure}`,
       method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-      credentials: 'omit',
       signal: controller.signal,
     });
+    if (authorized.state === 'expired') return failureOutcome(failure('unauthorized', 'unauthorized'));
+    const { response, token, expired } = authorized.answer;
 
     // A token change means the session that issued this read is gone; the answer
-    // must not repopulate a view the new session never asked for.
-    if (getAccessToken() !== token) return failureOutcome(failure('unavailable', 'superseded'));
+    // must not repopulate a view the new session never asked for. An expired
+    // refusal is the session's own outcome and is reported instead.
+    if (!expired && getAccessToken() !== token) return failureOutcome(failure('unavailable', 'superseded'));
 
     const requestId = response.headers.get('X-Request-ID') ?? '';
     if (response.status === 401) {
-      resetSession(token !== '' ? 'rejected' : null);
       return failureOutcome(failure('unauthorized', 'unauthorized', 401, requestId));
     }
     if (response.status === 403) {
@@ -468,7 +469,7 @@ export async function infrastructure(signal?: AbortSignal): Promise<Outcome<Infr
     } catch {
       return failureOutcome(failure('malformed', 'malformed_json', response.status, requestId));
     }
-    if (getAccessToken() !== token) return failureOutcome(failure('unavailable', 'superseded'));
+    if (!expired && getAccessToken() !== token) return failureOutcome(failure('unavailable', 'superseded'));
 
     const catalogue = parseInfrastructure(body);
     if (catalogue === null) {

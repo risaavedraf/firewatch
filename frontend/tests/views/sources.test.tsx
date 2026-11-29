@@ -676,29 +676,37 @@ test('overlapping shell and sources gateway probes both settle on a healthy gate
   expect(text('pipeline-gateway')).toContain('204');
   expect(fetchStub.callsFor(RISK_STATUS_URL)).toHaveLength(1);
 
-  // The card states that the gateway answered instead of reporting an outage.
-  await waitFor(() => expect(text('readiness-status')).toMatch(/^Gateway disponible/));
-  expect(document.querySelector('.health-dot.ready')).not.toBeNull();
-  expect(text('readiness-status')).not.toMatch(/no fue posible consultar/i);
+  // S8.3 — a healthy probe is not news: the shell paints no permanent availability
+  // indicator. The bar's own statement is what proves the shell lane applied its
+  // answer instead of having it superseded by the cycle's probe: a discarded answer
+  // would leave the review unstated.
+  await waitFor(() => expect(text('update-checked')).toMatch(/por última vez a las/i));
+  expect(document.querySelector('.health-card')).toBeNull();
+  expect(document.querySelector('.health-dot')).toBeNull();
+  expect(document.getElementById('readiness-status')).toBeNull();
 });
 
-// The other half of the same defect: a cycle that starts while the card's own
-// refresh is in flight must not turn that refresh's healthy answer into an
-// outage either.
-test('a cycle starting during a shell refresh cannot turn its healthy probe into an outage (S1, T1)', async () => {
+// The other half of the same defect: a cycle that starts while the shell's own
+// retry is in flight must not turn that retry's healthy answer into an outage.
+// S8.3 means the retry only exists while the probe is degraded, so the overlap is
+// staged from a refused probe: the cluster is its own starting condition.
+test('a cycle starting during a shell retry cannot turn its healthy probe into an outage (S1, T1)', async () => {
   vi.useFakeTimers();
   try {
     const { fetchStub } = await connect();
     mountWorkspace();
     await flush();
 
-    // Round one settles both consumers.
-    answerReads(fetchStub);
-    fetchStub.answer(READY_URL, null, 204);
-    await vi.waitFor(() => expect(document.querySelector('.health-dot.ready')).not.toBeNull());
+    // Round one: the cycle's reads answer and both probes are refused, so the
+    // degraded cluster — with its only control — is what the shell shows.
+    fetchStub.answer(READY_URL, null, 503);
+    answerReads(fetchStub, { gatewayStatus: 503 });
+    await vi.waitFor(() => expect(document.querySelector('.health-card')).not.toBeNull());
+    expect(document.querySelector('.health-dot.down')).not.toBeNull();
+    expect(text('update-checked')).toMatch(/no se completó/i);
 
-    // The operator refreshes the card just before the cycle timer fires, so the
-    // refresh's answer will land after the next cycle's probe already started.
+    // The operator retries just before the cycle timer fires, so the retry's answer
+    // will land after the next cycle's probe already started.
     await vi.advanceTimersByTimeAsync(timing.pipelineRefreshMs - 100);
     fireEvent.click(document.getElementById('readiness-refresh')!);
     await flush();
@@ -708,10 +716,12 @@ test('a cycle starting during a shell refresh cannot turn its healthy probe into
     await flush();
     expect(fetchStub.callsFor(READY_URL)).toHaveLength(4);
 
-    // The refresh's own healthy answer lands now, after the cycle's probe.
+    // The retry's own healthy answer lands now, after the cycle's probe: the
+    // cluster clears instead of standing as a false outage, and the bar states the
+    // review the shell actually completed.
     fetchStub.answer(READY_URL, null, 204);
-    await vi.waitFor(() => expect(text('readiness-status')).toMatch(/^Gateway disponible/));
-    expect(document.querySelector('.health-dot.ready')).not.toBeNull();
+    await vi.waitFor(() => expect(document.querySelector('.health-card')).toBeNull());
+    expect(text('update-checked')).toMatch(/por última vez a las/i);
 
     // The cycle's five reads still settle on their own lane.
     answerReads(fetchStub);

@@ -1,7 +1,7 @@
 import { act, render, waitFor } from '@testing-library/react';
 
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import { AuditView } from '../../src/views/AuditView';
 import type { AuditEntry } from '../../src/types/api';
 
@@ -413,9 +413,9 @@ test('closing the session clears the register and a fenced reply cannot repaint 
   expect(text('audit-status')).toBe('Conecta un token autorizado para consultar el registro de actividad.');
 });
 
-// S2 — a 401 on the admin read carries the bearer, so the register must name the
-// rejection instead of showing the first-visit copy.
-test('a rejected token is named in the register, never as a first visit (S2)', async () => {
+// S5 — a refusal expires the session instead of closing it. The register keeps its
+// own answer, the workspace stays mounted, and the expired flow states no code.
+test('a refused register read expires the session and keeps the register mounted (S5.3)', async () => {
   await connect(ADMIN_TOKEN);
   render(<AuditView />);
   await waitFor(() => {
@@ -424,9 +424,13 @@ test('a rejected token is named in the register, never as a first visit (S2)', a
 
   await answerAudit({ code: 'unauthorized' }, 401);
 
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(getAccessToken()).toBe('');
+  expect(document.getElementById('audit')).toBeInTheDocument();
   expect(text('audit-status')).not.toBe('Conecta un token autorizado para consultar el registro de actividad.');
-  expect(text('audit-status')).toMatch(/rechazó el token/i);
+  expect(text('audit-status')).not.toMatch(/rechazó el token/i);
+  expect(text('audit-status')).not.toMatch(/\b401\b/);
 });
 
 // ── T7 — board 18's head and the four answers the register can give ────────

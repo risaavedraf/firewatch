@@ -2,6 +2,7 @@ import { useEffect, type ReactElement } from 'react';
 
 import { useSessionState } from './app/store';
 import { useHashRoute } from './app/useHashRoute';
+import { SessionExpiryNotice } from './components/SessionExpiryNotice';
 import { Shell } from './components/Shell';
 import type { ViewId } from './app/routes';
 import { ActionsView } from './views/ActionsView';
@@ -49,7 +50,17 @@ const views: Record<ViewId, () => ReactElement> = {
 // decides every permission.
 export function App() {
   const session = useSessionState();
-  return session.status === 'signed-in' ? <Workspace /> : <AuthView />;
+  // The expired notice sits ABOVE an unchanged workspace: expiry travels on its own
+  // channel, so the gate below still mounts the same tree with the same data and
+  // the view is never replaced by the sign-in screen (S5.8).
+  return session.status === 'signed-in' ? (
+    <>
+      <SessionExpiryNotice />
+      <Workspace />
+    </>
+  ) : (
+    <AuthView />
+  );
 }
 
 // The router lives below the gate on purpose: while the sign-in screen is shown no

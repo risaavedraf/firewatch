@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, sessionExpiredCopy } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { FieldStateCard } from '../components/field-work/FieldStateCard';
 import { PanelHeading } from '../components/ui';
@@ -85,7 +85,8 @@ function failureMessage(failure: Failure, action: string): string {
     return `La API denegó el permiso para ${action} (${detail}). El servidor decide los permisos; solicita acceso a un administrador.`;
   }
   if (failure.kind === 'unauthorized') {
-    return `La API rechazó el token (${detail}). La sesión se cerró; conecta nuevamente un token autorizado.`;
+    // S5.4 — the expired flow states the outcome, never the internal refusal.
+    return sessionExpiredCopy();
   }
   if (failure.kind === 'missing') {
     return `La API no encontró el recurso consultado (${detail}).`;
