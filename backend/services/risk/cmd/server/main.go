@@ -399,11 +399,15 @@ func classifierRegistry(ctx context.Context, getenv func(string) string, rootCAs
 	return classifiers, selected, active, nil
 }
 
-// cycleZones parses FIREWATCH_CYCLE_ZONES into the zones one cycle publishes.
-// An unset or blank value uses the legacy demo zone, so a fresh deployment
-// publishes the deterministic fixture without configuration. Blank entries are
-// dropped, and a value that lists no usable zone falls back to the demo zone
-// rather than scheduling an empty cycle.
+// cycleZones parses FIREWATCH_CYCLE_ZONES into the configured zone list the runner
+// narrows its coverage with. An unset, blank or unusable value yields the legacy
+// demo row, which names no commune of the catalogue: internal/cycle answers by
+// publishing the whole commune catalogue plus that row, so a fresh deployment
+// publishes the deterministic fixture over every commune the map draws without
+// configuration. A list that names at least one catalogue commune is published
+// verbatim, exactly as the operator wrote it. Blank entries are dropped, and a
+// value that lists no usable zone falls back to the demo row rather than to an
+// empty list, because an empty list publishes no zone at all.
 func cycleZones(raw string) []string {
 	const defaultZone = "valparaiso-demo"
 	trimmed := strings.TrimSpace(raw)

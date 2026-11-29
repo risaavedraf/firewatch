@@ -69,6 +69,40 @@
   --radius: 12px;
   --shadow: 0 12px 28px rgb(0 0 0 / 34%);
   --font: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* ── Type scale (S9) ────────────────────────────────────────────────────
+     The ladder every sheet is allowed to use, in `rem` so it answers the
+     reader's default font size (SC 1.4.4). Measured at a 16 px root:
+
+       2xs  0.75rem    12 px  the floor — metadata, tags, table headers, the
+                              eyebrow, breadcrumbs, legend keys, footnotes
+       xs   0.8125rem  13 px  dense copy and controls — table cells, code,
+                              chips, buttons, form labels, `h4`, the Actions
+                              detail subsections
+       sm   0.9375rem  15 px  panel titles, the brand line, the zone chip value
+       base 1rem       16 px  the body (it was 0.875rem, i.e. 14 px)
+       md   1.125rem   18 px  the bar title, the brand mark
+       lg   1.5rem     24 px  a view heading
+       xl   1.6875rem  27 px  the view heading below 1080 px
+       2xl  2rem       32 px  the page hero
+       3xl  2.3125rem  37 px  the page hero from 1480 px
+
+     A sheet spells the step it uses as the literal value above instead of
+     `font-size: var(--text-*)`, and that is on purpose: the SC 1.4.4 gate
+     (`tests/a11y/wcag-conformance.test.ts`) resolves every declared `font-size`
+     at two root sizes to prove the used size doubles, and an indirection it
+     cannot resolve — any `var()` — is reported as an unmeasurable size and fails
+     the gate. So this block is the source of truth and each sheet repeats the
+     step: changing a step here means changing the declarations that use it. */
+  --text-2xs: 0.75rem;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1rem;
+  --text-md: 1.125rem;
+  --text-lg: 1.5rem;
+  --text-xl: 1.6875rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.3125rem;
 }
 
 /* ── Risk roles ─────────────────────────────────────────────────────────────

@@ -8,10 +8,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { gatewayOrigin, issuer, pkceTransactionKey, routes } from '../../src/config';
+import { gatewayOrigin, issuer, jobRoute, pkceTransactionKey, routes } from '../../src/config';
 import { routes as declaredRoutes } from '../../src/app/routes';
+import { idleCopy } from '../../src/app/sessionCopy';
 import { clearZoneState, getSelectedZone, getSelectedZoneLabel, getZoneLevels, reportJobProgress } from '../../src/app/store';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import type { RiskBatch, ZoneCollection, ZoneFeature, ZoneLandCover, ZonePriority } from '../../src/types/api';
 import { OverviewView } from '../../src/views/OverviewView';
 import { createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -337,9 +338,9 @@ test('without a session the metrics stay unknown and the map states the connecti
   expect(textOf('metric-batches')).toBe('—');
   expect(textOf('metric-high')).toBe('0');
   expect(textOf('risk-pill')).toBe('SIN CONSULTAR');
-  expect(textOf('risk-status')).toMatch(/Conecta un token autorizado/);
+  expect(textOf('risk-status')).toMatch(/Inicia sesión para consultar la API/);
   expect(mapIsHidden()).toBe(true);
-  expect(textOf('map-empty')).toBe('Conecta un token autorizado para cargar las zonas analizadas.');
+  expect(textOf('map-empty')).toBe('Inicia sesión para cargar las zonas analizadas.');
 });
 
 test('zone count derives from the actual /zones feature length, never a copied constant', async () => {
@@ -759,23 +760,26 @@ test('the factor list names the five canonical inputs, states every missing read
   expect(unavailableRows[0].querySelector('.factor-track')).toBeNull();
 });
 
-test('superseded /v1/risk/zones after a 401 reset cannot repopulate map, count, selector or risk status', async () => {
+// S5 — a token-bearing 401 expires the session instead of closing it: the
+// workstation stays mounted, no late read repopulates it, and the expired flow
+// states no status code and no internal wording.
+test('a 401 whose renewal fails expires the session without closing the workstation (S5.3)', async () => {
   await openSignedIn();
   // The catalogue read is in flight when the 401 arrives.
   fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
   await settle();
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(textOf('zone-count')).toBe('No informado');
-  const clearedRisk = textOf('risk-status');
-  // The catalogue read carried the bearer, so this is a rejected token, not a
-  // first visit: the panel must name the rejection (S2).
-  expect(clearedRisk).toMatch(/rechazó el token/i);
-  expect(mapIsHidden()).toBe(true);
-  expect(selector().disabled).toBe(true);
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(getAccessToken()).toBe('');
+  // The page is the same page: its map, its selector and its risk panel are here.
+  expect(screen.getByRole('heading', { name: 'Vista territorial de las comunas' })).toBeInTheDocument();
+  expect(textOf('map-empty')).not.toMatch(/\b401\b/);
+  expect(textOf('map-empty')).not.toMatch(/rechazó el token/i);
+  expect(textOf('risk-status')).not.toMatch(/\b401\b/);
+  expect(textOf('risk-status')).not.toMatch(/rechazó el token/i);
 
   // No late read may chain a selection, and no zone read may have been issued.
-  expect(textOf('risk-status')).toBe(clearedRisk);
   expect(latestCallCount()).toBe(0);
   expect(historyCallCount()).toBe(0);
 });
@@ -798,33 +802,35 @@ test('superseded /v1/risk/zones after logout cannot repopulate state nor chain l
   expect(historyCallCount()).toBe(0);
 });
 
-// S2 — a rejected token is the visible consequence of the model change: the
-// map's empty message and the risk panel name the rejection instead of telling
-// the operator they never connected.
-test('a token-bearing 401 names the rejection in the map and the risk panel (S2)', async () => {
+// S5/S6 — the expired fact belongs to the session that is still on screen. A
+// logout is what closes it, and the anonymous copy is the one a closed session
+// shows.
+test('logging out of an expired session returns to the anonymous copy (S5, S6)', async () => {
   await openSignedIn();
   fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
   await settle();
-
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
-  expect(textOf('map-empty')).not.toBe('Conecta un token autorizado para cargar las zonas analizadas.');
-  expect(textOf('map-empty')).toMatch(/rechazó el token/i);
-  expect(textOf('risk-status')).toMatch(/rechazó el token/i);
-});
-
-// S6 — the reason belongs to the rejected session only: once the session is
-// closed (the state `signOut` publishes) the anonymous copy is the correct one.
-test('closing a rejected session returns to the anonymous copy (S6)', async () => {
-  await openSignedIn();
-  fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
-  await settle();
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  expect(isSessionExpired()).toBe(true);
 
   await logOut();
 
   expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: null });
-  expect(textOf('map-empty')).toBe('Conecta un token autorizado para cargar las zonas analizadas.');
-  expect(textOf('risk-status')).toBe('Conecta un token autorizado para consultar la API.');
+  expect(isSessionExpired()).toBe(false);
+  expect(textOf('map-empty')).toBe('Inicia sesión para cargar las zonas analizadas.');
+  expect(textOf('risk-status')).toBe('Inicia sesión para consultar la API.');
+});
+
+// S10.1 / T9 — a refusal is stated as what happened to the reader, never as the status
+// code the server answered with. The sentence still says the permission was denied for
+// this read and who can grant it.
+test('a forbidden read states the refusal without printing the status code (S10.1)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveZone('05101', { code: 'forbidden' }, 403);
+
+  const status = textOf('risk-status');
+  expect(status).toMatch(/denegó el permiso para consultar el lote/i);
+  expect(status).toMatch(/solicita acceso a un administrador/i);
+  expect(status).not.toMatch(/\b403\b/);
 });
 
 // T13 — the active model version comes from the model registry (`GET /v1/models`,
@@ -968,19 +974,23 @@ test('a failed aggregate answer leaves the map as the per-zone reads leave it (S
   expect(textOf('metric-high')).toBe('1');
 });
 
-// S5 — a 401 is the one aggregate failure that changes the session: the transport
-// lowers it, so the map is emptied by the session ending rather than by anything
-// this read decided, and no comuna is painted from a refusal.
-test('a 401 on the aggregate read closes the session instead of painting the map (S5)', async () => {
+// S5 — a 401 on the aggregate read renews once and, when the renewal fails, expires
+// the session: the map keeps the catalogue it already loaded and no comuna is
+// painted from a refusal.
+test('a 401 on the aggregate read expires the session instead of painting the map (S5)', async () => {
   await openSignedIn();
   await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca')]));
 
   fetchStub.answer(BATCHES_URL, { code: 'unauthorized' }, 401);
   await settle();
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
   expect(getZoneLevels().size).toBe(0);
-  expect(selector().disabled).toBe(true);
+  // The workstation is still the page: its map heading and its selector are here.
+  expect(screen.getByRole('heading', { name: 'Vista territorial de las comunas' })).toBeInTheDocument();
+  expect(selector().disabled).toBe(false);
+  expect(textOf('risk-status')).not.toMatch(/\b401\b/);
 });
 
 // S2 — leaving the map and coming back must not move the selection back to the
@@ -1056,7 +1066,10 @@ test('the high-level metric note describes the aggregate read instead of denying
 
   const note = screen.getByText('Comunas con nivel alto').closest('article')?.querySelector('p')?.textContent ?? '';
   expect(note).not.toMatch(/no existe endpoint agregado/i);
-  expect(note).toMatch(/\/v1\/risk\/batches/);
+  // T9 / S10.1 — the note states where the count comes from — the aggregate batch
+  // read taken at sign-in — instead of printing the route it is fetched from.
+  expect(note).toMatch(/lectura agregada de lotes/i);
+  expect(note).not.toMatch(/\/v1\//);
   expect(note).toMatch(/validó/);
   expect(note).toMatch(/sin lote publicado/i);
   expect(note).toMatch(/sin nivel/i);
@@ -1299,7 +1312,7 @@ test('without a published batch the panel states it instead of suggesting from n
   await logOut();
   expect(listTexts('recommendation-list')).toEqual([]);
   expect(textOf('recommendation-level')).toBe('SIN CONSULTAR');
-  expect(textOf('recommendation-status')).toMatch(/Conecta un token autorizado para ver las recomendaciones/);
+  expect(textOf('recommendation-status')).toMatch(/Inicia sesión para ver las recomendaciones/);
 });
 
 test('a synthetic batch is marked and an unverified one is not called synthetic (PM-18)', async () => {
@@ -1442,6 +1455,25 @@ test('the overview keeps the executive section as the board band, read once (T4)
   // The overview's own content is untouched by the panel's restyle.
   expect(textOf('zone-count')).toBe('3');
   expect(textOf('risk-level')).toMatch(/Sin|ALTO/);
+});
+
+// S10.1 / T10 — the same refusal reaches the overview's copy of the panel: what
+// happened and who can grant it, never the status code. One hook, one sentence, so
+// the two screens cannot disagree about what a refused read means.
+test('a refused executive summary states the refusal and the way out, without the status code (S10.1, T10)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  fetchStub.answer(EXECUTIVE_URL, { code: 'forbidden' }, 403);
+  await settle();
+
+  const status = textOf('executive-status');
+  expect(status).toMatch(/denegó el permiso para consultar el resumen ejecutivo/i);
+  expect(status).toMatch(/Solicita acceso a un administrador/i);
+  expect(status).not.toMatch(/\b403\b/);
+  expect(status).not.toMatch(/\/v1\//);
+  // No member is invented from the refused read.
+  expect(document.getElementById('executive-coverage-catalogue')).toBeNull();
+  expect(document.getElementById('executive-alerts-count')).toBeNull();
 });
 
 test('a failed executive summary is stated inline and the rest of the overview keeps working (PM-01)', async () => {
@@ -1613,6 +1645,13 @@ test('the workstation states the one real inflight batch and offers only declare
     expect(declaredHashes.has(href), `${href} is not a declared route`).toBe(true);
     expect((link.textContent ?? '').trim().length).toBeGreaterThan(0);
   }
+  // S10.1 / T10 — the label of the sources destination names what the reader gets
+  // there. «gateway» is internal vocabulary and S10.1 retires it from every user
+  // string, so the label says which statuses the page holds instead.
+  const sourcesLabel = (links.find(link => link.getAttribute('href') === '#sources')?.textContent ?? '').trim();
+  expect(sourcesLabel).toMatch(/fuentes/i);
+  expect(sourcesLabel).toMatch(/servicios/i);
+  expect(sourcesLabel).not.toMatch(/gateway/i);
   expect(document.querySelectorAll('#overview .aerial-rail button')).toHaveLength(0);
 });
 
@@ -1636,9 +1675,12 @@ test('the aerial workspace imports none of the prototype’s unsupported control
     expect(railText, `${label} must not be simulated`).not.toMatch(pattern);
   }
 
-  // The rail creates nothing: it links to the views that own the request and the
-  // published rows, which is the only real path this phase offers.
-  expect(railText).toMatch(/no crea solicitudes/);
+  // The rail carries no request control of its own (the card beside the map does),
+  // and it says so: it names where the request happens now and keeps pointing at
+  // the view that owns the full route.
+  expect(railText).toMatch(/La ficha de la comuna pide su lote desde esta misma página/);
+  expect(railText).toMatch(/Procesamiento/);
+  expect(document.querySelectorAll('#overview .aerial-rail button')).toHaveLength(0);
 });
 
 test('the workstation’s reading mirrors the real selection and response, never a mock value (T2)', async () => {
@@ -1672,10 +1714,13 @@ test('the workstation’s reading mirrors the real selection and response, never
 test('without a session the workstation states the connection requirement instead of a reading (T2)', async () => {
   await openSignedOut();
 
-  expect(textOf('aerial-zone')).toBe('Sin seleccionar');
+  expect(textOf('aerial-zone')).toBe('Ninguna todavía');
   expect(textOf('aerial-result')).toBe('Sin consultar');
   expect(textOf('aerial-levels')).toBe('Sin consultar');
-  expect(textOf('aerial-request-state')).toMatch(/Conecta un token autorizado para solicitar y seguir un lote/);
+  // S11.1 — sin comuna elegida la barra enseña el gesto, y con la sesión cerrada el
+  // gesto empieza por entrar: la frase es la de `sessionCopy`, no una copia local.
+  expect(textOf('aerial-zone-instruction')).toBe(idleCopy({ reason: null }, 'elegir una comuna en el mapa'));
+  expect(textOf('aerial-request-state')).toBe(idleCopy({ reason: null }, 'solicitar y seguir un lote'));
   expect(document.querySelectorAll('#overview .aerial-rail a')).toHaveLength(4);
 });
 
@@ -1719,7 +1764,7 @@ test('without a catalogue the 3D stage offers no camera and keeps the connection
   await openSignedOut();
 
   expect(mapIsHidden()).toBe(true);
-  expect(textOf('map-empty')).toBe('Conecta un token autorizado para cargar las zonas analizadas.');
+  expect(textOf('map-empty')).toBe('Inicia sesión para cargar las zonas analizadas.');
   expect(document.querySelector('#overview canvas.map-3d-canvas')).toBeNull();
   for (const name of ['Vista 3D', 'Acercar', 'Centrar región']) {
     expect(screen.queryByRole('button', { name }), name).toBeNull();
@@ -1762,8 +1807,11 @@ test('the model panel states its scope over the real registry facts only (T5)', 
   const scope = document.getElementById('model-scope');
   expect(scope, 'the model panel does not state its scope').not.toBeNull();
   if (scope === null) return;
-  // What the screen reads, in the board's "qué sí y qué no hace" shape.
-  expect(scope).toHaveTextContent('/v1/models');
+  // What the screen reads, in the board's "qué sí y qué no hace" shape. The one
+  // read is named in product words: an internal route is not something the reader
+  // can act on (S10.1).
+  expect(scope).toHaveTextContent(/el registro de modelos/i);
+  expect(scope).not.toHaveTextContent(/\/v1\//);
   expect(scope).toHaveTextContent(/no enumera variables, unidades ni métricas/i);
   expect(scope).toHaveTextContent(/no ejecuta la regla/i);
   expect(scope).toHaveTextContent(/no escribe nada/i);
@@ -1774,6 +1822,40 @@ test('the model panel states its scope over the real registry facts only (T5)', 
   expect(panel.querySelector('table')).toBeNull();
   expect(panel).not.toHaveTextContent(/temp_max|humidity_rel|precip_sum|radiation_sol/);
   expect(panel).not.toHaveTextContent(/CONAF|Dataverse|ERA5|NASA POWER/);
+});
+
+// S10.1 / T9 — the page's own prose names what each panel means, not the route it
+// read. The five places that used to print a `/v1/...` path are the layer's count,
+// the catalogue's count, the history count, the aggregate batch read and the single
+// registry read; every one of them keeps its claim.
+test('the overview states what it reads without printing an internal route (S10.1)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca')]));
+  await serveZone('05101', batch('05101', 'b', 'j'), 200, [batch('05101')]);
+  await serveVegetation([landCover(), landCover({ zone_id: '05102', zone_name: 'Casablanca' })]);
+
+  // No sentence this view writes prints an internal route. The containers checked
+  // are the ones `OverviewView` owns: the layer's status, the three metric notes and
+  // the model panel's scope list. (The aerial stage writes its own attribution in
+  // another component; it is not this view's copy.)
+  const prose = [
+    textOf('vegetation-status'),
+    (document.querySelector('#overview .metrics-grid') as HTMLElement).textContent ?? '',
+    document.getElementById('model-scope')?.textContent ?? '',
+  ].join(' \n ');
+  expect(prose).not.toMatch(/\/v1\//);
+
+  // The claims survive the rewording: how many communes the layer covers and that it
+  // is not the classifier's variable, how many the catalogue carries, what the
+  // history rows are, where the high-level count comes from and that the registry is
+  // one single read.
+  expect(textOf('vegetation-status')).toMatch(/2 comunas del catálogo/i);
+  expect(textOf('zone-count')).toBe('2');
+  const metrics = document.querySelector('#overview .metrics-grid') as HTMLElement;
+  expect(metrics.textContent).toMatch(/catálogo de zonas/i);
+  expect(metrics.textContent).toMatch(/historial devolvió para la comuna seleccionada/i);
+  expect(metrics.textContent).toMatch(/lectura agregada de lotes al iniciar la sesión/i);
+  expect(document.getElementById('model-scope')?.textContent).toMatch(/registro de modelos/i);
 });
 
 // --- V1-P-02 / PM-11: regional priority inside the zone detail card ---------
@@ -2066,9 +2148,11 @@ test('the assistant asks only on explicit submission and renders the verified an
   fetchStub.answer(EXPLAIN_URL, explainAnswer());
   await settle();
 
-  expect(textOf('assistant-badge')).toBe('GRD-I1 + GRD-I2');
-  expect(textOf('assistant-guardrail-input')).toBe('GRD-I1:PASS');
-  expect(textOf('assistant-guardrail-output')).toBe('GRD-I2:PASS');
+  // S11.5 — the badge and the two review labels are product copy: the codes the
+  // service uses to declare them never reach the page.
+  expect(textOf('assistant-badge')).toBe('VERIFICADA');
+  expect(textOf('assistant-guardrail-input')).toBe('pregunta admitida');
+  expect(textOf('assistant-guardrail-output')).toBe('respuesta admitida');
   expect(textOf('assistant-status')).toMatch(/explicación verificada/i);
   // The answer cites the exact batch and the commune it used.
   expect(textOf('assistant-citation')).toContain('batch-1');
@@ -2095,9 +2179,12 @@ test('a GRD-I1 refusal is shown as a rejection and no answer is painted (PM-17)'
   fetchStub.answer(EXPLAIN_URL, { code: 'GUARDRAIL_INPUT_REJECTED' }, 422, 'req-422');
   await settle();
 
-  expect(textOf('assistant-badge')).toBe('GRD-I1 · RECHAZADO');
-  expect(textOf('assistant-rejected')).toContain('GUARDRAIL_INPUT_REJECTED');
-  expect(textOf('assistant-rejected')).toContain('GRD-I1');
+  expect(textOf('assistant-badge')).toBe('CONSULTA RECHAZADA');
+  // The refusal is stated as a refusal, in the glossary's words, and the guardrail
+  // code that implemented it stays internal.
+  expect(textOf('assistant-rejected')).toMatch(/consulta rechazada/i);
+  expect(textOf('assistant-rejected')).toMatch(/fuera del alcance permitido/i);
+  expect(textOf('assistant-rejected')).not.toMatch(/GUARDRAIL_INPUT_REJECTED|GRD-I1/);
   expect(document.getElementById('assistant-answer')).toBeNull();
   expect(document.getElementById('assistant-guardrails')).toBeNull();
   // The rejection does not damage the rest of the card.
@@ -2139,4 +2226,162 @@ test('an answer citing another zone is discarded instead of painted (PM-17)', as
   expect(textOf('assistant-badge')).toBe('NO DISPONIBLE');
   expect(textOf('assistant-status')).toMatch(/otra zona, otro lote u otro tópico/i);
   expect(document.getElementById('assistant-answer')).toBeNull();
+});
+
+// --- T8 / S11: la estación de trabajo se entiende y pide datos ----------------
+//
+// S11.1 — the map is the only way to open a commune's card, and until one is
+// chosen the workstation used to render an empty value in the single place a
+// reader looks. These tests pin the instruction that replaces it.
+// S11.2 — a click on a commune opens that commune's card with its name, its level
+// and the hour of its last batch. The keyboard path of the same gesture is pinned
+// by `tests/map/map-panel.test.tsx`, which drives `role="button"` with Enter and
+// Space; here the effect on the card is what is proven.
+// S11.3 — the card states who evaluated the batch and how, in product words.
+// S11.4 — the card requests that commune's data through the calls the Jobs view
+// already uses, and the progress is visible without leaving the map.
+// S11.5 — contributions read with at most two decimals and the guardrail codes
+// never reach the page.
+
+const JOBS_URL = `${gatewayOrigin}/v1/jobs`;
+const jobUrl = (id: string): string => `${gatewayOrigin}${jobRoute(id)}`;
+
+test('sin comuna elegida la estación de trabajo dice cómo elegir una (S11.1)', async () => {
+  await openSignedIn();
+
+  // The catalogue has not answered yet, so no comuna is selected: the rail states
+  // the gesture that opens a card instead of leaving an empty value behind.
+  const instruction = element('aerial-zone-instruction');
+  expect(instruction.textContent).toMatch(/mapa/);
+  expect(instruction.textContent).toMatch(/clic/i);
+  expect(instruction.textContent).toMatch(/Tab/);
+  expect(instruction.textContent).toMatch(/Enter/);
+  expect(textOf('aerial-zone')).toBe('Ninguna todavía');
+
+  // Once a comuna is chosen the instruction has nothing left to teach, and the
+  // rail goes back to reporting the session's zone.
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  expect(document.getElementById('aerial-zone-instruction')).toBeNull();
+  expect(textOf('aerial-zone')).toBe('Valparaíso (05101)');
+});
+
+test('hacer clic en una comuna abre su ficha con nombre, nivel y hora (S11.2)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca')]));
+  await serveZone('05101', null, 404);
+
+  const published = '2026-01-15T12:34:00Z';
+  fireEvent.click(screen.getByRole('button', { name: 'Casablanca (05102)' }));
+  await settle();
+  await serveZone('05102', batch('05102', 'b2', 'j2', { published_at: published }), 200, [batch('05102')]);
+
+  // The card is the one the click opened: this commune, its level and the hour of
+  // the batch behind it, never the previous selection's reading.
+  expect(textOf('zone-name')).toBe('Casablanca');
+  expect(textOf('risk-level')).toBe('ALTO');
+  expect(textOf('batch-published')).toBe(published);
+});
+
+test('la ficha dice quién evaluó el lote y de qué modo, en palabras de producto (S11.3)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca')]));
+  await serveZone(
+    '05101',
+    batch('05101', 'b1', 'j1', { evaluation_trigger: 'scheduler', evaluated_by: null }),
+    200,
+    [batch('05101')],
+  );
+
+  // A scheduled run has no operator to attribute, and the card says so with the
+  // product word instead of the contract's spelling.
+  expect(textOf('batch-evaluation-mode')).toBe('programado');
+  expect(textOf('batch-evaluated-by')).toMatch(/nadie/i);
+
+  await choose('05102');
+  await serveZone(
+    '05102',
+    batch('05102', 'b2', 'j2', { evaluation_trigger: 'manual', evaluated_by: 'analista' }),
+    200,
+    [batch('05102')],
+  );
+  expect(textOf('batch-evaluation-mode')).toBe('manual');
+  expect(textOf('batch-evaluated-by')).toBe('analista');
+
+  // Neither the closed vocabulary of the contract nor its column names reach the
+  // page a reader sees.
+  expect(element('overview').textContent ?? '').not.toMatch(/scheduler|evaluation_trigger|evaluated_by/);
+});
+
+test('la ficha solicita los datos de la comuna por el flujo existente y muestra el avance sin salir del mapa (S11.4)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveZone('05101', null, 404);
+
+  // Nothing was requested in this session yet, and the card offers the action.
+  expect(textOf('zone-request-status')).toMatch(/sin solicitudes/i);
+  expect(element('zone-request-data')).not.toBeDisabled();
+
+  fireEvent.click(element('zone-request-data'));
+  await settle();
+
+  const posted = fetchStub.callsFor(JOBS_URL);
+  expect(posted).toHaveLength(1);
+  expect(posted[0].init.method).toBe('POST');
+  expect(JSON.parse(String(posted[0].init.body))).toEqual({ zone_id: '05101' });
+
+  // The request is progress the map and the rail already know how to announce:
+  // the reader never leaves `#overview` to follow it.
+  expect(textOf('zone-request-status')).toMatch(/solicitando/i);
+  expect(textOf('map-job-progress')).toMatch(/proceso/i);
+
+  fetchStub.answer(JOBS_URL, { id: 'job-9', zone_id: '05101', state: 'queued' });
+  await settle();
+  // Accepted is its own state: the service answered and the follow-up read is what
+  // will prove the publication.
+  expect(textOf('zone-request-status')).toMatch(/solicitud aceptada/i);
+  fetchStub.answer(jobUrl('job-9'), { id: 'job-9', zone_id: '05101', state: 'published', batch_id: 'batch-9' });
+  await settle();
+  await serveZone('05101', batch('05101', 'batch-9', 'job-9'), 200, [batch('05101', 'batch-9', 'job-9')]);
+
+  // The publication is read back in place: the same card now shows the new batch,
+  // and the map stops claiming a batch is in process.
+  expect(textOf('batch-id')).toBe('batch-9');
+  expect(textOf('zone-request-status')).toMatch(/publicado/i);
+  expect(document.getElementById('map-job-progress')).toBeNull();
+});
+
+test('las contribuciones se leen con dos decimales y los guardianes no se muestran como código (S11.5)', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveZone(
+    '05101',
+    batch('05101', 'batch-1', 'j', {
+      factors: [
+        { name: 'viento', known: true, value: 40, contribution: 0.216, note: '' },
+        { name: 'temperatura', known: true, value: 30, contribution: 0.5, note: '' },
+      ],
+    }),
+    200,
+    [batch('05101')],
+  );
+
+  const rows = Array.from(element('risk-factors').children).map(row => row.textContent ?? '');
+  const text = rows.join(' ');
+  expect(text).toContain('contribución 0.22');
+  expect(text).toContain('contribución 0.5');
+  expect(text).not.toMatch(/0\.216/);
+
+  // The assistant's verified answer states what each review admitted, not the
+  // code that implements it, and the same holds for its refusal.
+  fireEvent.change(screen.getByLabelText('Tópico a explicar'), { target: { value: 'FUENTES' } });
+  fireEvent.submit(element('assistant-form'));
+  await settle();
+  fetchStub.answer(EXPLAIN_URL, explainAnswer());
+  await settle();
+
+  expect(textOf('assistant-badge')).not.toMatch(/GRD/);
+  expect(textOf('assistant-guardrail-input')).toMatch(/admitida/i);
+  expect(textOf('assistant-guardrail-output')).toMatch(/admitida/i);
+  expect(textOf('assistant-status')).not.toMatch(/GRD/);
+  expect(element('overview').textContent ?? '').not.toMatch(/GRD-I[12]/);
 });

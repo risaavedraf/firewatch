@@ -20,7 +20,7 @@ import {
 } from '../../src/core/api';
 import type { Failure, Outcome } from '../../src/core/api';
 import { priorityView } from '../../src/domain/priority';
-import { completeLogin, getAccessToken, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import type { Job, RiskBatch, SourceProvenance, ZonePriority } from '../../src/types/api';
 
 import { createCryptoStub, createFetchStub, createStorageStub, createWindowStub, flush, jwt } from './harness';
@@ -94,16 +94,22 @@ function prepare() {
   vi.stubGlobal('sessionStorage', storageStub.storage);
   vi.stubGlobal('crypto', createCryptoStub());
   vi.stubGlobal('window', windowStub.window);
+  // Every test starts from no session. A `401` no longer closes the session on its
+  // own, so the isolation this file used to get from that side effect is explicit.
+  resetSession();
   return { fetchStub, storageStub, windowStub };
 }
 
-async function connectedSession(): Promise<ReturnType<typeof prepare> & { token: string }> {
+async function connectedSession(extra: Record<string, unknown> = {}): Promise<ReturnType<typeof prepare> & { token: string }> {
   const context = prepare();
-  const token = jwt({ realm_access: { roles: ['viewer'] } });
+  // A caller may hand in its own bearer (a lifetime, a different subject) and the
+  // refresh token a real identity provider issues.
+  const declared = extra.access_token;
+  const token = typeof declared === 'string' ? declared : jwt({ realm_access: { roles: ['viewer'] } });
   context.storageStub.storage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'v' }));
   const login = completeLogin('?code=code-1&state=s');
   await flush();
-  context.fetchStub.answer(TOKEN_URL, { access_token: token });
+  context.fetchStub.answer(TOKEN_URL, { access_token: token, ...extra });
   await login;
   context.fetchStub.calls.length = 0;
   return { ...context, token };
@@ -300,18 +306,88 @@ test('a batch from another zone is discarded as malformed, never rendered', asyn
   expect(historyFailure.reason).toBe('zone_mismatch');
 });
 
-test('401 resets the session and reports unauthorized', async () => {
+// S5 — a refusal is no longer the end of the session. The boundary renews once and
+// retries; when the renewal cannot happen the session becomes `expired` and keeps
+// its mount gate (`signed-in`) so the view stays on screen.
+test('401 answers with one renewal, a single retry, and the retried result (S5.1)', async () => {
+  const renewed = jwt({ realm_access: { roles: ['viewer'] }, sub: 'renewed' });
+  const { fetchStub } = await connectedSession({ refresh_token: 'refresh-token-1' });
+  const outcome = zones();
+  await flush();
+  fetchStub.answer(`${gatewayOrigin}/v1/risk/zones`, { code: 'unauthorized' }, 401, 'req-401');
+  await flush();
+
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  fetchStub.answer(TOKEN_URL, { access_token: renewed, refresh_token: 'refresh-token-2' });
+  await flush();
+  const attempts = fetchStub.callsFor(`${gatewayOrigin}/v1/risk/zones`);
+  expect(attempts).toHaveLength(2);
+  expect((attempts[1].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${renewed}`);
+
+  fetchStub.answer(`${gatewayOrigin}/v1/risk/zones`, { type: 'FeatureCollection', features: [] }, 200, 'req-retry');
+  // The caller gets the retried request's result, not the refusal.
+  expect(await outcome).toEqual({ ok: true, data: { type: 'FeatureCollection', features: [] } });
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  expect(getAccessToken()).toBe(renewed);
+});
+
+test('401 whose renewal fails expires the session and keeps the view mounted (S5.3, S5.8)', async () => {
   const { fetchStub } = await connectedSession();
+  const mounted = getSessionSnapshot();
   const outcome = zones();
   await flush();
   fetchStub.answer(`${gatewayOrigin}/v1/risk/zones`, { code: 'unauthorized' }, 401, 'req-401');
   const failure = expectFailure(await outcome);
   expect(failure).toEqual({ kind: 'unauthorized', reason: 'unauthorized', status: 401, requestId: 'req-401' });
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
+  // There was no refresh token to exchange, so no request was made and nothing was
+  // retried; the session is expired, not signed out.
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(0);
+  expect(fetchStub.callsFor(`${gatewayOrigin}/v1/risk/zones`)).toHaveLength(1);
+  expect(isSessionExpired()).toBe(true);
   expect(getAccessToken()).toBe('');
+  expect(getSessionSnapshot()).toEqual(mounted);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
-test('a 401 on a request that carried no token lowers the session without a reason', async () => {
+test('a token inside the renewal window is renewed before the read is sent (S5.2)', async () => {
+  const soon = jwt({ realm_access: { roles: ['viewer'] }, exp: Math.floor(Date.now() / 1000) + 30 });
+  const renewed = jwt({ realm_access: { roles: ['viewer'] }, sub: 'renewed' });
+  const { fetchStub } = await connectedSession({ access_token: soon, refresh_token: 'refresh-token-1' });
+
+  const outcome = zones();
+  await flush();
+  expect(fetchStub.callsFor(`${gatewayOrigin}/v1/risk/zones`)).toHaveLength(0);
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  fetchStub.answer(TOKEN_URL, { access_token: renewed });
+  await flush();
+  const sent = fetchStub.callsFor(`${gatewayOrigin}/v1/risk/zones`);
+  expect(sent).toHaveLength(1);
+  expect((sent[0].init.headers as Record<string, string>).Authorization).toBe(`Bearer ${renewed}`);
+  fetchStub.answer(`${gatewayOrigin}/v1/risk/zones`, { type: 'FeatureCollection', features: [] });
+  expect((await outcome).ok).toBe(true);
+});
+
+test('an expired session answers its polls without asking the token endpoint again (S5.6)', async () => {
+  const { fetchStub } = await connectedSession({ refresh_token: 'refresh-token-1' });
+  const refused = zones();
+  await flush();
+  fetchStub.answer(`${gatewayOrigin}/v1/risk/zones`, { code: 'unauthorized' }, 401);
+  await flush();
+  fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
+  expectFailure(await refused);
+  expect(isSessionExpired()).toBe(true);
+  fetchStub.calls.length = 0;
+
+  const poll = zones();
+  await flush();
+  fetchStub.answer(`${gatewayOrigin}/v1/risk/zones`, { code: 'unauthorized' }, 401);
+  expect(expectFailure(await poll).kind).toBe('unauthorized');
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(0);
+});
+
+// PRESERVE — the unauthenticated probe keeps its old answer, and a request that
+// carried no bearer is never a reason to renew anything.
+test('a 401 on a request that carried no token behaves as before and renews nothing (PRESERVE)', async () => {
   const { fetchStub } = prepare();
   const outcome = ready();
   await flush();
@@ -321,6 +397,8 @@ test('a 401 on a request that carried no token lowers the session without a reas
   // No bearer travelled, so the server did not reject a token: the first-visit
   // copy is the honest one and the reason stays `null`.
   expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: null });
+  expect(isSessionExpired()).toBe(false);
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(0);
 });
 
 test('403 is a permission denial, never unavailable, and keeps the session', async () => {
@@ -596,7 +674,10 @@ test('the aggregate read maps 403, 503 and 401 to their own outcomes', async () 
     status: 401,
     requestId: 'req-401',
   });
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
+  // The refusal expires the session instead of closing it (S5.3): the mount gate
+  // and the public shape do not move.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 // V1-P-06 — the manual publication. `POST /v1/risk/cycle/run` declares no body at
@@ -781,7 +862,8 @@ test('cycleRun keeps 401, 403 and 503 as three distinct answers', async () => {
     status: 401,
     requestId: 'req-401',
   });
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 // V1-P-02 / PM-11 — the regional priority is a served index, so its bounds are

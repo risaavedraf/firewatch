@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { idleCopy, rejectedSessionCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { PanelHeading, TableWrap } from '../components/ui';
 import { OperationsViewHead } from '../components/operations/OperationsPrimitives';
@@ -92,9 +92,9 @@ function reviewFailureMessage(failure: Failure): string {
   }
   switch (failure.kind) {
     case 'unauthorized':
-      return rejectedSessionCopy();
+      return SESSION_EXPIRED;
     case 'forbidden':
-      return 'No se registró la revisión: la API exige el rol de administración (403).';
+      return 'No se registró la revisión: la API exige el rol de administración.';
     case 'malformed':
       return 'No se registró la revisión: la API respondió un documento ilegible.';
     default: {
@@ -131,9 +131,9 @@ interface StoredSnapshot {
 function provenanceFailureMessage(failure: Failure): string {
   switch (failure.kind) {
     case 'unauthorized':
-      return rejectedSessionCopy();
+      return SESSION_EXPIRED;
     case 'forbidden':
-      return 'La API denegó el permiso para consultar la procedencia (403). Solicita acceso a un administrador.';
+      return 'La API denegó el permiso para consultar la procedencia. Solicita acceso a un administrador.';
     case 'malformed':
       return 'La API devolvió una procedencia ilegible; no se muestra como fuente saludable.';
     default: {
@@ -648,7 +648,7 @@ export function SourcesView() {
                       ? 'Solo un administrador puede registrar la revisión: el servidor decide y rechaza el resto.'
                       : reviewTarget === ''
                         ? 'No hay una fuente informada que revisar; el ciclo no publicó ninguna.'
-                        : 'El servidor fija el actor desde el token verificado y la fecha; no se envían desde aquí.'}
+                        : 'El servidor fija el actor desde la sesión verificada y la fecha; no se envían desde aquí.'}
                   </p>
                 </div>
                 <p id="source-review-notice" className={reviewNoticeClass} role="status" aria-live="polite">
@@ -684,7 +684,7 @@ export function SourcesView() {
                 <dd id="pipeline-jobs">{jobsDecision !== null ? jobsDecision.label : 'Sin verificar'}</dd>
               </div>
               <div>
-                <dt>Gateway</dt>
+                <dt>Acceso a los servicios</dt>
                 <dd id="pipeline-gateway">{gatewayEvidence}</dd>
               </div>
               <div>
@@ -733,7 +733,7 @@ export function SourcesView() {
               </p>
               <p className="panel-note" id="operational-scope">
                 Esta vista no consulta métricas ni telemetría y no abre una segunda pantalla de salud: solo lee los
-                contratos listados. La sonda del gateway es una comprobación propia y no acredita los servicios
+                contratos listados. La sonda de acceso es una comprobación propia y no acredita los servicios
                 autenticados.
               </p>
             </div>

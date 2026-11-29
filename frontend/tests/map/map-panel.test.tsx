@@ -4,6 +4,7 @@ import type { ComponentProps } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 
 import { MapPanel, type ZoneLevelLookup } from '../../src/components/map/MapPanel';
+import { idleCopy, sessionExpiredCopy } from '../../src/app/sessionCopy';
 import type { JobProgress } from '../../src/domain/job-progress';
 import type { RiskLevel, ZoneCollection, ZoneFeature } from '../../src/types/api';
 
@@ -130,7 +131,9 @@ describe('map panel selector', () => {
     render(<MapPanel {...baseProps({ collection: null, loadState: 'idle', selectedCode: '' })} />);
 
     expect(document.getElementById('map-location')?.textContent).toBe('Sin zona seleccionada');
-    expect(document.getElementById('map-coordinates')?.textContent).toBe('La capa territorial se carga desde /v1/risk/zones al conectar.');
+    // The route the layer is read from is internal vocabulary: the panel states
+    // that the layer loads on connection, never where from (S10.1).
+    expect(document.getElementById('map-coordinates')?.textContent).toBe('La capa territorial se carga al conectar.');
   });
 });
 
@@ -175,9 +178,48 @@ describe('map selection', () => {
 
     expect(onSelect).toHaveBeenCalledExactlyOnceWith('05201');
   });
+
+  // S11.2 — the click affordance has to be visible, not only functional. The
+  // cursor, the hover stroke and the focus ring live in the stylesheets
+  // (`.zone-shape[role="button"]` and `:focus-visible`), and the keyboard path is
+  // the `role="button"`/`tabIndex` pair of every shape. What this panel owes is the
+  // sentence that tells a reader the shapes are selectable at all.
+  test('a catalogue with shapes states how to select one, with its keyboard path (S11.1, S11.2)', () => {
+    render(<MapPanel {...baseProps()} />);
+
+    const hint = document.getElementById('map-select-hint')?.textContent ?? '';
+    expect(hint).toMatch(/clic/i);
+    expect(hint).toMatch(/Tab/);
+    expect(hint).toMatch(/Enter/);
+    expect(hint).toMatch(/Espacio/);
+    // The hint is static help, not a live region: the panel already owns the one
+    // region that announces progress, and two would speak over each other.
+    expect(document.getElementById('map-select-hint')?.getAttribute('role')).toBeNull();
+    expect(hint).not.toMatch(/\/v1\//);
+  });
+
+  test('with nothing to select the panel states no gesture at all', () => {
+    render(<MapPanel {...baseProps({ collection: EMPTY_CATALOGUE })} />);
+
+    expect(document.getElementById('map-select-hint')).toBeNull();
+  });
 });
 
 describe('map rendering honesty', () => {
+  // S10.1 / T10 — the map's own description names where the geometry comes from
+  // in product terms. The route it is read from is internal vocabulary: a reader
+  // hearing the map read aloud cannot act on `/v1/risk/zones`.
+  test('the map description names the catalogue that serves the geometry, not the route (S10.1, T10)', () => {
+    render(<MapPanel {...baseProps()} />);
+
+    const desc = document.getElementById('map-desc')?.textContent ?? '';
+    expect(desc).toMatch(/catálogo de zonas analizadas/i);
+    expect(desc).not.toMatch(/\/v1\//);
+    // The honesty the sentence already carried is untouched: the relief is
+    // illustrative, not a terrain measurement.
+    expect(desc).toMatch(/no son un DEM ni una medición del terreno/i);
+  });
+
   test('the SVG stays hidden while loading and appears once a mainland frame exists', () => {
     const { rerender } = render(<MapPanel {...baseProps({ collection: null, loadState: 'loading' })} />);
 
@@ -200,15 +242,23 @@ describe('map rendering honesty', () => {
     // geometry (the legacy readback proved this after logout).
     rerender(<MapPanel {...baseProps({ collection: null, loadState: 'idle' })} />);
     expect(mainlandSvg()).toHaveAttribute('hidden');
-    expect(screen.getByRole('status')).toHaveTextContent('Conecta un token autorizado para cargar las zonas analizadas.');
+    // The first-visit sentence is the shared one, read from the module that owns
+    // it instead of copied here, so a change to its wording cannot leave this
+    // suite pinning a retired literal.
+    expect(screen.getByRole('status')).toHaveTextContent(idleCopy({ reason: null }, 'cargar las zonas analizadas'));
   });
 
-  test('a rejected token names the rejection instead of the first-visit copy (S2)', () => {
+  test('a closed session reason does not add a second sentence to the map (S10.1)', () => {
+    // No writer produces `'rejected'` any more: the shared transport renews or
+    // expires and never closes the session for a refusal. The panel therefore keeps
+    // exactly one closed-session sentence — the shared idle copy — and the expiry
+    // itself is announced over the workspace by the session notice, not restated
+    // here by a branch nobody can reach.
     render(<MapPanel {...baseProps({ collection: null, loadState: 'idle', sessionReason: 'rejected' })} />);
 
     const message = screen.getByRole('status').textContent ?? '';
-    expect(message).not.toBe('Conecta un token autorizado para cargar las zonas analizadas.');
-    expect(message).toMatch(/rechazó el token/i);
+    expect(message).toBe(idleCopy({ reason: null }, 'cargar las zonas analizadas'));
+    expect(message).not.toBe(sessionExpiredCopy());
   });
 
   test('an island-only catalogue keeps the mainland hidden and says why', () => {

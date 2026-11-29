@@ -46,6 +46,25 @@ export type AuthorizationIntent = 'login' | 'register';
 
 let accessToken = '';
 let idToken = '';
+// The refresh token, the instant the access token stops being usable, and the
+// `expired` fact. They are separate from the public snapshot on purpose (S5.8):
+// `App` mounts the workspace on `status` and `store` clears the private view when
+// it leaves `signed-in`, so expiry cannot be a status value without unmounting the
+// page the operator is reading.
+let refreshToken = '';
+let accessExpiresAtMs = 0;
+let expired = false;
+const expiryListeners = new Set<() => void>();
+
+// The one credential this client persists: the refresh token, in `sessionStorage`,
+// under a key this module owns. Session-scoped storage dies with the tab, no access
+// token is ever written, and browser-wide persistence is forbidden both by the check
+// gate and by this module's own rule.
+export const sessionRefreshTokenKey = 'firewatch.session.refresh';
+
+// How long before the declared expiry a request renews instead of being sent with
+// a bearer that would die in flight (S5.2).
+const renewalSkewMs = 60_000;
 let snapshot: SessionState = { status: 'signed-out', roles: null, reason: null };
 const listeners = new Set<() => void>();
 
@@ -93,8 +112,10 @@ export function getAccessToken(): string {
 //
 // This is that missing fact, published SEPARATELY so nothing else changes meaning.
 // It is a monotonic COUNT, never the token: a consumer may compare generations and
-// never sees a credential. It moves when the in-memory instance moves — a token
-// adopted, a token dropped — and stays put when there was nothing to replace.
+// never sees a credential. It moves when a new in-memory instance is ADOPTED over
+// one that was there, and stays put when there was nothing to replace. An expiry is
+// deliberately NOT such a move: it drops the bearer and keeps the instance, so the
+// state the session already read survives it (S5.3).
 let sessionGeneration = 0;
 const generationListeners = new Set<() => void>();
 
@@ -222,6 +243,156 @@ function nonempty(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+// --- The access token's lifetime, the refresh token and `expired` --------------
+//
+// The lifetime is read from the token's own `exp` claim through the single payload
+// reader above, and falls back to the token endpoint's `expires_in` when a token
+// carries no `exp`. Zero means "not declared": this client does not invent an
+// expiry it cannot prove, and the 401 path still renews.
+function tokenLifetimeMs(token: string): number {
+  const payload = decodeJWTPayload(token);
+  if (!record(payload)) return 0;
+  const exp = payload.exp;
+  if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= 0) return 0;
+  return exp * 1000;
+}
+
+function declaredLifetimeMs(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0;
+  return value * 1000;
+}
+
+function expiresAtFor(token: string, declaredMs: number): number {
+  const declared = tokenLifetimeMs(token);
+  if (declared > 0) return declared;
+  return declaredMs > 0 ? Date.now() + declaredMs : 0;
+}
+
+function persistRefreshToken(value: string): void {
+  try {
+    if (value === '') sessionStorage.removeItem(sessionRefreshTokenKey);
+    else sessionStorage.setItem(sessionRefreshTokenKey, value);
+  } catch {
+    // A browser that refuses storage keeps the session in memory: renewal still
+    // works for this page, it only does not survive a reload.
+  }
+}
+
+function setExpired(next: boolean): void {
+  if (expired === next) return;
+  expired = next;
+  for (const listener of expiryListeners) listener();
+}
+
+// The expiry fact, on its own channel, exactly like the session generation: a
+// consumer that only needs "is this page expired" never sees the credential, and
+// the public `{status, roles, reason}` snapshot keeps its form (S5.8).
+export function isSessionExpired(): boolean {
+  return expired;
+}
+
+export function subscribeSessionExpiry(listener: () => void): () => void {
+  expiryListeners.add(listener);
+  return () => {
+    expiryListeners.delete(listener);
+  };
+}
+
+// True when the access token is inside its last minute: the transport renews before
+// sending, so a background poll is never the request that finds the token dead
+// (S5.2). An undeclared lifetime is never "about to expire".
+export function isAccessTokenExpiring(skewMs: number = renewalSkewMs): boolean {
+  if (expired || accessToken === '' || accessExpiresAtMs === 0) return false;
+  return Date.now() >= accessExpiresAtMs - skewMs;
+}
+
+// The renewal outcome, because "no" has two meanings the caller must not merge:
+//   `renewed` — a new bearer was adopted and the request may be retried;
+//   `refused` — the token endpoint would not renew (or there is no refresh token):
+//               the session is expired and nothing else may be attempted (S5.6);
+//   `stale`   — the session moved on while the exchange was in flight (a logout, an
+//               expiry or a replacement): this answer owns nothing.
+export type RenewalOutcome = 'renewed' | 'refused' | 'stale';
+
+let renewalInFlight: Promise<RenewalOutcome> | null = null;
+
+async function exchangeRefreshToken(requested: string, signal?: AbortSignal): Promise<RenewalOutcome> {
+  try {
+    const response = await fetch(`${issuer}/protocol/openid-connect/token`, {
+      method: 'POST',
+      cache: 'no-store',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'refresh_token',
+        client_id: clientID,
+        refresh_token: requested,
+      }),
+      ...(signal === undefined ? {} : { signal }),
+    });
+    if (!response.ok) return 'refused';
+    const body: unknown = await response.json();
+    if (!record(body) || !nonempty(body.access_token)) return 'refused';
+    // The session may have moved on while this was in flight: a logout, an expiry
+    // or a replacement owns the current bearer, and this answer is not it.
+    if (expired || snapshot.status !== 'signed-in' || refreshToken !== requested) return 'stale';
+    const token = body.access_token;
+    // A rotating realm issues a new refresh token; one that does not keep the old
+    // one. Either way the stored value is the one that can still be exchanged.
+    const rotated = nonempty(body.refresh_token) ? body.refresh_token.trim() : requested;
+    accessToken = token;
+    refreshToken = rotated;
+    persistRefreshToken(rotated);
+    accessExpiresAtMs = expiresAtFor(token, declaredLifetimeMs(body.expires_in));
+    // The SAME session continues: the declared roles are re-read (a revocation is
+    // visible) and the generation does NOT move — a renewed bearer is not another
+    // instance, so a poll already in flight keeps its own state (S5.2).
+    publish({ status: 'signed-in', roles: decodeRoles(token), reason: null });
+    return 'renewed';
+  } catch {
+    return 'refused';
+  }
+}
+
+// One renewal at a time. Concurrent refusals share the exchange instead of each
+// opening their own, which is what keeps a page full of polls from becoming a
+// token-endpoint storm (S5.1, S5.6).
+export function renewAccessToken(signal?: AbortSignal): Promise<RenewalOutcome> {
+  if (renewalInFlight !== null) return renewalInFlight;
+  // An expired session renews nothing until the operator signs in again (S5.6).
+  if (expired || snapshot.status !== 'signed-in' || accessToken === '') return Promise.resolve('stale');
+  if (refreshToken === '') return Promise.resolve('refused');
+  const requested = refreshToken;
+  const attempt = exchangeRefreshToken(requested, signal);
+  renewalInFlight = attempt;
+  void attempt.then(() => {
+    if (renewalInFlight === attempt) renewalInFlight = null;
+  });
+  return attempt;
+}
+
+// The renewal failed. The bearer is dropped, but the session is NOT closed: `status`
+// stays `signed-in`, so `App` keeps the workspace mounted with the data it already
+// loaded and `store` does not clear the selected zone. The fact travels on the
+// expiry channel and the notice above the workspace explains it (S5.3, S5.8).
+//
+// The instance is NOT replaced either: the generation answers "which session owns
+// this state", not "does this session still hold a usable bearer", so moving it
+// here would make every reader keyed on the instance — the actions directory, the
+// chosen responsible, the executive summary — discard what this same session read.
+// The next sign-in adopts a new instance and clears them then. A read already in
+// flight belongs to this session too: its answer is either data this session asked
+// for or the refusal the panel now states.
+export function expireSession(): void {
+  if (snapshot.status !== 'signed-in') return;
+  accessToken = '';
+  idToken = '';
+  refreshToken = '';
+  accessExpiresAtMs = 0;
+  persistRefreshToken('');
+  setExpired(true);
+}
+
 // The roles the token declares, or `null` when it declares none usable. No
 // default, no fallback and no inference: an absent, non-array, empty or
 // non-string list is "not informed", never "viewer". The signature is NOT
@@ -291,12 +462,6 @@ export function startRegistration(): void {
 export function startGoogleLogin(): void {
   publish({ status: 'signing-in', roles: null, reason: null });
   void beginAuthorizationCodeFlow('login', googleIdentityProvider);
-}
-
-// The Keycloak account console, where an operator changes their own password,
-// name or e-mail. It is a link to the identity provider, never a form here.
-export function accountConsoleURL(): string {
-  return `${issuer}/account`;
 }
 
 function authorizationEndpoint(intent: AuthorizationIntent): string {
@@ -377,7 +542,13 @@ export async function completeLogin(search: string): Promise<void> {
     const token = record(tokenResponse) && typeof tokenResponse.access_token === 'string' ? tokenResponse.access_token : '';
     if (token === '') throw new Error('login_token_missing');
     const returnedIDToken = record(tokenResponse) && typeof tokenResponse.id_token === 'string' ? tokenResponse.id_token : '';
-    connectSession(token, returnedIDToken);
+    // The refresh token is optional at the transport level: a realm that does not
+    // issue one leaves the session unable to renew, and a 401 then expires it
+    // instead of silently retrying. No credential field is added to the page.
+    const returnedRefreshToken =
+      record(tokenResponse) && typeof tokenResponse.refresh_token === 'string' ? tokenResponse.refresh_token.trim() : '';
+    const lifetime = record(tokenResponse) ? declaredLifetimeMs(tokenResponse.expires_in) : 0;
+    connectSession(token, returnedIDToken, returnedRefreshToken, lifetime);
   } catch (error) {
     resetSession('login-failed');
     throw error instanceof Error ? error : new Error('login_failed');
@@ -408,13 +579,22 @@ export async function resumePendingLogin(search: string): Promise<void> {
   }
 }
 
-function connectSession(token: string, returnedIDToken: string): void {
+function connectSession(
+  token: string,
+  returnedIDToken: string,
+  newRefreshToken: string,
+  lifetimeMs: number,
+): void {
   accessToken = token;
   idToken = returnedIDToken;
+  refreshToken = newRefreshToken;
+  persistRefreshToken(newRefreshToken);
+  accessExpiresAtMs = expiresAtFor(token, lifetimeMs);
   // The instance changed before any consumer is told about it, so a subscriber
   // that reads the generation from its own callback already sees the new one.
   adoptGeneration();
   publish({ status: 'signed-in', roles: decodeRoles(token), reason: null });
+  setExpired(false);
 }
 
 export function signOut(): void {
@@ -443,11 +623,15 @@ export function signOut(): void {
 export function resetSession(reason: SessionState['reason'] = null): void {
   // A reset with nothing in memory is not a new instance: reporting one would
   // discard session-scoped state that never belonged to a bearer.
-  const hadInstance = accessToken !== '' || idToken !== '';
+  const hadInstance = accessToken !== '' || idToken !== '' || refreshToken !== '';
   accessToken = '';
   idToken = '';
+  refreshToken = '';
+  accessExpiresAtMs = 0;
+  persistRefreshToken('');
   if (hadInstance) adoptGeneration();
   publish({ status: 'signed-out', roles: null, reason });
+  setExpired(false);
 }
 
 // A page restored from the back/forward cache keeps the session it had in memory.

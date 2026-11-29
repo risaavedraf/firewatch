@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { adoptObservation, observations, type Failure, type Outcome } from '../../src/core/api';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import type { Observation } from '../../src/types/api';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -174,7 +174,7 @@ test('a missing action, a malformed request and a missing observation keep their
   expect(missingFailure.reason).toBe('observation_not_found');
 });
 
-test('a 403 stays a stated permission denial and a 401 closes the session', async () => {
+test('a 403 stays a stated permission denial and a 401 expires the session', async () => {
   await connect();
 
   const denied = adoptObservation('obs-1', 'action-1');
@@ -189,8 +189,10 @@ test('a 403 stays a stated permission denial and a 401 closes the session', asyn
   fetchStub.answer(ADOPTION_URL, { code: 'unauthorized' }, 401, 'req-401');
   const unauthorized = expectFailure(await refused);
   expect(unauthorized.kind).toBe('unauthorized');
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  // S5.7 — the refusal settles the session as an expiry; the transport never
+  // closes it, so the workspace keeps its mount gate.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 test('the list read accepts the additive adopted_action_id as absent, null or an id and refuses anything else', async () => {

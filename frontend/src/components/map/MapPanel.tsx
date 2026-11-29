@@ -57,9 +57,9 @@ export interface MapPanelProps {
   selectedCode: string;
   zoneLevels: ZoneLevelLookup;
   onSelect: (code: string) => void;
-  // The session's rejection reason, so the idle panel can name a refused token
-  // instead of the first-visit copy. The panel does not read the session store:
-  // the caller hands it the fact (S2).
+  // The session's closing reason. The panel does not read the session store: the
+  // caller hands it the fact (S2), and the shared copy module decides what a closed
+  // session reads like.
   sessionReason: SessionState['reason'];
   // What the jobs view last observed about a batch for the selected comuna. The
   // panel does not read the store either; a `processing` batch and an absent one
@@ -89,10 +89,26 @@ const LEGEND_STATES: ReadonlyArray<{ swatch: string; label: string }> = [
 // An `Enter` or `Space` keydown selects, because each shape is a `role="button"`
 // and a pointer-only map would be unusable with a keyboard. The behavior lives in
 // `AerialMap3D`, which owns the camera and the vector layer.
+//
+// S11.2 — the gesture is stated in words as well. The cursor, the hover stroke and
+// the focus ring are the stylesheets' half of the affordance; the sentence below is
+// this panel's half, because a reader who does not try a click has no other way to
+// learn that a shape opens a card.
+const SELECT_HINT =
+  'Haz clic en una comuna del mapa, o recórrelas con Tab y confirma con Enter o Espacio: su ficha se abre junto al mapa con el nombre, el nivel y la hora de su último lote.';
 
 // The view's own action phrase; the reason branch lives in `sessionCopy`, so
 // this panel never re-implements it.
 const IDLE_ACTION = 'cargar las zonas analizadas';
+
+// A closed session reads like the shared first-visit sentence and nothing else.
+// `'rejected'` has no writer any more — the shared transport renews or expires and
+// never closes the session for a refusal — so the map keeps no branch for it; the
+// expiry itself is announced over the workspace by the session notice instead of
+// being restated here (S10.1).
+function idleMessageFor(sessionReason: SessionState['reason']): string {
+  return idleCopy({ reason: sessionReason }, IDLE_ACTION);
+}
 
 function emptyMessageFor(loadState: MapLoadState, hasZones: boolean, idleMessage: string): string {
   if (loadState === 'loading') return 'Consultando el catálogo de zonas analizadas…';
@@ -126,7 +142,9 @@ export function MapPanel({ collection, loadState, selectedCode, zoneLevels, onSe
   const selectedFeature = selectedCode === '' ? null : features.find(feature => feature?.properties?.code === selectedCode) ?? null;
 
   let locationText = 'Sin zona seleccionada';
-  let coordinatesText = 'La capa territorial se carga desde /v1/risk/zones al conectar.';
+  // S10.1 — the route the layer is read from is internal vocabulary, so the honest
+  // sentence states that it loads on connection without naming where from.
+  let coordinatesText = 'La capa territorial se carga al conectar.';
   if (selectedFeature) {
     locationText = zoneLabel(selectedFeature.properties);
     // Same longitude rule as the partition: insular is a property of the
@@ -142,7 +160,7 @@ export function MapPanel({ collection, loadState, selectedCode, zoneLevels, onSe
     ? ''
     : layout.insetCount > 0
       ? 'El catálogo no informa geometrías continentales; se muestran solo los territorios insulares.'
-      : emptyMessageFor(loadState, hasZones, idleCopy({ reason: sessionReason }, IDLE_ACTION));
+      : emptyMessageFor(loadState, hasZones, idleMessageFor(sessionReason));
 
   return (
     <article className="panel map-panel">
@@ -176,6 +194,15 @@ export function MapPanel({ collection, loadState, selectedCode, zoneLevels, onSe
           <span id="map-coordinates">{coordinatesText}</span>
         </p>
       </div>
+
+      {/* S11.2 — static help, not a live region: the panel owns exactly one region
+          that announces, and it is the batch progress one below. It borrows the
+          shipped note type rather than inventing a rule for a sentence. */}
+      {hasZones ? (
+        <p className="panel-note" id="map-select-hint">
+          {SELECT_HINT}
+        </p>
+      ) : null}
 
       {/* The batch fact is announced rather than inferred from a neutral fill:
           "the lote is still being produced" and "there is no information" must

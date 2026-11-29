@@ -1717,12 +1717,17 @@ paths:
       operationId: runRiskCycle
       description: >-
         Tactical: analista or admin; a viewer is refused 403. Runs one ingestion
-        cycle synchronously for the demo: ingest,
-        per-record validation, classification and publication for every
-        configured zone. The result reports each zone and whether the cycle was
-        complete. A zone that fails does not abort the rest, and an incomplete
-        cycle publishes nothing invalid. With no scheduler configured the route
-        answers 503 cycle_unavailable.
+        cycle synchronously for the demo: ingest, per-record validation,
+        classification and publication for the cycle's coverage. That coverage is
+        decided by the rule below from the commune catalogue - the same catalogue
+        the automatic cycle also publishes from. The rule has three cases: a
+        configured zone list naming at least one catalogue commune is published
+        verbatim, order included; a non-empty list naming no catalogue commune
+        narrows nothing, so the whole catalogue is published together with the
+        configured rows; and an empty list publishes nothing. The result reports
+        each zone and whether the cycle was complete. A zone that fails does not
+        abort the rest, and an incomplete cycle publishes nothing invalid. With no
+        scheduler configured the route answers 503 cycle_unavailable.
 
         This is the manual evaluation. Every batch it persists records
         evaluation_trigger `manual` and evaluated_by set to the subject of the

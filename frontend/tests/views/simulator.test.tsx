@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
+import { SESSION_EXPIRED } from '../../src/app/sessionCopy';
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { simulateRisk, type Failure, type Outcome } from '../../src/core/api';
 import { completeLogin, resetSession } from '../../src/core/session';
@@ -364,7 +365,7 @@ test('the view states its own identifiers and offers nothing before a session ex
 
   expect(text('simulator-title')).toBe('Simulador');
   expect(text('simulator-badge')).toBe('SIN CONSULTAR');
-  expect(text('simulator-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('simulator-status')).toMatch(/inicia sesión para simular/i);
   // No control offers a simulation without a session, and no read was attempted.
   expect(disabled('simulator-zone')).toBe(true);
   expect(disabled('simulator-submit')).toBe(true);
@@ -479,14 +480,23 @@ test('substituting several variables sends exactly those and no other, and keeps
   expect(checked('simulator-substitute-viento')).toBe(true);
 });
 
-test('a zone without a published batch is stated as such and offers no simulation', async () => {
+// S10.1 — nothing is published for this zone is a product fact, not a transport
+// one: the route, the status code and the contract's own code stay off the screen.
+test('a zone without a published evaluation is stated as such, with no route, status code or wire enum (S10.1)', async () => {
   await connect();
   render(<SimulatorView />);
   await answerUrl(ZONES_URL, zonesFixture());
   await userEvent.selectOptions(screen.getByLabelText('Zona del catálogo'), '05102');
   await answerUrl(latestUrl('05102'), { code: 'no_published_batch' }, 404, 'req-404');
 
-  expect(text('simulator-batch-status')).toMatch(/no tiene ningún lote publicado/i);
+  const shown = text('simulator-batch-status');
+  expect(shown).toMatch(/no tiene ninguna evaluación publicada todavía/i);
+  expect(shown).toMatch(/no hay ninguna regla guardada que simular/i);
+  // The transport form must not come back: the route, its status and the code.
+  expect(shown).not.toMatch(/\b404\b/);
+  expect(shown).not.toMatch(/\/v1\//);
+  expect(shown).not.toMatch(/no_published_batch/);
+  expect(shown).not.toMatch(/request_id/i);
   expect(text('simulator-badge')).toBe('SIN LOTE');
   expect(disabled('simulator-submit')).toBe(true);
   expect(text('simulator-result')).toBe('');
@@ -510,6 +520,55 @@ test('a stored batch that cannot be reproduced with a builtin rule answers 422 a
   expect(text('simulator-result')).toBe('');
 });
 
+// S10.1 — a denied permission names the action and the way out. `403` is in the
+// forbidden vocabulary, and the server code and request id say nothing a reader
+// can act on, so neither travels to the screen.
+test('a denied permission names the action and the way out, never the status code (S10.1)', async () => {
+  await mountPrefilled();
+
+  await userEvent.click(screen.getByLabelText('Sustituir temperatura'));
+  fireEvent.change(screen.getByLabelText('Temperatura'), { target: { value: '39' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Simular' }));
+  await waitFor(() => expect(callsTo(SIMULATE_URL, 'POST')).toHaveLength(1));
+  await answerMethod(SIMULATE_URL, 'POST', { code: 'forbidden' }, 403, 'req-403');
+
+  const shown = text('simulator-run-status');
+  expect(shown).toMatch(/denegó el permiso/i);
+  expect(shown).toMatch(/simular la regla con las variables sustituidas/i);
+  expect(shown).toMatch(/solicita acceso a un administrador/i);
+  // Any of the transport forms coming back must fail this test.
+  expect(shown).not.toMatch(/\b403\b/);
+  expect(shown).not.toMatch(/HTTP/i);
+  expect(shown).not.toMatch(/request_id/i);
+  expect(shown).not.toMatch(/\/v1\//);
+  // The page keeps the zone and the values it read while it states the refusal.
+  expect(fieldValue('simulator-zone')).toBe(ZONE_ID);
+  expect(fieldValue('simulator-value-viento')).toBe('40');
+});
+
+// S10.1 — the same no-evaluation meaning, reached through the submission: what the
+// server found is that nothing is published, and that is what the notice says.
+test('a simulation that finds nothing published is stated as a no-evaluation state, with no wire detail (S10.1)', async () => {
+  await mountPrefilled();
+
+  await userEvent.click(screen.getByLabelText('Sustituir temperatura'));
+  fireEvent.change(screen.getByLabelText('Temperatura'), { target: { value: '39' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Simular' }));
+  await waitFor(() => expect(callsTo(SIMULATE_URL, 'POST')).toHaveLength(1));
+  await answerMethod(SIMULATE_URL, 'POST', { code: 'no_published_batch' }, 404, 'req-404');
+  // The page re-reads the batch after that answer; it is answered the same way so
+  // the panel settles on the state the reader is meant to see.
+  await answerUrl(latestUrl(ZONE_ID), { code: 'no_published_batch' }, 404, 'req-405', 2);
+
+  const shown = `${text('simulator-feedback')} ${text('simulator-batch-status')}`;
+  expect(shown).toMatch(/ninguna evaluación publicada todavía/i);
+  expect(disabled('simulator-submit')).toBe(true);
+  expect(shown).not.toMatch(/\b404\b/);
+  expect(shown).not.toMatch(/\/v1\//);
+  expect(shown).not.toMatch(/no_published_batch/);
+  expect(shown).not.toMatch(/request_id/i);
+});
+
 test('a transport failure settles into its panel and leaves the zone, the variables and the button usable', async () => {
   await mountPrefilled();
 
@@ -531,6 +590,31 @@ test('a transport failure settles into its panel and leaves the zone, the variab
   expect(fieldValue('simulator-value-viento')).toBe('40');
   expect(disabled('simulator-zone')).toBe(false);
   expect(disabled('simulator-submit')).toBe(false);
+});
+
+// S10.1 — a refused token is the expired session, stated in the product's own
+// words. No status code, no word about tokens, and no claim that the page closed:
+// it did not, and the zone and the variables it already read are still on screen.
+test('a refused token is stated as the expired session, never as a status code or a closed page (S10.1)', async () => {
+  await mountPrefilled();
+
+  await userEvent.click(screen.getByLabelText('Sustituir temperatura'));
+  fireEvent.change(screen.getByLabelText('Temperatura'), { target: { value: '39' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Simular' }));
+  await waitFor(() => expect(callsTo(SIMULATE_URL, 'POST')).toHaveLength(1));
+  await answerMethod(SIMULATE_URL, 'POST', { code: 'unauthorized' }, 401, 'req-401');
+
+  const shown = text('simulator-run-status');
+  expect(shown).toContain(SESSION_EXPIRED);
+  expect(shown).not.toMatch(/\b401\b/);
+  expect(shown).not.toMatch(/token/i);
+  expect(shown).not.toMatch(/se cerr[oó]/i);
+
+  // The page keeps what it read: the zone, its stored batch and the values on
+  // screen are still the ones this session already loaded.
+  expect(fieldValue('simulator-zone')).toBe(ZONE_ID);
+  expect(fieldValue('simulator-value-viento')).toBe('40');
+  expect(disabled('simulator-zone')).toBe(false);
 });
 
 test('the substitute checkbox governs the substitution: an unchecked prefilled value never travels', async () => {

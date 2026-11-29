@@ -39,7 +39,7 @@
 #history .history-head-intro .subheading {
   max-width: 74ch;
   margin: 4px 0 0;
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   line-height: 1.55;
 }
 
@@ -78,7 +78,7 @@
 
 #history .history-scope-bar .filter-label,
 #history .filter-bar .filter-label {
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -86,7 +86,7 @@
 
 #history .history-scope-bar select {
   min-width: 156px;
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
 }
 
 #history .filter-bar {
@@ -112,7 +112,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ink);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.4;
 }
@@ -182,7 +182,7 @@
   max-width: 68ch;
   margin: 0;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.65;
 }
 
@@ -270,7 +270,7 @@
 }
 
 #history .history-export .data-list dd code {
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
 }
 
 #history .history-export-actions {
@@ -289,7 +289,7 @@
   min-width: 200px;
   margin: 0;
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   line-height: 1.6;
 }
 
@@ -337,7 +337,7 @@
 #overview .model-panel .model-scope h4 {
   margin: 0 0 6px;
   color: var(--ink);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -350,7 +350,7 @@
   margin: 0;
   padding-left: 16px;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.6;
 }
 
@@ -361,7 +361,7 @@
 
 #overview .model-panel .model-scope code {
   color: var(--accent);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
 }
 
 @media (max-width: 560px) {

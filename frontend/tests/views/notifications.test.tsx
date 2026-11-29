@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { listRiskAlerts } from '../../src/core/notifications';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import { NotificationsView } from '../../src/views/NotificationsView';
 
 import {
@@ -170,7 +170,7 @@ test('a rejected cursor is a stated malformed failure, not an empty page', async
   });
 });
 
-test('a 401 still closes the session and is reported as an unauthorized read', async () => {
+test('a 401 still reports an unauthorized read and expires the session (S5.7)', async () => {
   await connect();
   const pending = listRiskAlerts({ order: 'desc' });
   await waitFor(() => expect(fetchStub.callsFor(`${ALERTS_URL}?order=desc`)).toHaveLength(1));
@@ -180,7 +180,9 @@ test('a 401 still closes the session and is reported as an unauthorized read', a
     ok: false,
     failure: { kind: 'unauthorized', reason: 'unauthorized', status: 401 },
   });
-  expect(getSessionSnapshot().status).toBe('signed-out');
+  // The refusal settles the session as an expiry, not a close (S5.7).
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 // ── Rendered list ─────────────────────────────────────────────────────────
@@ -197,7 +199,12 @@ test('the view reads the alerts once and renders the approved labels with real d
   expect(document.querySelector('article.notification-panel')).toHaveAttribute('aria-busy', 'true');
   expect(document.getElementById('notifications-table')).toBeNull();
 
-  expect(document.getElementById('notifications-title')).toHaveTextContent('Notificaciones');
+  expect(document.getElementById('notifications-title')).toHaveTextContent('Alertas del territorio');
+  // S10.1 — nothing the page renders names a route, a status code, a token or an
+  // internal vocabulary word.
+  expect(document.body.textContent ?? '').not.toMatch(
+    /\/v1\/|\b202\b|\b401\b|\b403\b|token|payload|fixture|gateway|keycloak|scheduler|evaluation_trigger/i,
+  );
   expect(document.getElementById('notifications-order')).toHaveValue('desc');
   expect(document.querySelector('option[value="desc"]')).toHaveTextContent('Más recientes primero');
   expect(document.querySelector('option[value="asc"]')).toHaveTextContent('Más antiguas primero');
@@ -254,7 +261,7 @@ test('an empty collection is its own state: "Sin notificaciones", no table and n
   await waitFor(() => expect(fetchStub.callsFor(`${ALERTS_URL}?order=desc`)).toHaveLength(1));
   await answerAlerts(`${ALERTS_URL}?order=desc`, { items: [], next_cursor: null });
 
-  expect(document.getElementById('notifications-empty-title')).toHaveTextContent('Sin notificaciones');
+  expect(document.getElementById('notifications-empty-title')).toHaveTextContent('Sin alertas registradas');
   expect(document.getElementById('notifications-table')).toBeNull();
   expect(document.querySelectorAll('#notifications-rows tr')).toHaveLength(0);
   expect(document.querySelector('button#notifications-prev')).toBeNull();
@@ -483,7 +490,7 @@ test('the real empty state keeps the board card and explains what would fill it'
   });
 
   const title = document.getElementById('notifications-empty-title');
-  expect(title?.textContent).toBe('Sin notificaciones');
+  expect(title?.textContent).toBe('Sin alertas registradas');
   const card = document.querySelector('#notifications .notification-empty');
   expect(card).not.toBeNull();
   expect(card?.querySelector('.notification-empty-mark')).not.toBeNull();
@@ -743,8 +750,8 @@ test('a denied mark (403) is stated inline as a permission denial and never draw
 
   const feedback = markFeedback('alert-1');
   expect(feedback).toMatch(/permiso/i);
-  expect(feedback).toContain('HTTP 403');
-  expect(feedback).toContain('forbidden');
+  expect(feedback).not.toContain('HTTP 403');
+  expect(feedback).not.toContain('forbidden');
   expect(feedback).toContain('req-403');
   expect(feedback).toMatch(/no se muestra como marcada/i);
   // The stored row is untouched and the control is offered again.
@@ -864,7 +871,8 @@ test('the corrected copy states the personal mark, still creates nothing and sen
 
   const chips = document.querySelector('#notifications .decision-head__chips')?.textContent ?? '';
   expect(chips).toContain('SIN ENVÍO DE AVISOS');
-  expect(chips).toContain('MARCA PERSONAL');
+  expect(chips).toContain('REGISTRO, NO UN CANAL');
+  expect(chips).not.toContain('MARCA PERSONAL');
   expect(chips).not.toContain('SOLO LECTURA');
 
   // The executive panel is outside this task: its count keeps the unfiltered
@@ -1006,24 +1014,39 @@ test('a late PUT from the page the user left never overwrites the marks of the p
   expect(document.getElementById('notifications-mark-status')).not.toHaveTextContent(/marca registrada/i);
 });
 
-test('a 401 on the mark keeps its envelope visible in the page mark status', async () => {
+// S5.7 — a refused mark expires the session and the register keeps its rows. No
+// stored mark is claimed from the refusal, and an explicit reset is what restarts
+// the register: a 401 no longer resets the session, so it cannot stand in for one.
+test('a 401 on the mark expires the session and claims no stored mark (S5.7)', async () => {
   await readyPage();
   await userEvent.click(markButtons('alert-1')[0]);
   await answerState('alert-1', { code: 'invalid_token', request_id: 'req-401-body' }, 401);
 
-  // The register restarts signed out, but the view keeps the message mounted.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  // Nothing was torn down: the page and its rows are still mounted.
+  expect(document.getElementById('notifications-rows')).not.toBeNull();
+  // The refusal is never reported as a stored mark.
+  expect(document.getElementById('notifications-mark-status')?.textContent ?? '').not.toMatch(/marca registrada/i);
+  // T7 — the refusal is explained, not swallowed: the expiry channel is what tells
+  // this page the session ended, because the status stays `signed-in` on purpose.
+  const refusal = document.getElementById('notifications-mark-status')?.textContent ?? '';
+  expect(refusal).toMatch(/sesión expiró/i);
+  expect(refusal).not.toMatch(/\b401\b|token/i);
+
+  // The reset that ends the session is explicit, and it restarts the register.
+  act(() => {
+    resetSession();
+  });
   expect(getSessionSnapshot().status).toBe('signed-out');
   expect(document.getElementById('notifications-rows')).toBeNull();
-  const live = document.getElementById('notifications-mark-status');
-  expect(live).not.toBeNull();
-  expect(live).toHaveTextContent(/invalid_token/);
-  expect(live).toHaveTextContent(/req-401-body/);
-  expect(live).toHaveTextContent(/no se registró/i);
 });
 
 // ── Verification round 3: canonical spelling, UTC instants, session guards ──
 
-test('a 401 on a per-row state read keeps its envelope visible after the sign-out remount', async () => {
+// S5.7 — the refusal of a per-row read is never turned into a fabricated mark, and
+// the rows of the expired session do not survive the explicit reset that follows it.
+test('a 401 on a per-row state read expires the session and its rows do not survive an explicit reset (S5.7)', async () => {
   await connect();
   render(<NotificationsView />);
   await waitFor(() => expect(fetchStub.callsFor(`${ALERTS_URL}?order=desc`)).toHaveLength(1));
@@ -1035,12 +1058,19 @@ test('a 401 on a per-row state read keeps its envelope visible after the sign-ou
 
   await answerState('alert-1', { code: 'invalid_token', request_id: 'req-get-401' }, 401);
 
-  // The register restarts signed out, so the read's refusal has to survive it.
+  // The session expired; the rows are still the ones this page read.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.querySelectorAll('#notifications-rows tr')).toHaveLength(2);
+  // The refusal did not become a mark.
+  expect(document.getElementById('notifications-mark-status')?.textContent ?? '').not.toMatch(/marca registrada/i);
+
+  // The register restarts signed out, so no row of that session survives it.
+  act(() => {
+    resetSession();
+  });
   expect(getSessionSnapshot().status).toBe('signed-out');
-  const live = document.getElementById('notifications-mark-status');
-  expect(live).not.toBeNull();
-  expect(live).toHaveTextContent(/invalid_token/);
-  expect(live).toHaveTextContent(/req-get-401/);
+  expect(document.getElementById('notifications-rows')).toBeNull();
 });
 
 test('a 401 from a PUT started on a page the user left does not become this page notice', async () => {
@@ -1059,10 +1089,12 @@ test('a 401 from a PUT started on a page the user left does not become this page
   expect(markChip('alert-3')).toHaveTextContent('Sin leer');
 
   // The stale write answers 401. The bearer is still the session's, so the session
-  // is lowered — but the refusal belongs to the page the user left.
+  // expires — but the refusal belongs to the page the user left (S5.7).
   await answerState('alert-1', { code: 'invalid_token', request_id: 'req-put-a401' }, 401);
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('notifications-page')).toHaveTextContent('Página 2');
   const live = document.getElementById('notifications-mark-status');
   expect(live).not.toBeNull();
   expect(live?.textContent).toBe('');

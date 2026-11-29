@@ -51,7 +51,7 @@
 
 .notification-page-label {
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   font-weight: 600;
 }
 
@@ -76,7 +76,7 @@
   border-radius: 4px;
   background: var(--soft);
   color: var(--ink);
-  font-size: 0.5rem;
+  font-size: 0.75rem;
   font-weight: 850;
   letter-spacing: 0.04em;
 }
@@ -100,7 +100,7 @@
 
 .notification-demo,
 .notification-provenance {
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
@@ -163,7 +163,7 @@
   max-width: 68ch;
   margin: 0;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.65;
 }
 
@@ -174,13 +174,13 @@
   margin: 2px 0 0;
   padding-left: 16px;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.65;
 }
 
 #notifications .notification-empty-points code {
   color: var(--accent);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
 }
 
 @media (max-width: 720px) {
@@ -248,7 +248,7 @@
   padding: 2px 7px;
   border: 1px solid var(--edge-strong);
   border-radius: 5px;
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.03em;
 }
@@ -270,26 +270,26 @@
 
 .notification-mark-time {
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }
 
 .notification-mark-pending {
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
 }
 
 /* The unreadable mark states its own contract code and request id, never a state
    the service did not serve. */
 .notification-mark-unknown {
   color: var(--ink);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
 .notification-mark-unknown code {
   color: var(--gold);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
 }
 
 .notification-mark-actions {
@@ -316,7 +316,7 @@
   max-width: 34ch;
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
@@ -362,7 +362,7 @@
   max-width: 68ch;
   margin: 0;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.65;
 }
 

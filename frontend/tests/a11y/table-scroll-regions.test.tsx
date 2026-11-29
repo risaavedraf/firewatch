@@ -9,13 +9,13 @@ import { ActionsView } from '../../src/views/ActionsView';
 import { AuditView } from '../../src/views/AuditView';
 import { HistoryView } from '../../src/views/HistoryView';
 import { InfrastructureView } from '../../src/views/InfrastructureView';
-import { NOT_IMPLEMENTED, PendingView } from '../../src/views/PendingView';
-import { PERMISSION_MATRIX, SessionView } from '../../src/views/SessionView';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
 
 // axe-core 4.10.3 reported `scrollable-region-focusable` on `.table-wrap` in
-// Actions, Pending, Session (both widths) and Audit at 390 px. The scroll
+// Actions, Pending, Session (both widths) and Audit at 390 px. T5 retired the two
+// internal pages and deleted their views, so the tables this suite still pins are
+// the Actions, Audit and History ones. The scroll
 // container is the wrapper, not the table, so the wrapper is what a keyboard
 // user has to reach: Chromium's own scroll-container focus heuristic happened to
 // expose it in that engine, which is not behaviour any other browser owes the
@@ -43,8 +43,6 @@ const NAMES = {
   actionReassessments: 'Reevaluaciones sintéticas de la acción',
   audit: 'Eventos del registro de actividad',
   history: 'Historial de lotes de la zona',
-  pending: 'Capacidades sin respaldo en el backend',
-  session: 'Matriz de perfiles y permisos',
 } as const;
 
 let fetchStub: ReturnType<typeof createFetchStub>;
@@ -324,40 +322,6 @@ test('the infrastructure breakdown is a named, focusable scroll region', async (
   // the zone breakdown stays the view's only keyboard-reachable table region.
   expectAllWrappersNamed(1);
   expect(document.querySelectorAll('#infrastructure-rows tr')).toHaveLength(1);
-});
-
-test('the pending inventory is a named scroll region and keeps every declared row', () => {  render(<PendingView />);
-
-  scrollRegionOf(tableIn('#pending tbody'), NAMES.pending);
-  expectAllWrappersNamed(1);
-  // V1-P-05 emptied the inventory: the body carries no capability row, and its one
-  // row is the empty-state message that spans the three columns of the head. A
-  // zero-row body would read as a failed render, which is why the message is a row.
-  expect(NOT_IMPLEMENTED).toHaveLength(0);
-  expect(document.querySelectorAll('#pending-rows tr')).toHaveLength(1);
-  const emptyState = document.querySelectorAll('#pending-rows tr td');
-  expect(emptyState).toHaveLength(1);
-  expect(emptyState[0].getAttribute('colspan')).toBe('3');
-  expect(document.querySelectorAll('#pending thead th')).toHaveLength(3);
-  // T7 — the new head states the same count the table carries and adds no second
-  // scroll region; the inventory stays the only one.
-  expect(document.getElementById('pending-count')?.textContent).toBe(String(NOT_IMPLEMENTED.length));
-  expect(document.getElementById('pending-count')?.textContent).toBe('0');
-  expect(document.querySelectorAll('#pending-head table, #pending-head .table-wrap')).toHaveLength(0);
-});
-
-test('the session permissions matrix is a named scroll region and keeps its five columns', () => {
-  render(<SessionView />);
-
-  scrollRegionOf(tableIn('#permissions-rows'), NAMES.session);
-  expectAllWrappersNamed(1);
-  expect(document.querySelectorAll('#permissions-rows tr')).toHaveLength(PERMISSION_MATRIX.length);
-  // PM-15 (D-C): the matrix carries one column per ratified role, so capability +
-  // viewer + analista + admin + guard.
-  expect(document.querySelectorAll('#permissions table thead th')).toHaveLength(5);
-  // T7 — the documentation blocks added under the panels carry lists and steps,
-  // not a second table or a second scroll region.
-  expect(document.querySelectorAll('#session-verification table, #session-limits table')).toHaveLength(0);
 });
 
 test('the history table is a named scroll region and keeps the hidden-until-rows contract', async () => {

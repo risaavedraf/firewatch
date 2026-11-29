@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { Chip, DataList, PanelHeading } from '../components/ui';
 import {
@@ -56,8 +56,12 @@ function nonempty(value: unknown): value is string {
 }
 
 // One builder for every refusal, so the catalogue read, the batch read and the
-// simulation all name the HTTP status, the server `code` and the `request_id` when
-// they have one. The codes are the ones the frozen contract declares.
+// simulation state the same outcome for the same answer. Where the server's code is
+// what the operator can act on, the sentence carries the status, the code and the
+// request id with it. Three answers are stated in the product's words instead,
+// because the transport form adds nothing a reader can use: a refused permission
+// (`403` is forbidden vocabulary, S10.1), a zone with nothing published (no route,
+// no status and no wire enum), and the session's own expiry (S5.4/S10.1).
 function failureMessage(failure: Failure, action: string): string {
   const status = failure.status !== undefined ? `HTTP ${failure.status}` : 'sin conexión';
   const code = nonempty(failure.reason) && failure.reason !== `http_${failure.status}` ? ` · ${failure.reason}` : '';
@@ -65,7 +69,7 @@ function failureMessage(failure: Failure, action: string): string {
   const detail = `${status}${code}${request}`;
   switch (failure.reason) {
     case 'no_published_batch':
-      return `La zona no tiene ningún lote publicado, así que no hay ninguna regla guardada que simular (${detail}). El simulador no inventa un lote ni usa el modelo activo en su lugar.`;
+      return 'La zona no tiene ninguna evaluación publicada todavía, así que no hay ninguna regla guardada que simular. El simulador no inventa una evaluación ni usa el modelo activo en su lugar.';
     case 'unsupported_original_rule':
       return `El lote guardado no se puede reproducir con una regla integrada del servicio (${detail}). La simulación se detiene aquí: no se sustituye por el modelo activo, porque el resultado describiría otra política que la del nivel guardado.`;
     case 'invalid_simulation':
@@ -84,10 +88,14 @@ function failureMessage(failure: Failure, action: string): string {
       break;
   }
   if (failure.kind === 'forbidden') {
-    return `La API denegó el permiso para ${action} (${detail}). El servidor decide los permisos; solicita acceso a un administrador.`;
+    // S10.1 — the refusal names the action and the way out; the status, the server
+    // code and the request id are transport detail the reader cannot act on.
+    return `La API denegó el permiso para ${action}. El servidor decide los permisos; solicita acceso a un administrador.`;
   }
   if (failure.kind === 'unauthorized') {
-    return `La API rechazó el token (${detail}). La sesión se cerró; conecta nuevamente un token autorizado.`;
+    // S5.3/S5.4/S10.1 — the session expired, it did not close: the page keeps the
+    // zone and the variables it already read, and the way out is signing in again.
+    return `${SESSION_EXPIRED} No se pudo ${action}.`;
   }
   if (failure.kind === 'missing') {
     return `La API no encontró el recurso consultado (${detail}).`;
@@ -312,9 +320,12 @@ function batchFromOutcome(outcome: Outcome<RiskBatch | null>, zoneId: string): B
     };
   }
   if (outcome.data === null) {
+    // The absence is data, not a failure: nothing is published for this zone yet.
+    // That is what the reader is told — not the route, its 404, nor the contract's
+    // `no_published_batch` (S10.1).
     return {
       phase: 'read',
-      message: `La zona ${zoneId} no tiene ningún lote publicado (/v1/risk/latest respondió 404 no_published_batch): no hay ninguna regla guardada que simular.`,
+      message: `La zona ${zoneId} no tiene ninguna evaluación publicada todavía: no hay ninguna regla guardada que simular.`,
       data: null,
       readings: NO_READINGS,
     };
@@ -385,20 +396,19 @@ export function SimulatorView() {
     };
   }, [signedIn, zoneId, batchRevision]);
 
-  // Closing the session empties the private state. A refused token keeps the
-  // notice — it carries the request id — while an ordinary logout clears it.
+  // A session that stopped being signed in empties the private state. An expiry is
+  // not that: `status` stays `signed-in` and this page keeps what it read (S5.3).
   useEffect(
     () =>
       subscribeSession(() => {
         if (getSessionSnapshot().status === 'signed-in') return;
-        const reason = getSessionSnapshot().reason;
         setCatalogue(null);
         setBatch(null);
         setZoneId('');
         setRows(NO_ROWS);
         setRun(IDLE_RUN);
         setBusy(false);
-        if (reason !== 'rejected') setNotice('');
+        setNotice('');
       }),
     [],
   );
@@ -436,8 +446,8 @@ export function SimulatorView() {
                   ? 'SIN LOTE'
                   : 'LEÍDO';
 
-  // A refused token closes the session, so the batch falls back to its idle state;
-  // the captured refusal is shown instead, because it carries the request id.
+  // An expired session keeps the batch it read, so the panel is driven by that
+  // state, not by the refusal: the outcome is stated where the simulation ran.
   const statusText = !signedIn
     ? notice !== ''
       ? notice

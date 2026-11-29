@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import {
   getJobProgress,
   getSelectedZone,
@@ -62,25 +62,26 @@ import '../styles/operations-workspace.css';
 // exactly when the zone or the session changes, which is what makes a late
 // answer from another zone impossible to display.
 
-const NO_JOB_STATUS = 'Sin trabajo para la zona seleccionada.';
-// A 202 is an ACCEPTANCE. `POST /v1/jobs` answers it with the stored job while its
-// `batch_id` is still null, and that job is processed asynchronously: the page
-// states the acceptance and the progress, never the HTTP status and never the
-// bare `queued` token as the whole sentence.
-const ACCEPTED_STATUS = 'Trabajo aceptado · el lote se está procesando; el servidor decide cuándo lo publica.';
-const ACCEPTED_POLLING_STATUS = 'Trabajo aceptado · el lote se está procesando; consultando su estado…';
-const POLLING_STATUS = 'Consultando estado del trabajo…';
+const NO_JOB_STATUS = 'Sin solicitud de análisis para la zona seleccionada.';
+// An acceptance, not a status code: the service takes the request and answers with
+// its identifier while the published evaluation is still being produced, so the page
+// states the acceptance and the progress, never the code and never the bare state
+// word as the whole sentence.
+const ACCEPTED_STATUS = 'Solicitud aceptada · la evaluación se está procesando; el servidor decide cuándo la publica.';
+const ACCEPTED_POLLING_STATUS = 'Solicitud aceptada · la evaluación se está procesando; consultando su estado…';
+const POLLING_STATUS = 'Consultando el estado de la solicitud…';
 const SERVER_FAILED_STATUS =
-  'El servidor informó que el trabajo falló; solicita un lote nuevo para reintentar.';
+  'El servidor informó que la solicitud falló; envía una nueva para reintentar.';
 const DEFAULT_SCENARIO_NOTE =
-  'El escenario se elige en esta página. El servidor asigna su instante de evaluación en UTC, una sola vez por trabajo; son perfiles de prueba, no condiciones observadas.';
+  'El escenario se elige en esta página. El servidor asigna su instante de evaluación en UTC, una sola vez por solicitud; son perfiles de prueba, no condiciones observadas.';
 const CATALOGUE_REJECTED =
-  'La API denegó el permiso para listar escenarios (403); el trabajo usaría el fixture analítico heredado.';
+  'La API denegó el permiso para listar escenarios; la solicitud usaría los datos de demostración heredados.';
 const CATALOGUE_INVALID =
-  'La API no devolvió un catálogo de escenarios válido; el trabajo usaría el fixture analítico heredado.';
-const CATALOGUE_FAILED = 'No fue posible cargar el catálogo de escenarios; el trabajo usaría el fixture analítico heredado.';
-const PERMISSION_DENIED = 'La API denegó el permiso para esta acción (403). Solicita acceso a un administrador.';
-const OTHER_JOB = 'La API devolvió otro trabajo o zona; se descartó.';
+  'La API no devolvió un catálogo de escenarios válido; la solicitud usaría los datos de demostración heredados.';
+const CATALOGUE_FAILED =
+  'No fue posible cargar el catálogo de escenarios; la solicitud usaría los datos de demostración heredados.';
+const PERMISSION_DENIED = 'La API denegó el permiso para esta acción. Solicita acceso a un administrador.';
+const OTHER_JOB = 'La API devolvió otra solicitud u otra zona; se descartó.';
 const POLL_EXHAUSTED = 'Se agotó la consulta automática; publicación o lectura sin verificar. Puedes actualizar manualmente.';
 const DEADLINE_EXPIRED =
   'Tiempo de consulta automática agotado; publicación o lectura sin verificar. Puedes actualizar manualmente.';
@@ -92,18 +93,23 @@ const DEADLINE_EXPIRED =
 const NO_CYCLE_STATUS =
   'Sin publicación manual en esta vista. El ciclo automático lo ejecuta el servidor por su cuenta.';
 const CYCLE_RUNNING_STATUS =
-  'Ejecutando el ciclo y publicando el lote de cada zona configurada…';
+  'Ejecutando el ciclo y publicando la evaluación de cada zona configurada…';
+// An `unauthorized` answer is the session's, not a permission decision, but the page
+// still owes the operator the outcome: a refusal is explained, never swallowed into
+// the neutral "no manual publication here" sentence.
+const CYCLE_SESSION_EXPIRED =
+  'No se publicó ninguna evaluación: tu sesión expiró. Vuelve a entrar.';
 const CYCLE_PERMISSION_DENIED =
-  'La API denegó el permiso para publicar el lote ahora (403): esta acción requiere admin y un viewer no puede ejecutarla. No se publicó ningún lote.';
+  'La API denegó el permiso para publicar ahora: esta acción requiere admin y un viewer no puede ejecutarla. No se publicó ninguna evaluación.';
 const CYCLE_UNAVAILABLE =
-  'El servicio no tiene un ciclo configurado (503 cycle_unavailable); no se publicó ningún lote.';
+  'El servicio no tiene un ciclo configurado; no se publicó ninguna evaluación.';
 const CYCLE_BODY_REFUSED =
-  'La API rechazó la solicitud de publicación (400): esta página no envía cuerpo y el contrato tampoco lo declara. No se ejecutó ningún ciclo.';
+  'La API rechazó la solicitud de publicación: esta página no envía cuerpo y el contrato tampoco lo declara. No se ejecutó ningún ciclo.';
 const NO_PROVENANCE_READ =
-  'Procedencia sin leer: esta vista muestra quién evaluó un lote cuando lo lee, y todavía no lo hizo.';
+  'Procedencia sin leer: esta vista muestra quién evaluó cuando lee la evaluación publicada, y todavía no lo hizo.';
 const PROVENANCE_UNREAD =
-  'Procedencia sin verificar: la lectura del último lote no respondió, así que esta página no afirma quién evaluó.';
-const NO_PUBLISHED_BATCH = 'La zona no tiene un lote publicado, así que no hay evaluación que atribuir.';
+  'Procedencia sin verificar: la lectura de la última evaluación no respondió, así que esta página no afirma quién evaluó.';
+const NO_PUBLISHED_BATCH = 'La zona no tiene una evaluación publicada, así que no hay evaluación que atribuir.';
 
 interface JobSnapshot {
   status: string;
@@ -130,29 +136,27 @@ function scenarioFallback(failure: Failure): string {
   return CATALOGUE_FAILED;
 }
 
-// `null` means "leave the panel as it is": an unauthorized answer already reset
-// the session, and the session callback owns the copy in that case. The reason
-// branch that copy needs now lives in `sessionCopy` (S2).
+// `null` would leave the panel silent, so the refusal is stated: the session expired
+// and the sentence for that is the one the glossary fixes, never a status code.
 function failureCopy(failure: Failure, action: string): string | null {
-  if (failure.kind === 'unauthorized') return null;
+  if (failure.kind === 'unauthorized') return SESSION_EXPIRED;
   if (failure.kind === 'forbidden') return PERMISSION_DENIED;
   if (failure.reason === 'zone_mismatch' || failure.reason === 'job_mismatch') return OTHER_JOB;
   const status = failure.status !== undefined && failure.status > 0 ? String(failure.status) : 'sin conexión';
   return `No se pudo ${action} (HTTP ${status}).`;
 }
 
-// The manual publication's failure copy. 401 is left to the session copy (the
-// transport already closed the session, and `idleCopy` names the rejection), 403
-// is a role decision the operator can act on, 503 `cycle_unavailable` means the
-// deployment has no cycle wired at all, and 400 is a contract change this page
-// must not describe as a publication.
+// The manual publication's failure copy. `unauthorized` is the session's refusal and
+// says so, `forbidden` is a role decision the operator can act on, `unavailable`
+// means the deployment has no cycle wired at all, and a malformed body is a contract
+// change this page must not describe as a publication.
 function cycleFailureCopy(failure: Failure): string | null {
-  if (failure.kind === 'unauthorized') return null;
+  if (failure.kind === 'unauthorized') return CYCLE_SESSION_EXPIRED;
   if (failure.kind === 'forbidden') return CYCLE_PERMISSION_DENIED;
   if (failure.status === 400) return CYCLE_BODY_REFUSED;
   if (failure.status === 503 || failure.reason === 'cycle_unavailable') return CYCLE_UNAVAILABLE;
   const status = failure.status !== undefined && failure.status > 0 ? String(failure.status) : 'sin conexión';
-  return `No se pudo publicar el lote ahora (HTTP ${status}).`;
+  return `No se pudo publicar ahora (HTTP ${status}).`;
 }
 
 // What the map is told about the batch this job stands for. `queued` is a batch
@@ -176,7 +180,7 @@ function scenarioLabel(scenario: Scenario): string {
 function jobStateCopy(state: string, scenario: string): string {
   if (state === 'queued') return `${ACCEPTED_STATUS}${scenario}`;
   if (state === 'failed') return `${SERVER_FAILED_STATUS}${scenario}`;
-  return `Trabajo ${state}${scenario}; el servidor controla su procesamiento.`;
+  return `Solicitud ${state}${scenario}; el servidor controla su procesamiento.`;
 }
 
 export function JobsView() {
@@ -499,7 +503,7 @@ export function JobsView() {
     // The map learns that a batch is being produced from this request, before the
     // server has answered: a request in flight is progress, not an absence.
     reportJobProgress('processing', zone);
-    setJob({ status: 'Solicitando trabajo a la API…', state: 'Sin solicitud', id: '—', requested: '—', known: false });
+    setJob({ status: 'Enviando la solicitud de análisis…', state: 'Sin solicitud', id: '—', requested: '—', known: false });
     const controller = new AbortController();
     controllerRef.current = controller;
     armDeadline(sequence, zone);
@@ -520,7 +524,7 @@ export function JobsView() {
         if (!ownsJob(sequence, zone)) return;
         if (!outcome.ok) {
           stopDeadline();
-          applyFailure(outcome.failure, 'solicitar el trabajo', zone);
+          applyFailure(outcome.failure, 'enviar la solicitud de análisis', zone);
           return;
         }
         const created = outcome.data;
@@ -608,12 +612,12 @@ export function JobsView() {
     ? job.status
     : signedIn
       ? NO_JOB_STATUS
-      : idleCopy(session, 'solicitar el lote de la zona');
-  const cycleCopy = cycleStatus ?? (signedIn ? NO_CYCLE_STATUS : idleCopy(session, 'publicar el lote ahora'));
+      : idleCopy(session, 'solicitar el análisis de la zona');
+  const cycleCopy = cycleStatus ?? (signedIn ? NO_CYCLE_STATUS : idleCopy(session, 'publicar ahora'));
   const provenanceCopy =
     provenance === null
       ? NO_PROVENANCE_READ
-      : `${provenance.label}${provenance.batchId === '' ? '' : ` · lote ${provenance.batchId}`}`;
+      : `${provenance.label}${provenance.batchId === '' ? '' : ` · evaluación ${provenance.batchId}`}`;
   const selectorDisabled = !signedIn || catalogue === null;
   const createDisabled = !signedIn || !tactical || selectedZone === '' || requesting;
   const publishDisabled = !signedIn || publishing;
@@ -627,10 +631,10 @@ export function JobsView() {
             ported: there is no endpoint behind them. */}
         <OperationsViewHead
           id="jobs-head"
-          eyebrow="LOTE DE DEMOSTRACIÓN"
+          eyebrow="DEMOSTRACIÓN"
           title="Procesamiento asíncrono"
           titleId="jobs-title"
-          lede="Solicita un lote sintético para la zona seleccionada y lee el trabajo con una consulta acotada. El servidor decide cuándo publica; esta página solo solicita, espera y verifica la lectura."
+          lede="Solicita un análisis sintético para la zona seleccionada y sigue su estado con una consulta acotada. El servidor decide cuándo publica; esta página solo solicita, espera y verifica la lectura."
         >
           <span className="admin-tag">ACCIÓN ADMINISTRATIVA</span>
           <span className="ops-chip">Trabajo sintético</span>
@@ -645,21 +649,12 @@ export function JobsView() {
               badge={<span className="neutral-tag">CONTRATO ACTUAL</span>}
               items={[
                 {
-                  title: 'Solicitar lote de la zona',
-                  detail: (
-                    <>
-                      <code>POST /v1/jobs</code> responde 202 con el trabajo aceptado. Requiere admin; un viewer recibe
-                      403.
-                    </>
-                  ),
+                  title: 'Solicitar el análisis de la zona',
+                  detail: 'La solicitud de análisis la acepta el servicio y la devuelve con su identificador. Requiere admin; un viewer no puede enviarla.',
                 },
                 {
                   title: 'Esperar y consultar',
-                  detail: (
-                    <>
-                      <code>GET /v1/jobs/{'{id}'}</code> con un número de intentos y un plazo acotados por esta página.
-                    </>
-                  ),
+                  detail: 'Esta página consulta ese identificador con un número de intentos y un plazo acotados.',
                 },
                 {
                   title: 'La publicación la decide el servidor',
@@ -683,7 +678,7 @@ export function JobsView() {
                   disabled={selectorDisabled}
                   onChange={event => setScenarioId(event.target.value)}
                 >
-                  <option value="">Sin escenario (fixture analítico heredado)</option>
+                  <option value="">Sin escenario (datos de demostración heredados)</option>
                   {(catalogue ?? []).map(scenario => (
                     <option key={scenario.id} value={scenario.id}>
                       {scenarioLabel(scenario)}
@@ -698,24 +693,23 @@ export function JobsView() {
                 Solicita el procesamiento de la zona seleccionada. Esta operación es táctica: requiere el rol analista o
                 admin, y crea únicamente un trabajo sintético.
                 {signedIn && !tactical
-                  ? ' Tu token declara el rol viewer, así que el alta queda deshabilitada en esta página; puedes leer el estado de los trabajos. La página no concede permisos y el servidor decide cada uno.'
+                  ? ' Tu sesión declara el rol viewer, así que el alta queda deshabilitada en esta página; puedes leer el estado de las solicitudes. La página no concede permisos y el servidor decide cada uno.'
                   : ''}
               </p>
               <button id="create-job" className="primary-button" type="button" disabled={createDisabled} onClick={requestBatch}>
-                Solicitar lote de la zona
+                Solicitar el análisis de la zona
               </button>
             </div>
             {/* V1-P-06 — the manual publication. It is a real control with a real
                 endpoint behind it, so it states its role gate and its two refusals
                 in the copy instead of hiding behind a disabled button. */}
             <div>
-              <h4 id="cycle-title">Publicar lote ahora</h4>
+              <h4 id="cycle-title">Publicar ahora</h4>
               <p className="panel-note" id="cycle-note">
-                Ejecuta el ciclo completo en el acto y publica el lote de cada zona configurada (
-                <code>POST /v1/risk/cycle/run</code>). Requiere admin: un <code>viewer</code> recibe 403 y una petición
-                sin sesión recibe 401. El operador queda registrado como el sujeto del token verificado, así que esta
-                página no envía cuerpo ni identidad. El avance manual del estado de una acción preventiva y su
-                reevaluación viven en <a href="#actions">#actions</a>.
+                Ejecuta el ciclo completo en el acto y publica la evaluación de cada zona configurada. Requiere admin: un{' '}
+                <code>viewer</code> no puede ejecutarla y una petición sin sesión se rechaza. El operador queda
+                registrado como el sujeto de la sesión verificada, así que esta página no envía cuerpo ni identidad. El
+                avance manual del estado de una acción preventiva y su reevaluación viven en <a href="#actions">#actions</a>.
               </p>
               <button
                 id="publish-batch"
@@ -725,14 +719,14 @@ export function JobsView() {
                 aria-describedby="cycle-note"
                 onClick={publishNow}
               >
-                Publicar lote ahora
+                Publicar ahora
               </button>
               <StatusCopy id="cycle-status">{cycleCopy}</StatusCopy>
             </div>
           </div>
           <aside className="ops-side">
             <div className="job-result">
-            <p className="eyebrow">ESTADO DEL TRABAJO</p>
+            <p className="eyebrow">ESTADO DE LA SOLICITUD</p>
             <StatusCopy id="job-status">{status}</StatusCopy>
             <dl className="data-list compact">
               <div>
@@ -740,7 +734,7 @@ export function JobsView() {
                 <dd id="job-state">{job ? job.state : 'Sin solicitud'}</dd>
               </div>
               <div>
-                <dt>ID del trabajo</dt>
+                <dt>ID de la solicitud</dt>
                 <dd id="job-id">{job ? job.id : '—'}</dd>
               </div>
               <div>
@@ -771,10 +765,9 @@ export function JobsView() {
             publication is offered above; the other two are pointed at the view
             that really performs them, never simulated here. */}
         <p className="ops-note" id="jobs-actions-note">
-          Las tres acciones de G6 existen como endpoints autenticados con autorización por rol. Publicar un lote ahora
-          es la que ofrece esta vista (<code>POST /v1/risk/cycle/run</code>, solo admin). El avance manual del estado y la
-          reevaluación de una acción preventiva se realizan en <a href="#actions">#actions</a>; esta página las enlaza y
-          no las simula.
+          Las tres acciones de G6 existen como operaciones autenticadas con autorización por rol. Publicar ahora es la
+          que ofrece esta vista, solo para admin. El avance manual del estado y la reevaluación de una acción preventiva
+          se realizan en <a href="#actions">#actions</a>; esta página las enlaza y no las simula.
         </p>
       </article>
     </section>

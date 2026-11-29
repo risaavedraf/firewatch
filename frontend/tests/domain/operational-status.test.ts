@@ -67,7 +67,7 @@ describe('the operational verdict', () => {
     expect(verdict.state).toBe('unconsulted');
     expect(verdict.badge).toBe('SIN CONSULTAR');
     expect(verdict.title).toMatch(/sin consultar/i);
-    expect(verdict.text).toMatch(/token autorizado/i);
+    expect(verdict.text).toMatch(/inicia sesión/i);
   });
 
   test('a read in flight never anticipates a verdict', () => {

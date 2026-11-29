@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import type { RouteDefinition } from '../app/routes';
-import { sessionDetailCopy } from '../app/sessionCopy';
+import { SESSION_EXPIRED_ACTION, sessionDetailCopy } from '../app/sessionCopy';
 import { resetHistoryFilters, useSelectedZoneLabel, useSessionState } from '../app/store';
 import { ready, type Outcome } from '../core/api';
-import { signOut } from '../core/session';
+import { isSessionExpired, signOut, subscribeSessionExpiry } from '../core/session';
 import { ProductNav } from './ProductNav';
 import { Icon } from './ui';
 
@@ -16,26 +16,36 @@ import { Icon } from './ui';
 // S7 removed the left column — «también me gustaría sacar la barra lateral para
 // darle más espacio a las cosas» — so the workspace is the shell's only column and
 // `main` gets the width the column used to take. Nothing the column carried was
-// dropped with it: the brand, the territorial scope, the gateway readiness card
-// with its refresh control, the session state and the only sign-out control moved
-// into the header as one compact utility cluster, in that reading order and with
-// their ids, live region and labels intact. The brand is a mark, not a link: the
-// home destination is the first shortcut of the product bar directly above, and
-// the cluster's keyboard order (refresh, then sign-out) is what the bar hands over
-// to. The tab order is skip link → bar shortcuts and disclosure → gateway refresh
-// → sign out → the workspace.
+// dropped with it: the brand, the territorial scope, the session state and the only
+// sign-out control moved into the header as one compact utility cluster, in that
+// reading order and with their ids and labels intact. S8.3 then removed the
+// permanent availability card from the cluster: the probe still runs on every
+// screen, but only a degraded answer is shown, so the tab order is skip link → bar
+// shortcuts and disclosure → sign out → the workspace.
+//
+// The brand is a mark, not a link: the home destination is the first shortcut of
+// the product bar directly above, and the cluster's keyboard order is what the bar
+// hands over to.
 //
 // One thing deliberately does *not* survive: the demonstration strip is no
 // longer a full-width headline above everything. The honesty statement it carried
 // is still made — as a discreet, always-visible technical notice that leads to the
 // data-status view, where the whole declaration lives (S15).
 
+// S8.3 — the probe runs on every screen, but a healthy answer is not news. Only a
+// degraded answer is surfaced, and it is stated in product wording: no service
+// name, no status code, no internal vocabulary. `checking` only exists so the
+// cluster's one control can say it is already re-checking.
 interface Readiness {
-  state: 'checking' | 'ready' | 'down';
-  message: string;
+  degraded: boolean;
+  checking: boolean;
 }
 
-const CHECKING = 'Consultando disponibilidad del gateway…';
+const DEGRADED_TITLE = 'Servicios';
+const DEGRADED_MESSAGE =
+  'El servicio no responde en este momento; los datos en pantalla pueden estar desactualizados.';
+const RETRY_LABEL = 'Volver a comprobar';
+const RETRYING_LABEL = 'Comprobando…';
 
 // The last probe that actually settled, or `null` before the first one. It is
 // the only fact `#update-checked` may state: a failed re-check leaves the
@@ -53,48 +63,30 @@ function nowLabel(): string {
 
 // `#update-checked` used to be a fixed literal that contradicted the card next
 // to it. It now reports only what the page knows: no settled review yet, or the
-// outcome of the last one that settled.
+// outcome of the last one that settled — and it names no service, because the
+// service is plumbing the reader never asked about (S8.3, glossary).
 function updateCheckedText(lastSettled: SettledReview | null): string {
-  if (lastSettled === null) return 'sin verificar todavía; la barra informa solo disponibilidad del gateway';
+  if (lastSettled === null) return 'sin verificar todavía';
   return lastSettled.ok
-    ? `el gateway respondió en la última revisión (${lastSettled.at})`
-    : `el gateway no respondió en la última revisión (${lastSettled.at})`;
+    ? `por última vez a las ${lastSettled.at}`
+    : `la última revisión no se completó (${lastSettled.at})`;
 }
 
-// The card's probe travels on its own lane. The sources view probes the same
-// route inside its bounded cycle, and one shared sequence let the probe started
-// last discard this card's healthy answer — a false outage on a working gateway.
+// The probe travels on its own lane. The sources view probes the same route inside
+// its bounded cycle, and one shared sequence let the probe started last discard
+// this shell's healthy answer — a false outage on a working service.
 function probeGateway(signal?: AbortSignal): Promise<Outcome<null>> {
   return ready(signal, 'shell');
-}
-
-// The gateway probe proves gateway availability and nothing else: the page says so
-// in the card itself, because a superficial readiness answer is not pipeline proof
-// and the verifiable pipeline state lives in its own panel.
-function readinessFrom(outcome: Outcome<null>): Readiness {
-  if (outcome.ok) {
-    return {
-      state: 'ready',
-      message: 'Gateway disponible; solo disponibilidad del gateway, no acredita el pipeline.',
-    };
-  }
-  const status = outcome.failure.status;
-  return status === undefined
-    ? {
-        state: 'down',
-        message: 'No fue posible consultar el gateway; su disponibilidad no acredita el pipeline.',
-      }
-    : {
-        state: 'down',
-        message: `Gateway no disponible (HTTP ${status}); solo disponibilidad del gateway.`,
-      };
 }
 
 export function Shell({ route, children }: { route: RouteDefinition; children: ReactNode }) {
   const session = useSessionState();
   const zoneLabel = useSelectedZoneLabel();
   const signedIn = session.status === 'signed-in';
-  const [readiness, setReadiness] = useState<Readiness>({ state: 'checking', message: CHECKING });
+  // S5.3/S5.8 — expiry travels on its own channel, exactly like the notice `App`
+  // mounts above the workspace. The chip is a short status, never the alert.
+  const expired = useSyncExternalStore(subscribeSessionExpiry, isSessionExpired, isSessionExpired);
+  const [readiness, setReadiness] = useState<Readiness>({ degraded: false, checking: true });
   const [lastSettled, setLastSettled] = useState<SettledReview | null>(null);
   // The content region is a focus target, never a Tab stop: `tabIndex={-1}` below
   // makes it programmatically focusable while keeping it out of the sequential
@@ -106,7 +98,7 @@ export function Shell({ route, children }: { route: RouteDefinition; children: R
     let active = true;
     void probeGateway(controller.signal).then((outcome) => {
       if (!active) return;
-      setReadiness(readinessFrom(outcome));
+      setReadiness({ degraded: !outcome.ok, checking: false });
       setLastSettled({ ok: outcome.ok, at: nowLabel() });
     });
     return () => {
@@ -116,14 +108,14 @@ export function Shell({ route, children }: { route: RouteDefinition; children: R
   }, []);
 
   const checkReadiness = () => {
-    setReadiness({ state: 'checking', message: CHECKING });
+    // The cluster stays where it is while the retry is in flight: clearing it first
+    // would report a recovery the probe has not answered yet.
+    setReadiness(current => ({ degraded: current.degraded, checking: true }));
     void probeGateway().then((outcome) => {
-      setReadiness(readinessFrom(outcome));
+      setReadiness({ degraded: !outcome.ok, checking: false });
       setLastSettled({ ok: outcome.ok, at: nowLabel() });
     });
   };
-
-  const dotClass = readiness.state === 'ready' ? 'health-dot ready' : readiness.state === 'down' ? 'health-dot down' : 'health-dot';
 
   return (
     <>
@@ -178,32 +170,45 @@ export function Shell({ route, children }: { route: RouteDefinition; children: R
                   <strong id="zone-chip-name">{zoneLabel === '' ? 'Sin zona' : zoneLabel}</strong>
                 </div>
               </div>
-              <section className="health-card" aria-labelledby="health-title">
-                <div className="health-head">
-                  <strong id="health-title">Gateway</strong>
-                  <span className={dotClass} aria-hidden="true" />
-                </div>
-                <p id="readiness-status" role="status" aria-live="polite">
-                  {readiness.message}
-                </p>
-                <button
-                  id="readiness-refresh"
-                  className="status-action"
-                  type="button"
-                  disabled={readiness.state === 'checking'}
-                  onClick={checkReadiness}
-                >
-                  Actualizar estado
-                </button>
-              </section>
+              {readiness.degraded ? (
+                <section className="health-card" aria-labelledby="health-title">
+                  <div className="health-head">
+                    <strong id="health-title">{DEGRADED_TITLE}</strong>
+                    <span className="health-dot down" aria-hidden="true" />
+                  </div>
+                  <p id="readiness-status" role="status" aria-live="polite">
+                    {DEGRADED_MESSAGE}
+                  </p>
+                  <button
+                    id="readiness-refresh"
+                    className="status-action"
+                    type="button"
+                    disabled={readiness.checking}
+                    onClick={checkReadiness}
+                  >
+                    {readiness.checking ? RETRYING_LABEL : RETRY_LABEL}
+                  </button>
+                </section>
+              ) : null}
               <div className="session-card">
                 <span className="session-mark" aria-hidden="true">
                   ●
                 </span>
                 <div>
-                  <strong id="session-state">{signedIn ? 'Sesión conectada' : 'Sin conexión'}</strong>
+                  {/* S5.3/S5.4 — the chip is a short status, not the alert: the
+                      full sentence and its sign-in control belong to the notice
+                      `App` mounts above the workspace. A status code is never
+                      rendered here, and expiry is never hidden behind the
+                      connected copy. */}
+                  <strong id="session-state">
+                    {expired ? 'Sesión expirada' : signedIn ? 'Sesión conectada' : 'Sin conexión'}
+                  </strong>
                   <small id="session-detail">
-                    {signedIn ? 'Permisos evaluados por el servidor' : sessionDetailCopy(session)}
+                    {expired
+                      ? SESSION_EXPIRED_ACTION
+                      : signedIn
+                        ? 'Permisos evaluados por el servidor'
+                        : sessionDetailCopy(session)}
                   </small>
                 </div>
                 {/* Kept in the document exactly once and hidden while signed out, which

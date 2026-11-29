@@ -1,7 +1,11 @@
-// Package cycle drives one automatic ingestion cycle: for every configured zone
-// it asks the publication path to fetch, validate, classify and persist one
-// assessment, and it records the freshness and state of the source so the API can
-// report them.
+// Package cycle drives one automatic ingestion cycle: for every zone of the cycle's
+// coverage it asks the publication path to fetch, validate, classify and persist
+// one assessment, and it records the freshness and state of the source so the API
+// can report them.
+//
+// The coverage is the commune catalogue, narrowed by configuration: see
+// coverageZones in catalogue.go for the exact rule and why a configured zone the
+// catalogue does not declare cannot be the whole run.
 //
 // It owns scheduling and status, not data acquisition or classification. The
 // publication seam keeps those contracts behind one interface, so replacing the
@@ -59,8 +63,14 @@ type DescriptorProvider interface {
 // default, so production starts without configuration and a test pins the clock
 // and the identifier generator.
 type Options struct {
-	// Zones are the zones one cycle publishes. Only zones present in the seeded
-	// catalogue are acceptable to the store's foreign key.
+	// Zones narrows the zone set one cycle publishes; it does not define it. The
+	// coverage is the commune catalogue (catalogue.go): a list that names at least
+	// one catalogue commune is published verbatim, so it is how an operator scopes
+	// a cycle to their communes. A list that names none - including the wired
+	// fallback, the inherited demo row - narrows nothing and the whole catalogue is
+	// published, because a batch for a zone the map does not draw is a run nobody
+	// can see. Only zones present in the seeded catalogue (or another real row of
+	// the zones table) are acceptable to the store's foreign key.
 	Zones []string
 	// Interval is the period between automatic runs. It defaults to
 	// DefaultInterval (15 minutes).
@@ -144,7 +154,7 @@ func New(source DescriptorProvider, publisher Publisher, options Options) *Runne
 	runner := &Runner{
 		source:    source,
 		publisher: publisher,
-		zones:     append([]string(nil), options.Zones...),
+		zones:     resolveCoverage(options.Zones),
 		interval:  options.Interval,
 		after:     options.After,
 		now:       options.Now,
@@ -186,7 +196,7 @@ func (r *Runner) id() string {
 }
 
 // RunOnce executes one full cycle synchronously because the 15 minute schedule
-// fired: every configured zone is published through the scheduled seam, a zone
+// fired: every zone of its coverage is published through the scheduled seam, a zone
 // failure is recorded without aborting the rest, and the resulting state is kept
 // for Statuses. Every zone's batch is persisted, no zone reports a job completion,
 // and no zone records an actor, because nobody asked for this run. Running it is
@@ -198,10 +208,10 @@ func (r *Runner) RunOnce(ctx context.Context) RunResult {
 
 // RunManual executes one full cycle synchronously because a verified operator asked
 // for it through POST /v1/risk/cycle/run. It publishes exactly as the automatic
-// tick does - same validation, classification and policy checks, and still no job
-// completion, because a manual run is not a job either - with one difference: every
-// persisted batch records the manual origin and the verified token subject as its
-// actor.
+// tick does - the same zone coverage, validation, classification and policy checks,
+// and still no job completion, because a manual run is not a job either - with one
+// difference: every persisted batch records the manual origin and the verified
+// token subject as its actor.
 //
 // actor is the subject Authorize put on the request context after verifying the
 // token, never a field of the request. A run without one is refused before any zone

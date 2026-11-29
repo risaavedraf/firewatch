@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { App } from '../../src/App';
-import { routes } from '../../src/app/routes';
+import { defaultRoute, routeFromHash, routes } from '../../src/app/routes';
 import { issuer, pkceTransactionKey } from '../../src/config';
 import { completeLogin, resetSession } from '../../src/core/session';
 
@@ -55,22 +55,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('the fifteen views are declared once, with the two merged pairs, the infrastructure demo and no duplicate hash', () => {
+test('the twelve product views are declared once, in navigation order (S7.1)', () => {
   const ids = routes.map(route => route.id);
-  // Declared in navigation order: the four groups are Prevención, Información,
-  // Acceso and Coordinación, so `#pending` (Información) precedes `#session`
-  // (Acceso) and the sidebar order is the declared order. `#actions` joins
-  // Prevención beside the territory and the batch history (T12), and PM-11 adds
-  // the dedicated synthetic-infrastructure demo in the same group; `#observations`
+  // Declared in navigation order, in three groups: Prevención, Información and
+  // Coordinación. T5 retires the three pages that showed the inside of the system
+  // instead of the product — the "not implemented yet" inventory (`#pending`), the
+  // services board (`#status`) and the session plus permissions matrix (`#session`)
+  // — so the Acceso group goes with the only page it held. `#actions` joins
+  // Prevención beside the territory and the batch history (T12), and PM-11 adds the
+  // dedicated synthetic-infrastructure demo in the same group; `#observations`
   // follows as the PM-09 field-observation page, `#simulator` is the PM-03
   // counterfactual page that explains the rule behind one zone's stored level,
-  // `#status` is the PM-16 operational board of the gateway aggregate, first in
-  // Información so the verdict precedes the provenance detail `#sources` already
-  // carries, and `#notifications` joins Coordinación beside the activity register
-  // (PM-08). `#compare` is PM-05's own comparator, declared beside the batch
-  // history it compares across zones. T4 adds `#executive` beside the territory:
-  // the executive panel is the aggregate reading of the same catalogue, and the
-  // canvas bar carries it as its fourth shortcut.
+  // `#notifications` joins Coordinación beside the activity register (PM-08), and
+  // `#compare` is PM-05's own comparator, declared beside the batch history it
+  // compares across zones. T4 adds `#executive` beside the territory: the executive
+  // panel is the aggregate reading of the same catalogue, and the canvas bar carries
+  // it as its fourth shortcut.
   expect(ids).toEqual([
     'overview',
     'executive',
@@ -80,20 +80,14 @@ test('the fifteen views are declared once, with the two merged pairs, the infras
     'actions',
     'observations',
     'simulator',
-    'status',
     'sources',
     'jobs',
-    'pending',
-    'session',
     'notifications',
     'audit',
   ]);
   expect(new Set(ids).size).toBe(ids.length);
-  // `#session` carries the permissions matrix and `#sources` carries the pipeline
-  // status: the two merged pairs must not survive as their own routes, or the
-  // merge would have silently dropped them instead of grouping them.
-  expect(ids).not.toContain('permissions');
-  expect(ids).not.toContain('pipeline');
+  // The three retired ids are not merely unlisted: there is no view left to reach.
+  for (const retired of ['pending', 'status', 'session']) expect(ids).not.toContain(retired);
 });
 
 test('exactly one view is rendered at a time and the default view is the territory', () => {
@@ -121,70 +115,92 @@ test('every declared view is reachable by its hash and only that one is rendered
   }
 });
 
-test('the navigation offers every view, including the "not implemented yet" inventory that had no entry', async () => {
+test('the navigation offers every declared view and none of the three retired pages (S7.1)', async () => {
   render(<App />);
   await openMoreDestinations();
 
+  const nav = document.querySelector('.product-nav') as HTMLElement;
   for (const route of routes) {
-    const link = screen.getByRole('link', { name: new RegExp(route.label, 'i') });
+    // Every declared destination is offered under its own hash. The panel's rows
+    // name it with the route label itself, and the name search is anchored and
+    // scoped to the navigation: «Alertas del territorio» contains the overview's
+    // «Territorio», so an unanchored match would accept either link as proof of the
+    // other.
+    expect(nav.querySelector(`a[href="${route.hash}"]`), `${route.hash} is not offered`).not.toBeNull();
+    // The bar's four shortcuts keep the canvas' short word («Mapa», «Historial»,
+    // «Acciones», «Panel») and are pinned by their own accessible names in the test
+    // above; every other destination is a row in this panel.
+    if (nav.querySelector(`.product-nav__panel a[href="${route.hash}"]`) === null) continue;
+    const link = within(nav).getByRole('link', { name: new RegExp(`^${route.label}$`, 'i') });
     expect(link).toHaveAttribute('href', route.hash);
   }
-  // The inventory is the reason this test exists: it was reachable only by
-  // scrolling before, and the honesty rule requires it to be visible on its own.
-  expect(screen.getByRole('link', { name: /aún no implementado/i })).toHaveAttribute('href', '#pending');
+
+  // The menu mirrors the router: a destination retired from the router cannot keep
+  // an entry here, or the entry would land on the default view instead of the page
+  // it names. The three internal pages leave no link behind, in the bar or in its
+  // panel.
+  const hrefs = [...nav.querySelectorAll('a[href]')].map(link => link.getAttribute('href'));
+  for (const retired of ['#pending', '#status', '#session']) {
+    expect(hrefs).not.toContain(retired);
+    expect(nav.querySelector(`a[href="${retired}"]`)).toBeNull();
+  }
+  expect(nav.textContent).not.toMatch(/aún no implementado/i);
+  expect(nav.textContent).not.toMatch(/estado de servicios/i);
+  expect(nav.textContent).not.toMatch(/sesión y permisos/i);
 });
 
-// The reported grouped→grouped history defect: the reader closed the panel on
-// #audit, went Back to #notifications, and the new current grouped destination
-// never became visible. A route change the reader did not make from the menu
-// reveals it; a same-route re-render does not reopen what they closed; choosing
-// a destination from the menu closes the menu on arrival.
-test('Back/Forward reveals the new current grouped destination and menu selection closes the panel', async () => {
+// The reported defect: the reader navigated and the panel was still open over the
+// screen they had just opened. It was not a missing handler — the route-change
+// effect reopened the panel for every grouped destination. The panel now closes on
+// every route change, whatever caused it — an edited hash, Back/Forward or a menu
+// selection — and the destination arrived at stays marked.
+test('every route change closes the panel and still marks the destination arrived at (S8.1)', async () => {
   const user = userEvent.setup();
   render(<App />);
 
+  // An edited hash lands on a grouped destination with the panel closed.
   navigate('#audit');
   const button = screen.getByRole('button', { name: /más destinos/i });
-  // A route change to a grouped destination reveals its entry, so the reader
-  // starts from an open panel and closes it, which is the reported sequence.
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  await user.click(button);
+  const panel = document.querySelector('.product-nav__panel') as HTMLElement;
   expect(button).toHaveAttribute('aria-expanded', 'false');
 
-  // Back to a previously visited grouped route: its current entry is revealed.
+  // The reader opens it, then the history moves: Back/Forward is a route change
+  // the menu did not cause, so it closes the panel instead of revealing an entry.
+  await user.click(button);
+  expect(button).toHaveAttribute('aria-expanded', 'true');
   navigate('#notifications');
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  const revealed = [...document.querySelectorAll('.product-nav [aria-current="page"]')];
-  expect(revealed).toHaveLength(1);
-  expect(revealed[0]).toHaveAttribute('href', '#notifications');
-  expect(document.querySelector('.product-nav__panel')).not.toHaveAttribute('hidden');
-
-  // Same-route re-render must not reopen a panel the reader closed.
-  await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'false');
+  expect(panel).toHaveAttribute('hidden');
+  expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#notifications']);
+
+  // A hashchange for the route already open is not a route change: it must not
+  // open what the reader closed.
   act(() => {
     window.dispatchEvent(new Event('hashchange'));
   });
   expect(button).toHaveAttribute('aria-expanded', 'false');
 
-  // Selecting a destination from the menu closes the menu on arrival.
+  // Choosing a destination from the menu closes it on arrival.
   await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
   await user.click(screen.getByRole('link', { name: 'Registro de actividad' }));
   expect(window.location.hash).toBe('#audit');
   expect(button).toHaveAttribute('aria-expanded', 'false');
   expect(renderedViews()).toEqual(['audit']);
+  expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#audit']);
 
-  // Back again is a history change: the previous grouped entry is revealed.
+  // …including a destination the reader had already visited.
+  await user.click(button);
   navigate('#notifications');
-  expect(button).toHaveAttribute('aria-expanded', 'true');
+  expect(button).toHaveAttribute('aria-expanded', 'false');
   expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#notifications']);
 });
 
 // T4 — the executive panel is a real destination, not a panel of the overview:
 // it reads the same server summary through its own route, and the canvas' fourth
-// shortcut points at it. Every hash the router declared before T4 is still here.
-test('all fifteen hashes and the four bar shortcuts are declared, and only the opened one renders', async () => {
+// shortcut points at it. Every hash the router declared before T4 is still here;
+// T5 retires three of them, so this is the twelve the product keeps.
+test('all twelve hashes and the four bar shortcuts are declared, and only the opened one renders', async () => {
   render(<App />);
 
   const hashes = routes.map(route => route.hash);
@@ -197,15 +213,12 @@ test('all fifteen hashes and the four bar shortcuts are declared, and only the o
     '#actions',
     '#observations',
     '#simulator',
-    '#status',
     '#sources',
     '#jobs',
-    '#pending',
-    '#session',
     '#notifications',
     '#audit',
   ]);
-  expect(new Set(hashes).size).toBe(15);
+  expect(new Set(hashes).size).toBe(12);
 
   const shortcuts = [...document.querySelectorAll('.product-nav__shortcuts a[href]')];
   expect(shortcuts.map(link => link.textContent?.trim())).toEqual(['Mapa', 'Historial', 'Acciones', 'Panel']);
@@ -237,35 +250,30 @@ test('the executive panel has a dedicated #executive route, shortcut and documen
   const current = [...document.querySelectorAll('.product-nav [aria-current="page"]')];
   expect(current).toHaveLength(1);
   expect(current[0]).toHaveAttribute('href', '#executive');
-  expect(document.querySelector('.product-nav__where')?.textContent).toContain('Panel ejecutivo');
+  // The clipped live region names the open screen, not the previous one.
+  expect(document.querySelector('.product-nav__announcement')?.textContent).toContain('Panel ejecutivo');
 });
 
-// The remaining grouped→grouped history case: a modified activation is the
-// browser's, so it must not touch this tab. Ctrl/Cmd+click (and a non-primary
-// button) opens elsewhere and leaves the document on #notifications; the menu
-// and the "selected from the menu" flag must stay exactly as they were, or the
-// later Forward to #audit is mistaken for a menu selection and never reveals the
-// new current grouped destination. jsdom navigates unconditionally on a
-// dispatched click, so the harness prevents the same-tab default exactly where a
-// browser would use a new tab; the product never calls preventDefault itself.
+// A modified activation is the browser's, so it must not touch this tab.
+// Ctrl/Cmd+click (and a non-primary button) opens elsewhere and leaves the
+// document exactly where it was — and the panel with it: a navigation this tab
+// never made must not close the reader's menu behind their back. jsdom navigates
+// unconditionally on a dispatched click, so the harness prevents the same-tab
+// default exactly where a browser would use a new tab; the product never calls
+// preventDefault itself.
 test.each([
   ['Control', { ctrlKey: true, button: 0 }],
   ['Meta', { metaKey: true, button: 0 }],
   ['non-primary', { button: 1 }],
-] as const)('a %s activation on a grouped destination leaves this tab current, and Forward still reveals the next grouped route', async (_label, clickOptions) => {
+] as const)('a %s activation on a grouped destination leaves this tab and its panel exactly where they were (S8.1)', async (_label, clickOptions) => {
   const user = userEvent.setup();
   render(<App />);
 
-  // Start on a grouped route, then choose #audit from the menu as usual.
+  // A route change closes the panel, so the reader opens it themselves.
   navigate('#notifications');
   const button = screen.getByRole('button', { name: /más destinos/i });
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  await user.click(screen.getByRole('link', { name: 'Registro de actividad' }));
-  expect(window.location.hash).toBe('#audit');
   expect(button).toHaveAttribute('aria-expanded', 'false');
-
-  // Back reveals #notifications again.
-  navigate('#notifications');
+  await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
 
   const compare = screen.getByRole('link', { name: /comparador/i });
@@ -280,14 +288,6 @@ test.each([
   expect(window.location.hash).toBe('#notifications');
   expect(button).toHaveAttribute('aria-expanded', 'true');
   expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#notifications']);
-
-  // The reader closes the panel, then uses Forward in this tab. The history
-  // change is not a menu selection: it must reveal the new current destination.
-  await user.click(button);
-  expect(button).toHaveAttribute('aria-expanded', 'false');
-  navigate('#audit');
-  expect(button).toHaveAttribute('aria-expanded', 'true');
-  expect([...document.querySelectorAll('.product-nav [aria-current="page"]')].map(link => link.getAttribute('href'))).toEqual(['#audit']);
 });
 
 // The reported keyboard defect (L20): pressing Enter on the workspace "Saltar al
@@ -327,8 +327,8 @@ test('the active navigation entry follows every opened view and marks nothing el
     const active = [...document.querySelectorAll('nav a[aria-current="page"]')];
     expect(active).toHaveLength(1);
     expect(active[0]).toHaveAttribute('href', route.hash);
-    // The location line names the open screen, not the previous one.
-    expect(document.querySelector('.product-nav__where')?.textContent).toContain(route.label);
+    // The clipped live region names the open screen, not the previous one.
+    expect(document.querySelector('.product-nav__announcement')?.textContent).toContain(route.label);
   }
 });
 
@@ -339,7 +339,9 @@ test('the notification centre has its own hash and navigation entry', async () =
   navigate('#notifications');
   expect(renderedViews()).toEqual(['notifications']);
 
-  const link = screen.getByRole('link', { name: /notificaciones/i });
+  // The route change closed the menu; the entry is still there and still marked.
+  await openMoreDestinations();
+  const link = screen.getByRole('link', { name: /alertas del territorio/i });
   expect(link).toHaveAttribute('href', '#notifications');
   expect(link).toHaveAttribute('aria-current', 'page');
 });
@@ -356,6 +358,8 @@ test('the zone comparator has a dedicated #compare route and navigation entry', 
   navigate('#compare');
   expect(renderedViews()).toEqual(['compare']);
   expect(document.getElementById('compare-title')?.textContent).toBe('Comparador de zonas');
+  // The route change closed the menu; reopen it to read the marked entry.
+  await openMoreDestinations();
   expect(screen.getByRole('link', { name: /comparador/i })).toHaveAttribute('aria-current', 'page');
 });
 
@@ -393,19 +397,23 @@ test('the counterfactual simulator has a dedicated #simulator route and navigati
   expect(link).toHaveAttribute('aria-current', 'page');
 });
 
-// PM-16 — the operational verdict is its own destination: one hash, one
-// navigation entry in Información, and the board renders its verdict region
-// instead of being folded into `#sources`.
-test('the operational status board has a dedicated #status route and navigation entry', async () => {
+// T5 — S7.1 retires the three internal pages from the router as well as from the
+// menu. A saved `#pending`, `#status` or `#session` link no longer opens a page
+// that showed the inside of the system: it normalises to the default view, exactly
+// as any other fragment the router does not declare. What the router keeps — every
+// remaining view resolving, and exactly one destination marked — is pinned by the
+// tests above, so the retirement cannot be read as a lost destination.
+test('the three retired pages no longer resolve by hash and keep no navigation entry (S7.1)', async () => {
   render(<App />);
+
+  for (const retired of ['#pending', '#status', '#session']) {
+    navigate(retired);
+    expect(renderedViews()).toEqual(['overview']);
+    expect(routeFromHash(retired)).toBe(defaultRoute);
+  }
+
   await openMoreDestinations();
-
-  const link = screen.getByRole('link', { name: /estado de servicios/i });
-  expect(link).toHaveAttribute('href', '#status');
-
-  navigate('#status');
-  expect(renderedViews()).toEqual(['status']);
-  expect(document.getElementById('status-title')?.textContent).toBe('Estado de servicios');
-  expect(document.getElementById('status-verdict-title')?.textContent).toBe('Veredicto operativo');
-  expect(link).toHaveAttribute('aria-current', 'page');
+  const nav = document.querySelector('.product-nav') as HTMLElement;
+  const hrefs = [...nav.querySelectorAll('a[href]')].map(link => link.getAttribute('href'));
+  for (const retired of ['#pending', '#status', '#session']) expect(hrefs).not.toContain(retired);
 });

@@ -139,25 +139,52 @@ test('the sign-out control stays in the tab order with the shared visible focus 
   expect(appCss).toMatch(/button:focus-visible[^{}]*\{[^}]*outline:\s*3px solid var\(--focus\)/);
 });
 
-test('the gateway cluster keeps its live region, its single refresh control and its measured pairs (S7)', async () => {
+// S8.3 — a successful health check is not news: the shell paints no availability
+// indicator at all, so there is nothing to name, nothing to ring and nothing
+// announcing itself on every screen.
+test('a healthy probe paints no availability indicator and keeps its measured pairs off the page (S8.3)', async () => {
   renderShell();
 
-  // The probe has not settled yet: the control states that in its only visible
-  // way and cannot be fired twice.
-  const refresh = document.getElementById('readiness-refresh');
-  expect(refresh).toBeInstanceOf(HTMLButtonElement);
-  expect(refresh).toHaveAccessibleName('Actualizar estado');
-  expect(refresh).toBeDisabled();
+  // The probe has not settled yet: still nothing, not even a "checking" card.
+  expect(document.querySelector('.health-card')).toBeNull();
+  expect(document.querySelector('.health-dot')).toBeNull();
+  expect(document.getElementById('readiness-status')).toBeNull();
+  expect(document.getElementById('readiness-refresh')).toBeNull();
 
   await waitFor(() => expect(fetchStub.callsFor(READY_URL)).toHaveLength(1));
   fetchStub.answer(READY_URL, null, 204);
-  await waitFor(() => expect(document.querySelector('.health-dot.ready')).not.toBeNull());
+  await waitFor(() =>
+    expect(document.getElementById('update-checked')?.textContent).toMatch(/por última vez a las/i),
+  );
+
+  expect(document.querySelector('.health-card')).toBeNull();
+  expect(document.querySelector('.health-dot')).toBeNull();
+  expect(document.getElementById('readiness-status')).toBeNull();
+  expect(document.getElementById('readiness-refresh')).toBeNull();
+});
+
+// A refused probe is the only state that surfaces, and it keeps every accessibility
+// property the old permanent card had: a named region, a polite live region, one
+// real control with a name, and the measured colour pairs of its surface.
+test('a refused probe surfaces one named, measured cluster with a live region and a single retry control (S8.3)', async () => {
+  renderShell();
+  await waitFor(() => expect(fetchStub.callsFor(READY_URL)).toHaveLength(1));
+  fetchStub.answer(READY_URL, null, 503);
+  await waitFor(() => expect(document.querySelector('.health-card')).not.toBeNull());
 
   const status = document.getElementById('readiness-status');
   expect(status).toHaveAttribute('role', 'status');
   expect(status).toHaveAttribute('aria-live', 'polite');
   expect(status?.closest('header.topbar')).not.toBeNull();
-  await waitFor(() => expect(refresh).not.toBeDisabled());
+  // Product wording: no service name, no status code.
+  expect(status?.textContent ?? '').not.toMatch(/gateway/i);
+  expect(status?.textContent ?? '').not.toMatch(/\d{3}/);
+  expect(document.getElementById('health-title')?.textContent).toBe('Servicios');
+
+  const retry = document.getElementById('readiness-refresh');
+  expect(retry).toBeInstanceOf(HTMLButtonElement);
+  expect(retry).toHaveAccessibleName('Volver a comprobar');
+  expect(document.querySelectorAll('#readiness-refresh')).toHaveLength(1);
 
   // The card is a named region, not an anonymous box.
   const card = document.querySelector('.health-card');
@@ -165,18 +192,18 @@ test('the gateway cluster keeps its live region, its single refresh control and 
   expect(document.getElementById(card?.getAttribute('aria-labelledby') ?? '')).not.toBeNull();
 
   // The cluster is painted on the soft role; the message is the readable muted
-  // tone there, and the refresh control is ink on paper with a 3:1 boundary.
+  // tone there, and the retry control is ink on paper with a 3:1 boundary.
   const cardRule = ruleBody(appCss, '.health-card');
   const cardSurface = colour(declaration(cardRule, 'background'));
   expect(cardSurface).toBe(token('soft'));
   expect(contrast(colour(declaration(ruleBody(appCss, '.health-card p'), 'color')), cardSurface)).toBeGreaterThanOrEqual(4.5);
   expect(contrast(colour(declaration(ruleBody(appCss, '.health-head'), 'color')), cardSurface)).toBeGreaterThanOrEqual(4.5);
 
-  const refreshRule = ruleBody(appCss, '.status-action');
-  expect(contrast(colour(declaration(refreshRule, 'color')), colour(declaration(refreshRule, 'background')))).toBeGreaterThanOrEqual(4.5);
-  expect(contrast(colour(declaration(refreshRule, 'border')), colour(declaration(refreshRule, 'background')))).toBeGreaterThanOrEqual(3);
+  const retryRule = ruleBody(appCss, '.status-action');
+  expect(contrast(colour(declaration(retryRule, 'color')), colour(declaration(retryRule, 'background')))).toBeGreaterThanOrEqual(4.5);
+  expect(contrast(colour(declaration(retryRule, 'border')), colour(declaration(retryRule, 'background')))).toBeGreaterThanOrEqual(3);
   // A real target, not a 10px text link.
-  expect(Number.parseInt(declaration(refreshRule, 'min-height'), 10)).toBeGreaterThanOrEqual(32);
+  expect(Number.parseInt(declaration(retryRule, 'min-height'), 10)).toBeGreaterThanOrEqual(32);
 });
 
 test('the header cluster paints every label with a measured pair (S7/S8)', () => {
@@ -235,8 +262,6 @@ test('the product bar and its out-of-flow panel keep WCAG AA contrast against th
   const pairs = [
     ['shortcut label', ruleBody(productNavCss, '.product-nav__link'), 'color', bar],
     ['disclosure control', ruleBody(productNavCss, '.product-nav__summary'), 'color', bar],
-    ['current location value', ruleBody(productNavCss, '.product-nav__where'), 'color', bar],
-    ['current location label', ruleBody(productNavCss, '.product-nav__where-label'), 'color', bar],
     ['grouped destination', ruleBody(productNavCss, '.product-nav__item'), 'color', panel],
     ['group title', ruleBody(productNavCss, '.product-nav__group-title'), 'color', panel],
     ['panel title', ruleBody(productNavCss, '.product-nav__panel-title'), 'color', panel],
@@ -299,32 +324,48 @@ test('the disclosure panel is out of flow, bounded and multi-column at every wid
     expect(block[0]).not.toMatch(/\.product-nav__panel\s*\{[^}]*position:\s*(?:static|relative)/);
   }
   const small = productNavCss.match(/@media\s*\(max-width:\s*720px\)[\s\S]*?\n\}/)?.[0] ?? '';
-  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*width:\s*calc\(100% - 16px\)/);
+  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*width:\s*calc\(100vw - 32px\)/);
   const narrow = productNavCss.match(/@media\s*\(max-width:\s*480px\)[\s\S]*?\n\}/)?.[0] ?? '';
   expect(narrow).toMatch(/\.product-nav\s*\{[^}]*flex-wrap:\s*wrap/);
 });
 
-// ── The menu may never cover the only sign-out control ────────────────────
-// The grouped menu is an out-of-flow overlay anchored to the bar, so its box
-// reaches down over the shell header — where the session tablet and the one
-// sign-out control live. Measured before the fix, with the menu open: the top
-// element at `#logout`'s own centre was `A#nav-status` at 1280×720 and
-// `A#nav-session` at 1024×768, `DIV#product-nav-panel` at 1366×768 and 1440×900,
-// and `click({ trial: true })` timed out at all four. Geometry is measured in a
-// browser; what is pinned here is the shipped stylesheet the browser receives.
-// Three declarations make the reachability structural: the header's utility
-// cluster ends its row at the inline end at every width, the menu reserves the
-// session tablet's column instead of reaching the viewport edge, and the tablet is
-// painted above the overlay wherever that column is reserved.
+// S8.4 — the visible «ESTÁS EN …» line is gone; the announcement it carried
+// survives as a clipped live region, so a hash route change is not silent for a
+// screen reader. The recipe is the one the retired line used at phone widths.
+test('the route announcement is a clipped live region instead of a visible line (S8.4)', () => {
+  const announcement = ruleBody(productNavCss, '.product-nav__announcement');
+  expect(declaration(announcement, 'position')).toBe('absolute');
+  expect(declaration(announcement, 'width')).toBe('1px');
+  expect(declaration(announcement, 'height')).toBe('1px');
+  expect(declaration(announcement, 'overflow')).toBe('hidden');
+  expect(declaration(announcement, 'clip-path')).toBe('inset(50%)');
+  expect(declaration(announcement, 'white-space')).toBe('nowrap');
+
+  // Nothing keeps the retired visible line alive: no rule for it, and no breakpoint
+  // left that would paint the announcement as text again.
+  expect(productNavCss).not.toMatch(/product-nav__where/);
+});
+
+// ── The menu is anchored to its trigger and may never cover the sign-out control
+// S8.2 anchors the panel's inline-end edge to the trigger's inline-end edge, with
+// no vertical gap, opening leftward. The guarantee that the only sign-out control
+// is never covered is structural rather than measured: the trigger occupies the
+// bar's inline end *minus* the column the session tablet occupies, and the panel
+// opens leftward from the trigger, so no panel box can reach a column that starts
+// to the right of its own anchor. The reservation moved from the panel's `right`
+// to the trigger's own margin, which is what keeps the anchor and the reserved
+// column from drifting apart; the arithmetic below pins the same outcome the
+// browser measurement recorded, where the menu's box reached the tablet at every
+// width before the reservation existed.
 //
 // Comments are stripped the way a CSS parser strips them, so the documented
-// measured column below cannot be read as a declaration.
+// measured values below cannot be read as declarations.
 const withoutComments = (body: string): string => body.replace(/\/\*[\s\S]*?\*\//g, ' ');
 
-test('the grouped menu reserves the session column and never paints over the sign-out control', () => {
+test('the grouped menu is anchored to its trigger and reserves the column of the control it must never cover (S8.2)', () => {
   // The tablet is the inline end of the header at every width: without this the
   // wrapped utilities row started at the inline-start padding and put the tablet
-  // in the middle of the page, where the menu's box still covered it.
+  // in the middle of the page, where the menu's box could still reach it.
   expect(declaration(ruleBody(appCss, '.topbar-utils'), 'margin-inline-start')).toBe('auto');
 
   const bar = withoutComments(ruleBody(productNavCss, '.product-nav'));
@@ -334,13 +375,34 @@ test('the grouped menu reserves the session column and never paints over the sig
   // (24 px at ≤1200 px). The reserved column has to clear it with a gap.
   expect(gutter).toBeGreaterThanOrEqual(256 + 24);
 
-  const panel = withoutComments(ruleBody(productNavCss, '.product-nav__panel'));
-  expect(declaration(panel, 'right')).toBe('var(--product-nav-session-gutter)');
-  expect(declaration(panel, 'width')).toContain('var(--product-nav-session-gutter)');
+  // The trigger is the anchor, and it is the box that carries the reservation: the
+  // panel's edge and the reserved column cannot drift apart.
+  const disclosure = withoutComments(ruleBody(productNavCss, '.product-nav__disclosure'));
+  expect(declaration(disclosure, 'position')).toBe('relative');
+  expect(declaration(disclosure, 'margin-inline-start')).toBe('auto');
+  expect(declaration(disclosure, 'margin-inline-end')).toBe('var(--product-nav-session-gutter)');
 
-  // The menu keeps its overlay layer (31) and the tablet sits above it, so a copy
-  // that outgrows the reserved column degrades to a wider tablet rather than to a
-  // covered control.
+  // Anchored to the trigger: the panel's inline-end edge is the trigger's, it
+  // starts exactly where the trigger ends, and it opens leftward — no inline-start
+  // offset anywhere in the rule.
+  const panel = withoutComments(ruleBody(productNavCss, '.product-nav__panel'));
+  expect(declaration(panel, 'right')).toBe('0');
+  expect(declaration(panel, 'top')).toBe('100%');
+  expect(panel).not.toMatch(/(?:^|;)\s*left:/);
+
+  // The width reserves the bar's two inline paddings plus slack for the viewport's
+  // scrollbar, which `100vw` includes and the bar's own box does not.
+  const barPadding = Number.parseFloat(declaration(bar, 'padding').split(' ').at(-1) ?? '0');
+  const headerPadding = Number.parseFloat(declaration(ruleBody(appCss, '.topbar'), 'padding').split(' ').at(-1) ?? '0');
+  const widthInset = 48;
+  expect(barPadding).toBe(16);
+  expect(headerPadding).toBe(34);
+  expect(widthInset).toBeGreaterThan(barPadding * 2);
+  expect(declaration(panel, 'width')).toBe(`min(760px, calc(100vw - var(--product-nav-session-gutter) - ${widthInset}px))`);
+
+  // The menu keeps its overlay layer (31) and the tablet sits above it, so a
+  // trigger that ever outgrew the reserved column degrades to a wider tablet
+  // rather than to a covered control.
   const panelLayer = Number.parseInt(declaration(panel, 'z-index'), 10);
   expect(Number.isInteger(panelLayer)).toBe(true);
   const tabletBlock = appCss.match(/@media\s*\(min-width:\s*721px\)\s*\{[\s\S]*?\n\}/)?.[0] ?? '';
@@ -348,11 +410,24 @@ test('the grouped menu reserves the session column and never paints over the sig
   const tabletLayer = Number.parseInt(declaration(tabletBlock.match(/\.session-card\s*\{([^}]*)\}/)?.[1] ?? '', 'z-index'), 10);
   expect(tabletLayer).toBeGreaterThan(panelLayer);
 
-  // The 720px layout is the shipped full-width overlay and keeps its own inset; the
-  // reservation is a rule for the widths where the header and the menu share a row.
+  // The geometry the criterion names, computed from the declarations above: the
+  // menu's inline-end edge against the tablet's inline-start edge at 1280, 1366
+  // and 1440 px, and the same box against the viewport's inline-start so anchoring
+  // it there cannot push it off-screen.
+  for (const viewport of [1280, 1366, 1440]) {
+    const panelEnd = viewport - barPadding - gutter;
+    const tabletStart = viewport - headerPadding - 256;
+    expect(panelEnd, `${viewport}px: the menu must end left of the sign-out tablet`).toBeLessThan(tabletStart);
+    const panelWidth = Math.min(760, viewport - gutter - widthInset);
+    expect(panelEnd - panelWidth, `${viewport}px: the menu must stay inside the viewport`).toBeGreaterThanOrEqual(barPadding);
+  }
+
+  // The 720px layout drops the reservation because the header wraps and shares no
+  // row with the tablet; the trigger keeps the same anchor and the same rule.
   const small = productNavCss.match(/@media\s*\(max-width:\s*720px\)[\s\S]*?\n\}/)?.[0] ?? '';
-  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*right:\s*8px/);
-  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*width:\s*calc\(100% - 16px\)/);
+  expect(small).toMatch(/\.product-nav__disclosure\s*\{[^}]*margin-inline-end:\s*0/);
+  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*right:\s*0/);
+  expect(small).toMatch(/\.product-nav__panel\s*\{[^}]*width:\s*calc\(100vw - 32px\)/);
 });
 
 // ── The skip link ─────────────────────────────────────────────────────────

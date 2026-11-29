@@ -26,7 +26,8 @@
 import { gatewayOrigin, routes } from '../config';
 import type { Failure, FailureKind, Outcome } from './api';
 
-import { getAccessToken, resetSession } from './session';
+import { authorizedRequest } from './authorized-request';
+import { getAccessToken } from './session';
 
 export interface HistoryCsvDocument {
   // The selection the document was read for, so the caller can relate the bytes
@@ -164,7 +165,6 @@ export function historyCsvFilename(zoneId: string): string {
 // display filters are the table's, the window and its order are the server's.
 export async function historyCsv(zoneId: string, signal?: AbortSignal): Promise<Outcome<HistoryCsvDocument>> {
   const requestSequence = nextSequence();
-  const token = getAccessToken();
   const controller = new AbortController();
   let stop: 'none' | 'aborted' | 'deadline' = 'none';
   const stopReason = (): 'none' | 'aborted' | 'deadline' => stop;
@@ -182,26 +182,26 @@ export async function historyCsv(zoneId: string, signal?: AbortSignal): Promise<
   }, DEADLINE_MS);
   try {
     const url = `${gatewayOrigin}${routes.historyCsv}?zone_id=${encodeURIComponent(zoneId)}`;
-    const response = await abortable(
-      fetch(url, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${token}` },
-        // The export is a snapshot of one read; it is never cached, and the
-        // cookie the identity provider may hold is not part of this request.
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: controller.signal,
-      }),
-      controller.signal,
-    );
-    // Supersession is checked before the status, so a stale 401 cannot reset the
-    // session of the selection that replaced it — the JSON transport's rule.
-    if (isSuperseded(requestSequence, token)) {
+    // The shared transport owns the expiry decision (S5.7). This module states the
+    // answer; it never closes the session by itself.
+    const authorized = await authorizedRequest({
+      url,
+      method: 'GET',
+      signal: controller.signal,
+      // A superseded export must not spend a renewal on its own replaced answer.
+      shouldRenew: (bearer) => !isSuperseded(requestSequence, bearer),
+    });
+    if (authorized.state === 'expired') {
+      return failureOutcome<HistoryCsvDocument>(failureSpec('unauthorized', 'unauthorized'));
+    }
+    const { response, token, expired } = authorized.answer;
+    // Supersession is checked before the status, so a superseded answer is never
+    // reported as the answer of the selection that replaced it.
+    if (!expired && isSuperseded(requestSequence, token)) {
       return failureOutcome<HistoryCsvDocument>(failureSpec('unavailable', 'superseded'));
     }
     const requestId = response.headers.get('X-Request-ID') ?? '';
     if (response.status === 401) {
-      resetSession(token !== '' ? 'rejected' : null);
       return failureOutcome<HistoryCsvDocument>(
         failureSpec('unauthorized', 'unauthorized', 401, requestId),
       );

@@ -35,7 +35,7 @@ const RELATED = [
   },
   {
     hash: '#notifications',
-    label: 'Notificaciones',
+    label: 'Alertas del territorio',
     note: 'Las alertas de cambio de nivel que el servicio registró, con su fecha y su sector.',
   },
   {

@@ -6,7 +6,7 @@ import {
   type AlertStateMark,
   type RiskAlertState,
 } from '../../src/core/notifications';
-import { completeLogin, getAccessToken, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from './harness';
 
@@ -164,7 +164,9 @@ test('the read states the contract failures with their code and request id', asy
   const unauthorized = readRiskAlertState(ALERT_ID);
   fetchStub.answer(STATE_URL, { code: 'unauthorized' }, 401);
   expect(expectFailure(await unauthorized)).toMatchObject({ kind: 'unauthorized', status: 401 });
-  expect(getSessionSnapshot().status).toBe('signed-out');
+  // S5.7 — the refusal expires the session; this transport never closes it.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 // ── The write ──────────────────────────────────────────────────────────────
@@ -416,14 +418,21 @@ test('a 401 answers its own envelope: the code and the request id survive the se
   // No `X-Request-ID` header: the envelope's own request_id is the only one there.
   fetchStub.answer(STATE_URL, { code: 'invalid_token', request_id: 'req-body-401' }, 401);
 
-  expect(expectFailure(await denied)).toEqual({
+  const failure = expectFailure(await denied);
+  expect(failure).toEqual({
     kind: 'unauthorized',
     reason: 'invalid_token',
     status: 401,
     requestId: 'req-body-401',
   });
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  // S5.7 — the refusal the transport returns comes from the ANSWER, not from the
+  // session state, so it keeps its code and request id across the settlement the
+  // 401 causes here (an expiry) and across the explicit reset below.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  resetSession();
+  expect(failure.reason).toBe('invalid_token');
+  expect(failure.requestId).toBe('req-body-401');
 });
 
 test('a rejected write keeps its envelope as well', async () => {
@@ -437,7 +446,9 @@ test('a rejected write keeps its envelope as well', async () => {
     status: 401,
     requestId: 'req-w401',
   });
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  // S5.7 — a refused write expires the session and keeps its own envelope.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
 });
 
 test('a late 401 from a superseded bearer never lowers the newer session', async () => {
@@ -465,13 +476,14 @@ test('a late 401 from a superseded bearer never lowers the newer session', async
   expect(getAccessToken()).toBe(SECOND_ADMIN_TOKEN);
 });
 
-test('a 401 for the bearer the session still holds does close that session', async () => {
+test('a 401 for the bearer the session still holds does expire that session', async () => {
   await connect();
   const pending = readRiskAlertState(ALERT_ID);
   fetchStub.answer(STATE_URL, { code: 'invalid_token', request_id: 'req-live-401' }, 401);
   expect(expectFailure(await pending)).toMatchObject({ kind: 'unauthorized', status: 401 });
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(getSessionSnapshot().reason).toBe('rejected');
+  // The live bearer's refusal settles THIS session — an expiry, not a close (S5.7).
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
   expect(getAccessToken()).toBe('');
 });

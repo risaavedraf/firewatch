@@ -3,16 +3,20 @@
 // This is intentionally a separate view, not a redesign of the territory
 // overview. It reads one embedded fictional catalogue from
 // `GET /v1/risk/infrastructure` and states, prominently and in Spanish, that the
-// data are synthetic, that the priority is provisional, and that each element
-// contributes one point regardless of type. The same statements remain visible
-// when the page is printed through the browser.
+// data are synthetic and that the page is a demonstration. The same statements
+// remain visible when the page is printed through the browser.
+//
+// T4 / S13 — the honesty wave: the declaration is a plain sentence under the
+// title, the exposure index has a plain one-sentence reading, the served position
+// is labelled a relative priority instead of a ranking post, and the fictional
+// points are no longer drawn as cartography (the view stopped drawing them rather
+// than putting another label on the plate).
 
 import { useEffect, useMemo, useState } from 'react';
 
 import { routes, type ViewId } from '../app/routes';
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, sessionExpiredCopy } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
-import { InfrastructureMap } from '../components/map/InfrastructureMap';
 import { CoverageRail } from '../components/territory/CoverageRail';
 import { coveragePhrase, zoneCoverage } from '../components/territory/zone-coverage';
 import { Metric, PanelHeading, StatusCopy, TableWrap } from '../components/ui';
@@ -30,7 +34,7 @@ import {
   type InfrastructureCatalogue,
   type InfrastructureWeighting,
 } from '../core/infrastructure';
-import { priorityLineCopy, priorityNumber, priorityRankLabel, priorityView, type PriorityView } from '../domain';
+import { priorityLineCopy, priorityNumber, priorityView, relativePriorityLabel, type PriorityView } from '../domain';
 import type { ZonePriority } from '../types/api';
 import '../styles/territorial-coverage.css';
 
@@ -102,10 +106,11 @@ const relatedLinks = RELATED_LINKS.flatMap(link => {
 
 function failureMessage(failure: Failure): string {
   if (failure.kind === 'forbidden') {
-    return 'La API denegó el permiso para consultar la infraestructura (403). Solicita acceso a un administrador.';
+    return 'La API denegó el permiso para consultar la infraestructura. Solicita acceso a un administrador.';
   }
   if (failure.kind === 'unauthorized') {
-    return 'La API rechazó el token (401); la sesión se cerró.';
+    // S5.4 — the expired flow states the outcome, never the internal refusal.
+    return sessionExpiredCopy();
   }
   if (failure.kind === 'malformed') {
     return 'La API devolvió un catálogo de infraestructura ilegible; se muestra como no disponible.';
@@ -125,7 +130,7 @@ function statusFor(state: InfrastructureState, sessionReason: string): string {
     case 'ready': {
       const zones = state.catalogue.zones.length;
       const elements = infrastructureElementCount(state.catalogue);
-      return `Catálogo sintético recibido: ${zones} zonas y ${elements} elementos. Origen declarado: synthetic_fixture.`;
+      return `Catálogo de demostración recibido: ${zones} zonas y ${elements} elementos. Origen declarado: datos de demostración.`;
     }
   }
 }
@@ -273,7 +278,12 @@ export function InfrastructureView() {
         <div>
           <p className="eyebrow">PREVENCIÓN · INFRAESTRUCTURA</p>
           <h2 id="infrastructure-title">Infraestructura prioritaria</h2>
-          <p className="subheading">Catálogo sintético de elementos y prioridad territorial provisional.</p>
+          {/* S13.1 — la declaración es una frase llana bajo el título, antes de
+              cualquier cifra: el catálogo no es cartografía ni infraestructura real. */}
+          <p className="subheading" id="infrastructure-declaration">
+            Catálogo sintético, de demostración: no describe infraestructura real del mandante ni cartografía, y
+            ninguna de sus cifras es un hallazgo operativo.
+          </p>
         </div>
         <div className="infrastructure-actions">
           <span className="neutral-tag" id="infrastructure-badge">
@@ -313,12 +323,12 @@ export function InfrastructureView() {
         <div className="infrastructure-synthetic" id="infrastructure-synthetic" role="note">
           <strong>DATOS SINTÉTICOS DE DEMOSTRACIÓN</strong>
           <span>
-            Este catálogo es un fixture ficticio: no es el catálogo real del mandante, no contiene ubicaciones reales de
+            Este catálogo son datos de demostración: no es el catálogo real del mandante, no contiene ubicaciones reales de
             infraestructura y no designa zonas críticas. La interfaz lo declara para que ninguna cifra se lea como un
             hallazgo operativo.
           </span>
           <span id="infrastructure-source">
-            Origen declarado: <code>synthetic_fixture</code> · tabla ponderada de cinco categorías.
+            Origen declarado: datos de demostración (catálogo sintético) · tabla ponderada de cinco categorías.
           </span>
         </div>
 
@@ -345,22 +355,32 @@ export function InfrastructureView() {
             label="Zonas sintéticas"
             icon="zones"
             value={<span id="infrastructure-zone-count">{zoneCount}</span>}
-            note="Zonas devueltas por el fixture, en el orden en que el servicio las sirve."
+            note="Zonas devueltas por el servicio, en el orden en que las sirve."
           />
           <Metric
             label="Elementos ficticios"
             icon="batches"
             value={<span id="infrastructure-element-count">{elementCount}</span>}
-            note="Elementos del fixture con entidad, tipo, zona y geometría declarada."
+            note="Elementos del catálogo con entidad, tipo, zona y geometría declarada."
           />
           <Metric
             label="Exposición máxima"
             icon="attention"
             attention
             value={<span id="infrastructure-exposure-max">{maxExposure}</span>}
-            note="Índice 0..100 de la comuna con mayor cobertura ponderada de la tabla ratificada."
+            note="La comuna del catálogo con la exposición más alta, en una escala de 0 a 100."
           />
         </section>
+
+        {/*
+          S13.2 — la exposición, dicha en una frase llana junto al número. La fórmula
+          de la tabla puede venir después; el lector tiene que poder leer la cifra sin
+          ella al lado.
+        */}
+        <p className="panel-note" id="infrastructure-exposure-plain">
+          La exposición resume en una escala de 0 a 100 cuánta infraestructura crítica declara la comuna, con más peso
+          para los tipos más críticos, y no es un riesgo medido ni una predicción.
+        </p>
 
         {catalogue === null ? (
           <p className="empty-state" id="infrastructure-empty">
@@ -371,29 +391,32 @@ export function InfrastructureView() {
         ) : (
           <>
             {/*
-              T3 — la etapa de cobertura. El tablero de diseño pone el mapa como
-              lienzo y una barra de lecturas a su lado; aquí el mapa conserva su
-              figura real y la barra cuenta, por comuna, cuántos tipos declara el
-              catálogo. No se renombran comunas como sectores ni se simula la
-              cobertura de lectura del prototipo.
+              T3 — la etapa de cobertura: el lienzo declara la granularidad y la
+              barra cuenta, por comuna, cuántos tipos declara el catálogo.
+              T4/S13.3 — el lienzo ya no dibuja los puntos: un dibujo con retícula se
+              lee como cartografía y estos puntos son ficticios. Se retiró el dibujo,
+              no se le puso otra etiqueta encima.
             */}
             <div className="coverage-stage">
               <section className="coverage-canvas" aria-labelledby="coverage-map-title">
                 <div className="coverage-stage-head">
                   <div>
-                    <p className="eyebrow">GEOMETRÍAS DECLARADAS · FIXTURE SINTÉTICO</p>
-                    <h3 id="coverage-map-title">Mapa de los elementos declarados</h3>
+                    <p className="eyebrow">GEOMETRÍAS DECLARADAS · CATÁLOGO SINTÉTICO</p>
+                    <h3 id="coverage-map-title">Posiciones ficticias, sin dibujo de mapa</h3>
                   </div>
                   <span className="neutral-tag" id="coverage-map-badge">
-                    PUNTOS Y LÍNEAS FICTICIAS
+                    COORDENADAS FICTICIAS
                   </span>
                 </div>
                 <p className="coverage-stage-note" id="coverage-granularity">
                   Cada zona del catálogo es una comuna identificada por su código CUT. El servicio no publica una
                   lectura por sector, así que esta vista no presenta el resultado de una comuna como lectura de sector.
-                  El mapa dibuja solo las posiciones y líneas ficticias que el catálogo declara, sin cartografía base.
                 </p>
-                <InfrastructureMap catalogue={catalogue} />
+                <p className="panel-note" id="infrastructure-map-withheld">
+                  Esta página no dibuja las posiciones del catálogo: son ficticias y, dibujadas sobre una retícula, se
+                  leían como cartografía real. Cada elemento conserva su tipo y sus coordenadas ficticias, con cuatro
+                  decimales, en el desglose por zona de más abajo.
+                </p>
               </section>
 
               <CoverageRail zones={catalogue.zones} activeZone={activeZone} onReveal={revealZone} />
@@ -402,9 +425,10 @@ export function InfrastructureView() {
             <TableWrap label="Desglose por zona de infraestructura">
               <table id="infrastructure-zones" className="infrastructure-table">
                 <caption>
-                  Desglose por zona del fixture sintético. Cada elemento se declara con su tipo; la exposición es la
+                  Desglose por zona del catálogo sintético. Cada elemento se declara con su tipo; la exposición es la
                   cobertura ponderada de la tabla ratificada y la prioridad es la que el backend calculó sobre el lote
-                  publicado. Cada zona es una comuna por código CUT y ninguna fila es una lectura de sector.
+                  publicado. La prioridad relativa ordena la comuna dentro de ese lote y no es un ranking oficial. Cada
+                  zona es una comuna por código CUT y ninguna fila es una lectura de sector.
                 </caption>
                 <thead>
                   <tr>
@@ -416,7 +440,7 @@ export function InfrastructureView() {
                     ))}
                     <th scope="col">Exposición</th>
                     <th scope="col">Prioridad</th>
-                    <th scope="col">Puesto</th>
+                    <th scope="col">Prioridad relativa</th>
                   </tr>
                 </thead>
                 <tbody id="infrastructure-rows">
@@ -437,7 +461,7 @@ export function InfrastructureView() {
                           {view.kind === 'ranked' ? priorityNumber(view.priorityScore) : '—'}
                         </td>
                         <td data-rank={view.kind === 'ranked' ? view.rank : '—'} className="infrastructure-rank">
-                          {view.kind === 'ranked' ? priorityRankLabel(view.rank, view.total) : '—'}
+                          {view.kind === 'ranked' ? relativePriorityLabel(view.rank, view.total) : '—'}
                         </td>
                       </tr>
                     );
@@ -458,7 +482,7 @@ export function InfrastructureView() {
                   data-active={activeZone === entry.zone.zone_id ? 'true' : undefined}
                 >
                   <h4 id={`infrastructure-zone-title-${entry.zone.zone_id}`}>
-                    Zona {entry.zone.zone_id} · exposición {entry.zone.exposure_score} de 100
+                    Zona {entry.zone.zone_id} · exposición relativa {entry.zone.exposure_score} de 100
                   </h4>
                   <p className="panel-note">
                     {entry.counts.map(row => `${row.label}: ${row.count}`).join(' · ')}
@@ -526,13 +550,13 @@ export function InfrastructureView() {
                     <dt>Cobertura de tipos</dt>
                     <dd>
                       Cuántos de los {INFRASTRUCTURE_TYPES.length} tipos del catálogo declara la comuna. Es un conteo
-                      del fixture, no cobertura del territorio ni una evaluación del terreno.
+                      del catálogo sintético, no cobertura del territorio ni una evaluación del terreno.
                     </dd>
                   </div>
                   <div>
                     <dt>Un conteo en cero</dt>
                     <dd>
-                      El fixture no declara elementos de ese tipo en esa comuna. No es un dato faltante ni prueba de
+                      El catálogo no declara elementos de ese tipo en esa comuna. No es un dato faltante ni prueba de
                       que el tipo no exista en el territorio real.
                     </dd>
                   </div>
@@ -548,8 +572,8 @@ export function InfrastructureView() {
                     <dt>Prioridad territorial</dt>
                     <dd>
                       La calcula el backend sobre el lote publicado: <code>round(0.70 × risk_score + 0.30 ×
-                      exposure_score)</code>. El puesto es regional y usa ese orden, nunca una comparación hecha en esta
-                      página.
+                      exposure_score)</code>. La prioridad relativa compara esta comuna con las demás del lote; no es
+                      un ranking oficial ni una comparación hecha en esta página.
                     </dd>
                   </div>
                 </dl>

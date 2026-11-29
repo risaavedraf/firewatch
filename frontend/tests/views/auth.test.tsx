@@ -12,8 +12,8 @@ import { AuthView } from '../../src/views/AuthView';
 import { createCryptoStub, createFetchStub, createWindowStub, flush, jwt } from '../core/harness';
 
 // The sign-in and sign-up screen. It stands in for the workspace while there is no
-// session, and both of its controls hand the browser to Keycloak: the page itself
-// never renders a credential field.
+// session, and both of its controls hand the browser to the identity provider: the
+// page itself never renders a credential field.
 const TOKEN_URL = `${issuer}/protocol/openid-connect/token`;
 
 let fetchStub: ReturnType<typeof createFetchStub>;
@@ -63,15 +63,20 @@ test('a session replaces the sign-in screen with the workspace, and its end brin
   expect(document.querySelector('.app-shell')).not.toBeNull();
   expect(document.querySelector('[data-view="overview"]')).not.toBeNull();
 
-  // A 401 for the bearer the page held: the screen comes back and names it.
+  // The end of the established session brings the entrance back. The `rejected`
+  // reason has no writer and the screen no longer has a branch for it (T7), so
+  // this flow is the plain end of the session and the screen states no refusal.
   await act(async () => {
-    resetSession('rejected');
+    resetSession();
   });
   expect(document.querySelector('[data-view="auth"]')).not.toBeNull();
-  expect(document.getElementById('auth-status')).toHaveTextContent(/rechazó el token \(401\)/);
+  // The refusal has one sentence in the whole product (S10.1): the outcome the
+  // operator can act on, with no status code and no internal vocabulary.
+  expect(document.getElementById('auth-status')).toHaveTextContent('');
+  expect(document.getElementById('auth-status')).not.toHaveTextContent(/401|token|rechaz/i);
 });
 
-test('the screen renders no credential field: the password is only ever typed in Keycloak', () => {
+test('the screen renders no credential field: the password is only ever typed in the account service', () => {
   render(<AuthView />);
 
   expect(document.querySelectorAll('input, textarea, select, form')).toHaveLength(0);
@@ -114,7 +119,7 @@ test('#registro opens the sign-up tab directly and survives the router', () => {
   expect(window.location.hash).toBe('#registro');
 });
 
-test('each button starts its own Keycloak round trip and the screen states it', async () => {
+test('each button starts its own sign-in round trip and the screen states it', async () => {
   const windowStub = createWindowStub();
   render(<AuthView />);
   vi.stubGlobal('window', windowStub.window);
@@ -123,7 +128,7 @@ test('each button starts its own Keycloak round trip and the screen states it', 
     (document.getElementById('register') as HTMLButtonElement).click();
   });
   expect(getSessionSnapshot().status).toBe('signing-in');
-  expect(document.getElementById('auth-status')).toHaveTextContent('Abriendo el registro seguro de Keycloak…');
+  expect(document.getElementById('auth-status')?.textContent).toBe('Abriendo el registro seguro…');
   expect(document.getElementById('register')).toBeDisabled();
   expect(document.getElementById('login')).toBeDisabled();
 
@@ -132,7 +137,7 @@ test('each button starts its own Keycloak round trip and the screen states it', 
   expect(`${target.origin}${target.pathname}`).toBe(`${issuer}/protocol/openid-connect/registrations`);
 });
 
-test('a return from Keycloak reads as completing, and a refused one says it did not complete', async () => {
+test('a return from the access reads as completing, and a refused one says it did not complete', async () => {
   render(<AuthView />);
   window.sessionStorage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'verifier' }));
 
@@ -140,7 +145,7 @@ test('a return from Keycloak reads as completing, and a refused one says it did 
   act(() => {
     callback = completeLogin('?code=c&state=s');
   });
-  expect(document.getElementById('auth-status')).toHaveTextContent('Completando el acceso con Keycloak…');
+  expect(document.getElementById('auth-status')?.textContent).toBe('Completando el inicio de sesión…');
   expect(document.getElementById('login')).toBeDisabled();
 
   await flush();
@@ -154,8 +159,9 @@ test('a return from Keycloak reads as completing, and a refused one says it did 
   expect(document.getElementById('login')).toBeEnabled();
 });
 
-// Google is a Keycloak round trip with `kc_idp_hint`: the page still sends the
-// browser to the issuer, never to Google, and still receives only a Keycloak code.
+// Google is an identity-provider round trip with `kc_idp_hint`: the page still sends
+// the browser to the issuer, never to Google, and still receives only that
+// provider's code.
 test('without the build flag there is no Google option', () => {
   render(<AuthView googleLogin={false} />);
 
@@ -164,7 +170,7 @@ test('without the build flag there is no Google option', () => {
   expect(screen.queryByText(/Google/)).toBeNull();
 });
 
-test('with the flag, both tabs offer Google and it opens Keycloak with the google hint', async () => {
+test('with the flag, both tabs offer Google and it opens the access with the google hint', async () => {
   const user = userEvent.setup();
   const windowStub = createWindowStub();
   render(<AuthView googleLogin />);
@@ -205,13 +211,13 @@ test('the entrance states its real state and the contract it cannot change (T7)'
   expect(state).toHaveTextContent('Sin sesión');
   expect(state).toHaveTextContent('Entrada sin credenciales');
 
-  // The facts are the shipped contract, not a promise: the identity provider, the
-  // in-memory token and the realm-owned roles.
+  // The facts are the shipped contract, not a promise: the account service, the
+  // session that lives in this tab and the roles the organisation assigns.
   const facts = document.getElementById('auth-facts');
   expect(facts).not.toBeNull();
-  expect(facts).toHaveTextContent('Keycloak · Authorization Code + PKCE');
-  expect(facts).toHaveTextContent(/se escriben solo en Keycloak/i);
-  expect(facts).toHaveTextContent(/no se persiste ni viaja en cookie/i);
+  expect(facts).toHaveTextContent('Cuenta del centro de monitoreo · un solo inicio de sesión');
+  expect(facts).toHaveTextContent(/se escriben solo en el servicio de cuentas/i);
+  expect(facts).toHaveTextContent(/no viaja en cookies/i);
   expect(facts).toHaveTextContent(/el servidor los verifica en cada petición/i);
   expect(facts).toHaveTextContent(/no una frontera de autorización/i);
 
@@ -220,8 +226,10 @@ test('the entrance states its real state and the contract it cannot change (T7)'
   const states = document.getElementById('auth-states');
   expect(states).not.toBeNull();
   expect(states).toHaveTextContent('Sin sesión');
-  expect(states).toHaveTextContent(/Regresando de Keycloak/);
-  expect(states).toHaveTextContent(/Sesión rechazada/);
+  expect(states).toHaveTextContent(/Regresando del acceso/);
+  // The rejected reason lost its writer and its branch, so the screen no longer
+  // lists an outcome it cannot render (T7).
+  expect(states).not.toHaveTextContent(/Sesión rechazada/);
   expect(states).toHaveTextContent(/Cancelado/);
   expect(states).toHaveTextContent(/no se muestra: la página nunca recibe la credencial/i);
 
@@ -238,7 +246,7 @@ test('the state chip follows the real session transition instead of a fixed labe
   act(() => {
     callback = completeLogin('?code=c&state=s');
   });
-  expect(document.getElementById('auth-state')).toHaveTextContent('Regresando de Keycloak');
+  expect(document.getElementById('auth-state')).toHaveTextContent('Regresando del acceso');
 
   await flush();
   fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
@@ -246,6 +254,72 @@ test('the state chip follows the real session transition instead of a fixed labe
     await expect(callback).rejects.toThrow();
   });
   expect(document.getElementById('auth-state')).toHaveTextContent('Acceso no completado');
+});
+
+// ── T5 — la cuenta y lo que el perfil permite ─────────────────────────────
+//
+// S7.3 — The useful half of the retired permissions matrix is one brief product
+// section: what a person may do, in the words of the product, with no server route,
+// no guard name and no role literal travelling with it. S6.1 — «Gestionar mi cuenta»
+// was a link to a console this page cannot promise will answer, and its only home
+// was the retired session page, so it stops being a link and the account is stated
+// instead. S6.2 — the provider's own name is internal vocabulary; the reader needs
+// to know where the account and the session live, not which server implements them.
+//
+test('the account area states what you can do, without routes or guard tokens (S7.3)', () => {
+  render(<AuthView />);
+
+  const section = document.getElementById('auth-account');
+  expect(section, 'the account section must be reachable by its own id').not.toBeNull();
+  expect(screen.getByRole('heading', { level: 2, name: 'Qué puedes hacer' })).toHaveAttribute(
+    'id',
+    'auth-account-title',
+  );
+
+  // The three halves of the matrix, in the order a person gains them, and each one
+  // stated as something the product does, not as a route the server guards.
+  const rows = [...section!.querySelectorAll('#auth-capabilities dt')].map(node => node.textContent?.trim());
+  expect(rows).toEqual(['Consulta', 'Operación', 'Aprobación']);
+  const copy = section!.textContent ?? '';
+  expect(copy).toMatch(/ver el estado de cada comuna/i);
+  expect(copy).toMatch(/crear y asignar acciones preventivas/i);
+  expect(copy).toMatch(/aprobar o devolver la evidencia final/i);
+  expect(copy).toMatch(/el servidor decide cada petición/i);
+
+  // Product copy, not documentation of the server: no route, no guard, no code, no
+  // profile literal, and not the provider's name either (S6.2).
+  expect(copy).not.toMatch(/\/v1\//);
+  expect(copy).not.toMatch(/\b(?:viewer|analista|admin)\b/i);
+  expect(copy).not.toMatch(/\b(?:401|403|202)\b/);
+  expect(copy).not.toMatch(/realm_access|holds\w*Role|requireTactical|isAdmin|isAnalystOrAdmin|#\//);
+  expect(copy).not.toMatch(/keycloak/i);
+});
+
+test('the entrance offers no account-console link and states the account in product terms (S6.1)', () => {
+  render(<AuthView />);
+
+  // No control leaves for an external console, and none claims to manage the
+  // account: the retired page was the only place that offered one.
+  expect(document.querySelector('a')).toBeNull();
+  expect(screen.queryByRole('link', { name: /gestionar mi cuenta/i })).toBeNull();
+  expect(document.querySelector('a[href*="/account"]')).toBeNull();
+
+  // What matters about the account is said where the reader is, in product words.
+  const account = document.getElementById('auth-account-note');
+  expect(account, 'the account has to be explained, not silently dropped').not.toBeNull();
+  expect(account).toHaveTextContent(/servicio de cuentas/i);
+  expect(account).toHaveTextContent(/contraseña/i);
+  expect(account).toHaveTextContent(/no tiene una pantalla de cuenta propia/i);
+});
+
+test('no visible string names the identity server (S6.2)', () => {
+  render(<AuthView />);
+
+  const rendered = document.body.textContent ?? '';
+  // Not vacuous: the screen really rendered its copy before the absence is claimed.
+  expect(rendered).toMatch(/FireWatch/);
+  expect(rendered.trim().length).toBeGreaterThan(0);
+  expect(rendered).not.toMatch(/keycloak/i);
 });
 
 // ── T11 — one viewport, one card, the aerial night palette (S5/S8) ─────────
@@ -371,7 +445,7 @@ test('the entrance is one primary card and the reference is a closed disclosure 
 
   // Nothing of the reference occupies the first fold, but its words still travel
   // with the screen (T7): closed is a presentation decision, not a deletion.
-  for (const id of ['auth-facts', 'auth-states']) {
+  for (const id of ['auth-account', 'auth-facts', 'auth-states']) {
     const node = document.getElementById(id);
     expect(node, `#${id} must stay in the DOM`).not.toBeNull();
     expect(disclosure!.contains(node!)).toBe(true);

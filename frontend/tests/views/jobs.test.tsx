@@ -2,7 +2,7 @@ import { act, fireEvent, render } from '@testing-library/react';
 
 import { clearZoneState, getJobProgress, getZoneLevels, selectZone } from '../../src/app/store';
 import { gatewayOrigin, issuer, pkceTransactionKey, timing } from '../../src/config';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import { JobsView } from '../../src/views/JobsView';
 
 import { createCryptoStub, createFetchStub, flush, jwt } from '../core/harness';
@@ -268,8 +268,9 @@ test('a refused catalogue is never invented: the selector disables and the copy 
   const select = element<HTMLSelectElement>('scenario-select');
   expect(select).toBeDisabled();
   expect([...select.options].map(option => option.value)).toEqual(['']);
-  expect(element('scenario-note')).toHaveTextContent(/denegó el permiso para listar escenarios \(403\)/);
-  expect(element('scenario-note')).toHaveTextContent(/fixture analítico heredado/);
+  expect(element('scenario-note')).toHaveTextContent(/denegó el permiso para listar escenarios/);
+  expect(element('scenario-note')).not.toHaveTextContent(/403/);
+  expect(element('scenario-note')).toHaveTextContent(/datos de demostración heredados/);
 });
 
 test('a failed catalogue read falls back to the honest copy instead of a profile', async () => {
@@ -329,7 +330,7 @@ test('manual refresh restarts a bounded poll and discards a job from another zon
   expect(fetchStub.callsFor(JOB_URL)).toHaveLength(2);
 
   await answer(JOB_URL, { id: 'job', zone_id: '05102', state: 'published', batch_id: 'wrong' });
-  expect(element('job-status')).toHaveTextContent(/otro trabajo o zona/);
+  expect(element('job-status')).toHaveTextContent(/otra solicitud u otra zona/);
 });
 
 test('queued responses schedule at most maxPollAttempts polls', async () => {
@@ -407,7 +408,7 @@ test('a genuine failure still names what failed', async () => {
 
   // Keeping the acceptance copy must not soften a real failure: the operator
   // still learns which action failed and what the server answered.
-  expect(element('job-status')).toHaveTextContent(/No se pudo solicitar el trabajo/);
+  expect(element('job-status')).toHaveTextContent(/No se pudo enviar la solicitud de análisis/);
   expect(element('job-status')).toHaveTextContent(/503/);
 });
 
@@ -460,7 +461,7 @@ test('a 202 without a usable job body is a failure, never a silent acceptance', 
 
   // The acceptance is keyed on a readable job, not on the status alone: a 202
   // the page cannot use leaves it unable to say a batch is in progress.
-  expect(element('job-status')).toHaveTextContent(/No se pudo solicitar el trabajo/);
+  expect(element('job-status')).toHaveTextContent(/No se pudo enviar la solicitud de análisis/);
   expect(element('job-status')).not.toHaveTextContent(/aceptad/i);
   expect(element('job-status')).not.toHaveTextContent(/proces/i);
 });
@@ -473,7 +474,8 @@ test('a 403 reads as a permission denial, not as a missing service', async () =>
   await flush();
   await answer(JOBS_URL, { code: 'forbidden' }, 403);
 
-  expect(element('job-status')).toHaveTextContent(/denegó el permiso para esta acción \(403\)/);
+  expect(element('job-status')).toHaveTextContent(/denegó el permiso para esta acción/);
+  expect(element('job-status')).not.toHaveTextContent(/403/);
 });
 
 test('logout resets the selector and stops polling', async () => {
@@ -529,9 +531,13 @@ test('the flow panel states the real server sequence and offers no simulated act
   expect(flow).not.toBeNull();
   expect(flow?.querySelector('h3#jobs-flow-title')).toHaveTextContent('El servidor decide y publica');
   expect(flow?.querySelectorAll('.ops-step')).toHaveLength(4);
-  expect(flow).toHaveTextContent(/POST \/v1\/jobs/);
-  expect(flow).toHaveTextContent(/202/);
-  expect(flow).toHaveTextContent(/403/);
+  expect(flow).toHaveTextContent(/solicitud de análisis/i);
+  expect(flow).not.toHaveTextContent(/\/v1\/|\b202\b|\b403\b/);
+  // S10.1 — the whole rendered page speaks product vocabulary: no route, no status
+  // code, no token, no fixture, no gateway.
+  expect(document.body.textContent ?? '').not.toMatch(
+    /\/v1\/|\b202\b|\b401\b|\b403\b|token|payload|fixture|gateway|keycloak|scheduler|evaluation_trigger/i,
+  );
   expect(flow).toHaveTextContent(/La publicación la decide el servidor/i);
   // The deadline rule survives verbatim: an expired read is never a publication.
   expect(flow).toHaveTextContent(/publicación sin verificar, nunca un nivel bajo/i);
@@ -624,14 +630,17 @@ test('a viewer is refused with the role message and no publication is claimed', 
   await flush();
   await answer(CYCLE_URL, { code: 'forbidden' }, 403);
 
-  expect(element('cycle-status')).toHaveTextContent(/denegó el permiso para publicar el lote ahora \(403\)/);
+  expect(element('cycle-status')).toHaveTextContent(/denegó el permiso para publicar ahora/);
+  expect(element('cycle-status')).not.toHaveTextContent(/403/);
   expect(element('cycle-status')).toHaveTextContent(/viewer/);
   // Nothing was published, so nothing is read back and nothing is claimed.
   expect(fetchStub.callsFor(latestUrl('05101'))).toHaveLength(0);
   expect(element<HTMLButtonElement>('publish-batch')).not.toBeDisabled();
 });
 
-test('an unauthenticated answer closes the session instead of reporting a publication', async () => {
+// S5.7 — a 401 on the write still reports the refusal and claims no publication,
+// but it now expires the session instead of closing it: the page stays mounted.
+test('an unauthenticated answer expires the session instead of reporting a publication (S5.7)', async () => {
   await connect();
   await mount();
   await serveCatalogue();
@@ -640,11 +649,16 @@ test('an unauthenticated answer closes the session instead of reporting a public
   await flush();
   await answer(CYCLE_URL, { code: 'unauthorized' }, 401);
 
-  // 401 is not a 403: the token was refused, so the session closes and the view
-  // states the rejection rather than a permission decision.
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(element('cycle-status')).toHaveTextContent(/rechazó el token \(401\)/);
-  expect(element<HTMLButtonElement>('publish-batch')).toBeDisabled();
+  // 401 is not a 403: the session expired, so the view states the refusal the
+  // operator can act on instead of falling back to the neutral "no manual
+  // publication here" sentence (T7).
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('jobs')).toBeInTheDocument();
+  expect(element('cycle-status')).toHaveTextContent(/sesión expiró/i);
+  expect(element('cycle-status')).toHaveTextContent(/No se publicó ninguna evaluación/);
+  expect(element('cycle-status')).not.toHaveTextContent(/Sin publicación manual en esta vista/);
+  expect(element('cycle-status')).not.toHaveTextContent(/denegó el permiso/);
   expect(fetchStub.callsFor(latestUrl('05101'))).toHaveLength(0);
 });
 
@@ -657,8 +671,8 @@ test('a gateway with no cycle configured states the 503 instead of an empty publ
   await flush();
   await answer(CYCLE_URL, { code: 'cycle_unavailable' }, 503);
 
-  expect(element('cycle-status')).toHaveTextContent(/cycle_unavailable/);
-  expect(element('cycle-status')).toHaveTextContent(/503/);
+  expect(element('cycle-status')).toHaveTextContent(/no tiene un ciclo configurado/i);
+  expect(element('cycle-status')).not.toHaveTextContent(/\b503\b|cycle_unavailable/);
   expect(element('cycle-status')).not.toHaveTextContent(/publicado/i);
   expect(fetchStub.callsFor(latestUrl('05101'))).toHaveLength(0);
 });
@@ -683,6 +697,6 @@ test('the manual publication is unavailable without a session', async () => {
 
   const button = element<HTMLButtonElement>('publish-batch');
   expect(button).toBeDisabled();
-  expect(element('cycle-status')).toHaveTextContent(/conecta un token autorizado/i);
+  expect(element('cycle-status')).toHaveTextContent(/inicia sesión para publicar ahora/i);
   expect(fetchStub.callsFor(CYCLE_URL)).toHaveLength(0);
 });

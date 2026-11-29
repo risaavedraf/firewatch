@@ -10,8 +10,6 @@ import { PanelHeading } from '../../src/components/ui';
 import { ActionsView } from '../../src/views/ActionsView';
 import { ExecutiveView } from '../../src/views/ExecutiveView';
 import { AuditView } from '../../src/views/AuditView';
-import { PendingView } from '../../src/views/PendingView';
-import { SessionView } from '../../src/views/SessionView';
 import { SourcesView } from '../../src/views/SourcesView';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -22,13 +20,15 @@ import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from
 // Session — whose only in-view headings started at `h3`, which a screen reader
 // announces as a skipped level. Their panels rendered the primitive's default
 // `h3` while the views that never used it (Overview, History, Jobs, Sources)
-// already stated their title with an `h2`.
+// already stated their title with an `h2`. T5 retired Pending and Session from the
+// router and deleted both views, so the two this suite still holds are Actions and
+// Audit.
 //
 // What this suite pins, in the rendered DOM a user actually meets:
-//   * those four views open at `h2`, and no heading inside a view descends more
-//     than one level at a time, so `h1 -> h3` and `h2 -> h4` cannot come back;
-//   * the Actions detail and the Session permissions panel keep a hierarchy
-//     under the section that owns them, across a populated detail;
+//   * both remaining views open at `h2`, and no heading inside a view descends
+//     more than one level at a time, so `h1 -> h3` and `h2 -> h4` cannot come back;
+//   * the Actions detail keeps a hierarchy under the section that owns it, across
+//     a populated detail;
 //   * the primitive keeps its `h3` default, so a view that did not opt into a
 //     level is unchanged;
 //   * the title ids, eyebrow labels and controls are the ones that already
@@ -248,20 +248,6 @@ test('the audit view opens at level 2 under the shell h1', async () => {
   );
 });
 
-test('the pending view opens at level 2 under the shell h1', () => {
-  const { container } = render(<PendingView />);
-
-  expectCoherentHierarchy(container.querySelector('#pending') as HTMLElement, 'pending');
-  expect(screen.getByRole('heading', { level: 2, name: 'Aún no implementado' })).toHaveAttribute(
-    'id',
-    'pending-title',
-  );
-  expect(document.querySelector('#pending .eyebrow')).toHaveTextContent('ALCANCE DE ESTA ENTREGA');
-  // T7 — the board 19 head is the panel's own head, so the title keeps its place
-  // and its level; only the lede and the count were added under it.
-  expect(document.getElementById('pending-head')?.querySelector('h2#pending-title')).not.toBeNull();
-});
-
 // T4 — the executive route opens at level 2 and composes the server panel under
 // it: the view states where the reader is, the panel states what it read, and the
 // blocks below are the panel's sections. The levels band moved the counts into a
@@ -309,44 +295,6 @@ test('the executive view opens at level 2 and keeps the server panel under it', 
     expect(screen.getByRole('heading', { level: 4, name }), name).toBeInTheDocument();
   }
   expect(document.querySelector('#executive .eyebrow')).toHaveTextContent('PANEL EJECUTIVO');
-});
-
-test('the session view opens at level 2 and keeps the permissions matrix under its own panel', async () => {
-  await connect();
-  const { container } = render(<SessionView />);
-  const view = container.querySelector('#session') as HTMLElement;
-  expectCoherentHierarchy(view, 'session');
-
-  expect(screen.getByRole('heading', { level: 2, name: 'Sesión y permisos' })).toHaveAttribute(
-    'id',
-    'session-title',
-  );
-  expect(screen.getByRole('heading', { level: 3, name: 'Tu cuenta' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { level: 3, name: 'Perfiles y permisos' })).toHaveAttribute(
-    'id',
-    'permissions-title',
-  );
-  // The matrix is a section of the permissions panel, not a sibling of the
-  // view title: level 4 stays correct once the panel is at level 3.
-  expect(screen.getByRole('heading', { level: 4, name: 'Matriz de perfiles y permisos' })).toBeInTheDocument();
-
-  expect(document.getElementById('permissions')).toHaveAttribute('aria-labelledby', 'permissions-title');
-  for (const id of ['session-roles', 'permissions-rows', 'account-console']) {
-    expect(document.getElementById(id), id).not.toBeNull();
-  }
-
-  // T7 — the view head owns the level-2 title, and the two documentation blocks
-  // added under the panels are level-3 sections, so the descent stays one step
-  // at a time after the matrix's level-4 heading.
-  expect(document.getElementById('session-head')?.querySelector('h2#session-title')).not.toBeNull();
-  expect(screen.getByRole('heading', { level: 3, name: 'Cómo se verifica el rol' })).toHaveAttribute(
-    'id',
-    'session-verification-title',
-  );
-  expect(screen.getByRole('heading', { level: 3, name: 'Qué no hace esta vista' })).toHaveAttribute(
-    'id',
-    'session-limits-title',
-  );
 });
 
 // ── The primitive and the views that did not opt in ────────────────────────
@@ -408,10 +356,11 @@ test('the opt-in level keeps the shipped panel title and detail subsection type'
   // own title carries its weight instead of inheriting the level's.
   expect(ruleFor('.panel-heading .panel-heading-title')).toContain('font-weight: 650');
 
-  // The detail's subsections moved from `h4` to `h3` for the hierarchy; they keep
-  // the type they were rendered with (11 px at a 16 px root).
+  // The detail's subsections moved from `h4` to `h3` for the hierarchy, and they sit
+  // on the sheet's dense-content step (13 px at a 16 px root) instead of the 11 px
+  // they were painted with at `h4`.
   const detailSection = ruleFor('.actions-detail > h3');
-  expect(detailSection).toContain('font-size: 0.6875rem');
+  expect(detailSection).toContain('font-size: 0.8125rem');
   expect(detailSection).toContain('font-weight: 700');
   expect(detailSection).toContain('letter-spacing: -.1px');
   expect(detailSection).toContain('margin-bottom: 7px');

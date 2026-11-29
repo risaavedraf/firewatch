@@ -5,17 +5,23 @@ import { clientID, issuer, pkceTransactionKey, redirectURI } from '../../src/con
 import {
   completeLogin,
   decodeRoles,
+  expireSession,
   getAccessToken,
   getSessionGeneration,
   getSessionSnapshot,
   hasPendingCallback,
+  isAccessTokenExpiring,
+  isSessionExpired,
+  renewAccessToken,
   resetInterruptedLogin,
   resetSession,
   resumePendingLogin,
+  sessionRefreshTokenKey,
   signOut,
   startLogin,
   startRegistration,
   subscribeSession,
+  subscribeSessionExpiry,
   subscribeSessionGeneration,
 } from '../../src/core/session';
 
@@ -57,6 +63,30 @@ async function connect(token: string, idToken = 'id-token'): Promise<void> {
   await flush();
   fetchStub.answer(TOKEN_URL, { access_token: token, id_token: idToken });
   await login;
+}
+
+// The same login exchange, with the refresh token a real identity provider issues
+// and, optionally, the lifetime the token endpoint reports.
+async function connectRenewable(
+  token: string = jwt({ realm_access: { roles: ['viewer'] } }),
+  refresh = 'refresh-token-1',
+  lifetime: number | undefined = undefined,
+): Promise<void> {
+  seedTransaction('s', 'verifier');
+  const login = completeLogin('?code=code-1&state=s');
+  await flush();
+  fetchStub.answer(TOKEN_URL, {
+    access_token: token,
+    id_token: 'id-token',
+    refresh_token: refresh,
+    ...(lifetime === undefined ? {} : { expires_in: lifetime }),
+  });
+  await login;
+  fetchStub.calls.length = 0;
+}
+
+function atSeconds(offset: number): number {
+  return Math.floor(Date.now() / 1000) + offset;
 }
 
 function collectSourceFiles(directory: string): string[] {
@@ -449,6 +479,32 @@ test('the generation moves only when the memory instance does, and never leaks t
   expect(getSessionGeneration()).toBe(settled);
 });
 
+// S5.3 — the generation answers "which instance owns this state", not "does this
+// session still hold a usable bearer". Expiry drops the credential and keeps the
+// instance: the workspace, its directory and its summary stay with the session
+// that read them, and the next sign-in is what adopts a new instance.
+test('expiry does not move the instance, so the state the session loaded survives it (S5.3)', async () => {
+  setup();
+  await connectRenewable();
+  const generation = getSessionGeneration();
+  const generationListener = vi.fn();
+  const unsubscribe = subscribeSessionGeneration(generationListener);
+
+  expireSession();
+  unsubscribe();
+
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionGeneration()).toBe(generation);
+  // A consumer keyed on the instance is not woken up by an expiry: nothing it
+  // holds became another session's data.
+  expect(generationListener).not.toHaveBeenCalled();
+
+  // The next sign-in IS another instance, and that is what discards the state the
+  // expired one had read.
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] }, sub: 'again' }), 'refresh-token-9');
+  expect(getSessionGeneration()).toBeGreaterThan(generation);
+});
+
 // Registration is the same Authorization Code + PKCE round trip as a sign-in: only
 // the Keycloak entry point differs. Everything that protects the sign-in — the
 // state, the S256 challenge, the redirect URI, the short-lived transaction — must
@@ -487,6 +543,143 @@ test('startLogin keeps using the authorization endpoint, not the sign-up one', a
 // While the code is being exchanged the page is neither signed out nor signed in.
 // Without this transition the sign-in screen would offer an enabled control on top
 // of a round trip that is still completing.
+// ── S5 — renewal and expiry ───────────────────────────────────────────────
+//
+// The session owns the refresh token, the access token's lifetime and the
+// `expired` fact. It publishes expiry on its OWN channel: the public
+// `{status, roles, reason}` shape is what `App.tsx` mounts on and what
+// `bindZoneStateToSession` clears on, so it must not learn a new value.
+
+test('completeLogin keeps the refresh token in sessionStorage, never in localStorage (S5)', async () => {
+  setup();
+  await connectRenewable();
+
+  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBe('refresh-token-1');
+  expect(storageStub.writes.some((write) => write.key === sessionRefreshTokenKey)).toBe(true);
+  // The access token itself is never written anywhere.
+  for (const write of storageStub.writes) expect(write.value.includes(getAccessToken())).toBe(false);
+});
+
+test('renewAccessToken exchanges the refresh token and adopts the new bearer (S5.1)', async () => {
+  setup();
+  await connectRenewable();
+  const generation = getSessionGeneration();
+  const renewed = jwt({ realm_access: { roles: ['analista'] } });
+
+  const pending = renewAccessToken();
+  await flush();
+  const call = fetchStub.callsFor(TOKEN_URL)[0];
+  expect(call.init.method).toBe('POST');
+  expect(call.init.credentials).toBe('omit');
+  const form = new URLSearchParams(call.init.body as string);
+  expect(form.get('grant_type')).toBe('refresh_token');
+  expect(form.get('refresh_token')).toBe('refresh-token-1');
+  fetchStub.answer(TOKEN_URL, { access_token: renewed, refresh_token: 'refresh-token-2' });
+
+  await expect(pending).resolves.toBe('renewed');
+  expect(getAccessToken()).toBe(renewed);
+  // The rotated token replaces the stored one; the old one is not kept.
+  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBe('refresh-token-2');
+  // A renewal continues the SAME session: the declared roles are re-read, and the
+  // generation does not move, so session-scoped view state is not thrown away.
+  expect(getSessionSnapshot()).toEqual({ status: 'signed-in', roles: ['analista'], reason: null });
+  expect(getSessionGeneration()).toBe(generation);
+  expect(isSessionExpired()).toBe(false);
+});
+
+test('renewAccessToken has nothing to renew without a refresh token (S5.3)', async () => {
+  setup();
+  await connect(jwt({ realm_access: { roles: ['viewer'] } }));
+  const tokenCalls = fetchStub.callsFor(TOKEN_URL).length;
+  await expect(renewAccessToken()).resolves.toBe('refused');
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(tokenCalls);
+  // A session that cannot renew is not yet expired: only a refused request is.
+  expect(isSessionExpired()).toBe(false);
+  expect(getAccessToken()).not.toBe('');
+});
+
+test('the renewal window is the last sixty seconds of the access token (S5.2)', async () => {
+  setup();
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] }, exp: atSeconds(30) }));
+  expect(isAccessTokenExpiring()).toBe(true);
+
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] }, exp: atSeconds(300) }));
+  expect(isAccessTokenExpiring()).toBe(false);
+
+  // No declared `exp` and no lifetime: this client cannot prove the expiry, so it
+  // does not invent one. The 401 path still renews.
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] } }));
+  expect(isAccessTokenExpiring()).toBe(false);
+
+  // The token endpoint's own lifetime is used when the payload carries no `exp`.
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] } }), 'refresh-token-3', 30);
+  expect(isAccessTokenExpiring()).toBe(true);
+});
+
+test('expiry travels on its own channel and the public snapshot keeps its form (S5.8)', async () => {
+  setup();
+  await connectRenewable();
+  const mounted = getSessionSnapshot();
+  const listener = vi.fn();
+  const unsubscribe = subscribeSessionExpiry(listener);
+
+  expireSession();
+
+  expect(isSessionExpired()).toBe(true);
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(getAccessToken()).toBe('');
+  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBeNull();
+  // The workspace mount gate reads this object: it is unchanged, so the view stays
+  // mounted with the data it already loaded.
+  expect(getSessionSnapshot()).toEqual(mounted);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+
+  // Idempotent: a second failed request changes nothing and wakes nobody.
+  expireSession();
+  expect(listener).toHaveBeenCalledTimes(1);
+  unsubscribe();
+});
+
+test('an expired session renews nothing until the operator signs in again (S5.6)', async () => {
+  setup();
+  await connectRenewable();
+  expireSession();
+  const calls = fetchStub.calls.length;
+
+  await expect(renewAccessToken()).resolves.toBe('stale');
+  expect(fetchStub.calls.length).toBe(calls);
+
+  // A fresh login is the only thing that clears the fact and re-enables renewal.
+  const fresh = jwt({ realm_access: { roles: ['viewer'] }, sub: 'again' });
+  await connectRenewable(fresh, 'refresh-token-9');
+  expect(isSessionExpired()).toBe(false);
+  const pending = renewAccessToken();
+  await flush();
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  fetchStub.answer(TOKEN_URL, { access_token: fresh });
+  await expect(pending).resolves.toBe('renewed');
+});
+
+test('logout and a completed login clear the expiry channel (S5.8)', async () => {
+  setup();
+  await connectRenewable();
+  expireSession();
+  const listener = vi.fn();
+  const unsubscribe = subscribeSessionExpiry(listener);
+
+  resetSession();
+  expect(isSessionExpired()).toBe(false);
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBeNull();
+
+  await connectRenewable();
+  expireSession();
+  expect(isSessionExpired()).toBe(true);
+  await connectRenewable(jwt({ realm_access: { roles: ['viewer'] } }), 'refresh-token-4');
+  expect(isSessionExpired()).toBe(false);
+  unsubscribe();
+});
+
 test('the callback is in flight as signing-in, and a refused exchange ends as login-failed', async () => {
   setup();
   seedTransaction();

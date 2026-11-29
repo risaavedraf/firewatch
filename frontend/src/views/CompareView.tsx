@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { idleCopy, rejectedSessionCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { Chip, DataList, PanelHeading, UnimplementedNote, type ChipTone } from '../components/ui';
 import {
@@ -125,7 +125,7 @@ function failureMessage(failure: Failure, action: string): string {
     return `La API denegó el permiso para ${action} (${detail}). El servidor decide los permisos; solicita acceso a un administrador.`;
   }
   if (failure.kind === 'unauthorized') {
-    return rejectedSessionCopy();
+    return SESSION_EXPIRED;
   }
   if (failure.kind === 'malformed') {
     return `La API no devolvió una comparación utilizable (${detail}); no se muestran valores parciales ni inventados.`;
@@ -395,8 +395,8 @@ export function CompareView() {
           <PanelHeading eyebrow="SELECCIÓN" title="Elige 2 o 3 zonas" />
 
           <p className="panel-note">
-            Una sola llamada a <code>/v1/risk/compare</code> compara dos o tres zonas en riesgo, variables e historial.
-            La ventana es la del tope del endpoint, {windowText} para la granularidad elegida, y no se interpolan
+            Una sola consulta compara dos o tres zonas en riesgo, variables e historial. La ventana es la del tope del
+            servicio, {windowText} para la granularidad elegida, y no se interpolan
             intervalos ni se rellenan huecos. El orden elegido es el orden de la comparación.
           </p>
 

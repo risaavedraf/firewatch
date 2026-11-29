@@ -1110,10 +1110,10 @@ export function AerialMap3D({
         >
           <title id="map-title">Mapa aéreo 3D de las comunas de la Región de Valparaíso</title>
           <desc id="map-desc">
-            Cada comuna se dibuja con la geometría servida por /v1/risk/zones, proyectada por una cámara 3D que gira,
-            inclina y acerca. El relieve y el sombreado son ilustrativos: no son un DEM ni una medición del terreno. Cada
-            comuna con un lote publicado conserva su color según el último lote de esa zona; el relieve topográfico oscuro
-            significa que esa comuna no tiene lote publicado.
+            Cada comuna se dibuja con la geometría del catálogo de zonas analizadas que sirve el servicio, proyectada
+            por una cámara 3D que gira, inclina y acerca. El relieve y el sombreado son ilustrativos: no son un DEM ni
+            una medición del terreno. Cada comuna con un lote publicado conserva su color según el último lote de esa
+            zona; el relieve topográfico oscuro significa que esa comuna no tiene lote publicado.
           </desc>
           <g className="zone-layer">{ordered.map(commune => renderShape(commune, commune.shape.code))}</g>
           {mainland !== null && labels.length > 0 ? (

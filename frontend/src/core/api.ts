@@ -62,7 +62,8 @@ import {
   VEGETATION_SOURCE_LABEL,
 } from '../types/api';
 
-import { getAccessToken, resetSession } from './session';
+import { authorizedRequest } from './authorized-request';
+import { getAccessToken } from './session';
 
 export type FailureKind = 'unavailable' | 'unauthorized' | 'forbidden' | 'malformed' | 'missing';
 
@@ -266,7 +267,7 @@ async function requestJson(
 ): Promise<TransportResult> {
   const lane = laneKey(kind, request.lane);
   const sequence = nextSequence(lane);
-  const token = getAccessToken();
+  const authenticated = request.authenticated !== false;
   const controller = new AbortController();
   let stop: 'none' | 'aborted' | 'deadline' = 'none';
   const stopReason = (): 'none' | 'aborted' | 'deadline' => stop;
@@ -282,32 +283,41 @@ async function requestJson(
     stop = 'deadline';
     controller.abort();
   }, DEFAULT_DEADLINE_MS);
+  // Supersession keeps its old rule: the lane's sequence AND the bearer the session
+  // holds. An unauthenticated probe carries no bearer, so only its lane is compared.
+  const superseded = (bearer: string): boolean =>
+    isSuperseded(lane, sequence, authenticated ? bearer : getAccessToken());
   try {
-    const headers: Record<string, string> = { ...(request.headers ?? {}) };
-    if (request.authenticated !== false) headers.Authorization = `Bearer ${token}`;
-    const response = await abortable(
-      fetch(url, {
-        method: request.method ?? 'GET',
-        body: request.body,
-        headers,
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: controller.signal,
-      }),
-      controller.signal,
-    );
-    // Supersession is checked BEFORE the status: a superseded 401 must not reset
-    // the session of the selection that replaced it.
-    if (isSuperseded(lane, sequence, token)) {
+    // The expiry decision — renew, retry once, or expire — lives in the shared
+    // transport, not here (S5.7). This layer only maps the answer.
+    const authorized = await authorizedRequest({
+      url,
+      method: request.method,
+      body: request.body,
+      headers: request.headers,
+      signal: controller.signal,
+      authenticated,
+      // A lane that already has a newer request must not spend a renewal on the
+      // answer it has superseded.
+      shouldRenew: (bearer) => !isSuperseded(lane, sequence, bearer),
+    });
+    if (authorized.state === 'expired') {
+      // The renewal could not happen: the session is expired and no request was
+      // sent. The refusal is reported with no status, so the expired flow shows no
+      // code (S5.4).
+      return { state: 'failed', failure: failureSpec('unauthorized', 'unauthorized') };
+    }
+    const { response, token, expired } = authorized.answer;
+    // Supersession is checked BEFORE the status: a superseded 401 must not be
+    // reported as the answer of the selection that replaced it. An expired refusal
+    // is already the session's own outcome, so it is reported to the caller.
+    if (!expired && superseded(token)) {
       return { state: 'failed', failure: failureSpec('unavailable', 'superseded') };
     }
     const requestId = response.headers.get('X-Request-ID') ?? '';
     if (response.status === 401) {
-      // The 401 still lowers the token (S6). The reason is `'rejected'` only
-      // when this request actually carried a non-empty bearer: a tokenless 401
-      // is not evidence that a token was refused (S3).
-      const sentBearer = request.authenticated !== false && token !== '';
-      resetSession(sentBearer ? 'rejected' : null);
+      // The refusal is stated; the session was renewed or expired by the transport,
+      // never closed here.
       return { state: 'failed', failure: failureSpec('unauthorized', 'unauthorized', 401, requestId) };
     }
     if (response.status === 403) {
@@ -316,7 +326,7 @@ async function requestJson(
     }
     if (response.status === 204) return { state: 'empty', status: 204, requestId };
     const body = await abortable(readJson(response), controller.signal);
-    if (isSuperseded(lane, sequence, token)) {
+    if (superseded(token)) {
       return { state: 'failed', failure: failureSpec('unavailable', 'superseded') };
     }
     if (body === jsonFailure) {

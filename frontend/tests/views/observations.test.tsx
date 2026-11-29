@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
-import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
+import { SESSION_EXPIRED } from '../../src/app/sessionCopy';
+import { SessionExpiryNotice } from '../../src/components/SessionExpiryNotice';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import { ObservationsView } from '../../src/views/ObservationsView';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -35,11 +37,15 @@ function setup(): void {
   resetSession();
 }
 
-async function connect(token: string): Promise<void> {
+async function connect(token: string, refresh = ''): Promise<void> {
   storageStub.storage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'verifier' }));
   const login = completeLogin('?code=code-1&state=s');
   await flush();
-  fetchStub.answer(TOKEN_URL, { access_token: token, id_token: 'id-token' });
+  fetchStub.answer(TOKEN_URL, {
+    access_token: token,
+    id_token: 'id-token',
+    ...(refresh === '' ? {} : { refresh_token: refresh }),
+  });
   await login;
   fetchStub.calls.length = 0;
 }
@@ -116,8 +122,8 @@ function optionLabels(id: string): string[] {
   return [...document.querySelectorAll(`#${id} option`)].map(option => option.textContent ?? '');
 }
 
-async function mountSignedIn(token = ADMIN_TOKEN): Promise<void> {
-  await connect(token);
+async function mountSignedIn(token = ADMIN_TOKEN, refresh = ''): Promise<void> {
+  await connect(token, refresh);
   render(<ObservationsView />);
 }
 
@@ -166,7 +172,7 @@ test('the view carries its own identifiers and offers nothing before a session e
   // No session, no request: the page does not read anything it cannot attribute.
   expect(fetchStub.calls).toHaveLength(0);
   expect(text('observations-badge')).toBe('SIN CONSULTAR');
-  expect(text('observations-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('observations-status')).toMatch(/inicia sesión para consultar las observaciones de campo/i);
   expect((document.getElementById('observation-submit') as HTMLButtonElement).disabled).toBe(true);
   expect(document.getElementById('observation-rows')?.querySelectorAll('li')).toHaveLength(0);
 });
@@ -388,7 +394,7 @@ test('a closed session empties the persisted list and the form draft', async () 
   expect(value('observation-zone')).toBe('');
   expect(value('observation-type')).toBe('');
   expect(value('observation-description')).toBe('');
-  expect(text('observations-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('observations-status')).toMatch(/inicia sesión para consultar las observaciones de campo/i);
 });
 
 test('a 403 on the list is a stated permission denial with its request id and no rows', async () => {
@@ -414,15 +420,45 @@ test('a 503 storage failure is named with its code instead of being repaired wit
   expect(document.getElementById('observation-rows')?.querySelectorAll('li')).toHaveLength(0);
 });
 
-test('a 401 on the list closes the session and says the token was rejected', async () => {
-  await mountSignedIn();
+// S5 — a refusal renews once; a refused renewal expires the session and the view
+// stays mounted with its own state instead of being replaced by the sign-in screen.
+test('a 401 renews once, expires the session and keeps the view mounted (S5.1, S5.3)', async () => {
+  await connect(ADMIN_TOKEN, 'refresh-token-1');
+  render(
+    <>
+      <SessionExpiryNotice />
+      <ObservationsView />
+    </>,
+  );
   await answer(ZONES_URL, 'GET', zonesFixture());
-  await answer(OBSERVATIONS_URL, 'GET', { code: 'unauthorized' }, 401, 'req-401');
+  await answer(OBSERVATIONS_URL, 'GET', [observationFixture()]);
+  expect(document.getElementById('observation-rows')?.querySelectorAll('li')).toHaveLength(1);
 
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(text('observations-status')).toMatch(/rechazó el token/i);
-  expect(text('observations-status')).toMatch(/req-401/);
-  expect((document.getElementById('observation-submit') as HTMLButtonElement).disabled).toBe(true);
+  // The next authenticated read is refused: the filter's re-read.
+  fireEvent.change(document.getElementById('observation-filter') as HTMLSelectElement, {
+    target: { value: 'quema' },
+  });
+  await answer(`${OBSERVATIONS_URL}?type=quema`, 'GET', { code: 'unauthorized' }, 401, 'req-401');
+  // Exactly one renewal, refused: no retry is sent.
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  await act(async () => {
+    fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
+    await flush();
+  });
+  await waitFor(() => expect(isSessionExpired()).toBe(true));
+  // The unfiltered read and its filtered re-read: exactly two list requests, and no
+  // third one for the refusal.
+  expect(
+    fetchStub.calls.filter(call => call.url === OBSERVATIONS_URL || call.url === `${OBSERVATIONS_URL}?type=quema`),
+  ).toHaveLength(2);
+
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('observations')).toBeInTheDocument();
+  const notice = document.querySelector('[role="alert"]');
+  expect(notice?.textContent).toContain(SESSION_EXPIRED);
+  const shown = text('observations-status');
+  expect(shown).not.toMatch(/rechazó el token/i);
+  expect(shown).not.toMatch(/\b401\b/);
 });
 
 test('a viewer reads the list but cannot submit the form', async () => {

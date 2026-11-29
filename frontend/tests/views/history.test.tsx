@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { clearZoneState, selectZone } from '../../src/app/store';
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { historySeries, type HistoryGranularity } from '../../src/core/api';
-import { completeLogin, resetSession } from '../../src/core/session';
+import { completeLogin, isSessionExpired, resetSession } from '../../src/core/session';
 import type { RiskBatch } from '../../src/types/api';
 import { HistoryView } from '../../src/views/HistoryView';
 
@@ -196,7 +196,7 @@ test('without a session the panel asks to connect and issues no read', () => {
   render(<HistoryView />);
 
   expect(fetchStub.callsFor(HISTORY_URL)).toHaveLength(0);
-  expect(state()).toHaveTextContent('Conecta un token autorizado para consultar el historial.');
+  expect(state()).toHaveTextContent('Inicia sesión para consultar el historial.');
 });
 
 test('signed in without a selected zone the panel asks for one and issues no read', async () => {
@@ -381,7 +381,7 @@ test('a 403 read is stated as a denied permission, never as missing data', async
   fetchStub.answer(HISTORY_URL, { code: 'forbidden' }, 403);
   await waitFor(() => expect(state()).toHaveTextContent(/permiso/i));
 
-  expect(state().textContent).toContain('403');
+  expect(state().textContent).not.toMatch(/\b403\b/);
   expect(state().textContent).not.toMatch(/vac[ií]o/i);
   expect(tbody().children).toHaveLength(0);
   expect(count()).toBe('—');
@@ -420,7 +420,7 @@ test('logout clears the rows and returns the panel to the connect state', async 
   await waitFor(() => expect(count()).toBe('1'));
 
   resetSession();
-  await waitFor(() => expect(state()).toHaveTextContent('Conecta un token autorizado para consultar el historial.'));
+  await waitFor(() => expect(state()).toHaveTextContent('Inicia sesión para consultar el historial.'));
   expect(tbody().children).toHaveLength(0);
   expect(count()).toBe('—');
 });
@@ -461,7 +461,7 @@ test('the history panel carries has-rows exactly when the read returned rows', a
   expect(panel()).not.toHaveClass('has-rows');
 
   resetSession();
-  await waitFor(() => expect(state()).toHaveTextContent('Conecta un token autorizado para consultar el historial.'));
+  await waitFor(() => expect(state()).toHaveTextContent('Inicia sesión para consultar el historial.'));
   expect(panel()).not.toHaveClass('has-rows');
 });
 
@@ -500,7 +500,7 @@ test('the export is an accessible control that states its scope and reads nothin
   expect(button).not.toHaveAttribute('aria-busy');
   expect(button).toHaveAttribute('aria-describedby', 'history-csv-note');
   const note = document.getElementById('history-csv-note') as HTMLElement;
-  expect(note).toHaveTextContent(/history\.csv/);
+  expect(note).toHaveTextContent(/tal como lo devuelve el servicio/);
   expect(note).toHaveTextContent(/sin aplicar la búsqueda ni el filtro de estado/i);
   expect(note).toHaveTextContent(/no se recodifica/i);
   expect(csvStatus()).toHaveTextContent('Listo para descargar el historial de la zona 05102.');
@@ -665,7 +665,8 @@ test('a denied export is stated as a permission denial and saves nothing', async
   csv.answer('{"code":"forbidden"}', { status: 403, contentType: 'application/json' });
 
   await waitFor(() => expect(csvStatus()).toHaveTextContent(/permiso/i));
-  expect(csvStatus()).toHaveTextContent('403');
+  expect(csvStatus()).toHaveTextContent(/permiso/i);
+  expect(csvStatus()).not.toHaveTextContent('403');
   expect(csvStatus()).toHaveTextContent(/no se descargó ningún archivo/i);
   expect(download.createObjectURL).not.toHaveBeenCalled();
   expect(download.names).toHaveLength(0);
@@ -695,7 +696,10 @@ test('an unavailable export is stated with its status and saves nothing', async 
   expect(tbody().children).toHaveLength(1);
 });
 
-test('a 401 during the export lowers the session and downloads nothing', async () => {
+// S5.7 — the export states its refusal and downloads nothing; the session is
+// expired by the shared transport, so the panel stays mounted instead of returning
+// to its connect state.
+test('a 401 during the export expires the session and downloads nothing (S5.7)', async () => {
   const { fetchStub } = await connect();
   const csv = serveCsv(fetchStub);
   const download = captureDownloads();
@@ -709,14 +713,16 @@ test('a 401 during the export lowers the session and downloads nothing', async (
   fireEvent.click(downloadButton());
   csv.answer('{"code":"unauthorized"}', { status: 401, contentType: 'application/json' });
 
-  // The session unit owns the copy: the panel returns to its connect state and
-  // the export's own state is dropped with the session it belonged to.
-  await waitFor(() => expect(state()).toHaveTextContent(/rechazó el token \(401\)/i));
-  expect(state()).toHaveTextContent(/conecta nuevamente un token autorizado/i);
+  // The export's own state names the refusal and no bytes are saved; the rows of
+  // the table are still the ones the session already had.
+  await waitFor(() => expect(csvStatus()).toHaveTextContent(/sesión expiró/i));
+  expect(csvStatus()).toHaveTextContent(/no se descargó ningún archivo/i);
   expect(download.createObjectURL).not.toHaveBeenCalled();
   expect(download.names).toHaveLength(0);
-  expect(downloadButton()).toBeDisabled();
-  expect(csvStatus()).toHaveTextContent('La descarga necesita una sesión autorizada; no se solicitó nada.');
+  expect(tbody().children).toHaveLength(1);
+  // The refusal settles the session as an expiry: the workspace is not unmounted.
+  expect(isSessionExpired()).toBe(true);
+  expect(document.getElementById('history')).toBeInTheDocument();
 });
 
 test('a refused browser save is stated and never reported as a download', async () => {
@@ -869,7 +875,7 @@ test('logging out while the export is in flight discards it', async () => {
 
   fireEvent.click(downloadButton());
   resetSession();
-  await waitFor(() => expect(state()).toHaveTextContent('Conecta un token autorizado para consultar el historial.'));
+  await waitFor(() => expect(state()).toHaveTextContent('Inicia sesión para consultar el historial.'));
 
   csv.answer(`${CSV_HEADER}\n`);
   await flush();
@@ -1180,7 +1186,7 @@ test('without a session the series asks to connect and issues no read (S3)', asy
   await flush();
 
   expect(series.calls).toHaveLength(0);
-  expect(state()).toHaveTextContent('Conecta un token autorizado para consultar la serie de todas las zonas.');
+  expect(state()).toHaveTextContent('Inicia sesión para consultar la serie de todas las zonas.');
   expect(seriesList()).toBeNull();
 });
 
@@ -1547,7 +1553,7 @@ test('the export block names the served document instead of previewing one (T5)'
   expect(block, 'the export block is missing').not.toBeNull();
   if (block === null) return;
   expect(block.querySelector('#history-export-title')?.textContent).toBe('Descarga del historial de la zona');
-  expect(block).toHaveTextContent('/v1/risk/history.csv');
+  expect(block).toHaveTextContent('Archivo CSV del servidor para la zona seleccionada');
   expect(block).toHaveTextContent('risk-history-05102.csv');
   expect(block).toHaveTextContent(`La zona ${ZONE}, sin la búsqueda ni el filtro de estado de la tabla`);
   // The board's copy about absence applies to the real document: a zone with no

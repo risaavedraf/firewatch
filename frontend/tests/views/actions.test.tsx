@@ -5,7 +5,9 @@ import { act, render, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
-import { completeLogin, getSessionSnapshot, resetSession, subscribeSessionGeneration } from '../../src/core/session';
+import { SESSION_EXPIRED } from '../../src/app/sessionCopy';
+import { SessionExpiryNotice } from '../../src/components/SessionExpiryNotice';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession, subscribeSessionGeneration } from '../../src/core/session';
 import { ActionsView } from '../../src/views/ActionsView';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
@@ -42,11 +44,15 @@ function setup(): void {
   resetSession();
 }
 
-async function connect(token: string): Promise<void> {
+async function connect(token: string, refresh = ''): Promise<void> {
   storageStub.storage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'verifier' }));
   const login = completeLogin('?code=code-1&state=s');
   await flush();
-  fetchStub.answer(TOKEN_URL, { access_token: token, id_token: 'id-token' });
+  fetchStub.answer(TOKEN_URL, {
+    access_token: token,
+    id_token: 'id-token',
+    ...(refresh === '' ? {} : { refresh_token: refresh }),
+  });
   await login;
   fetchStub.calls.length = 0;
 }
@@ -188,7 +194,7 @@ test('the view carries its own identifiers and offers nothing before a session e
   }
   expect(fetchStub.calls).toHaveLength(0);
   expect(text('actions-badge')).toBe('SIN CONSULTAR');
-  expect(text('actions-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('actions-status')).toMatch(/inicia sesión para listar las acciones preventivas/i);
   expect(document.getElementById('actions-rows')?.querySelectorAll('tr')).toHaveLength(0);
   // The creation control exists but is disabled: the server, not a hidden panel,
   // is what decides.
@@ -212,6 +218,48 @@ test('a signed-in admin reads the list with only the filters that are set', asyn
   expect(rows[1]).toHaveTextContent('En curso');
   expect(text('actions-badge')).toBe('LEÍDO');
   expect((document.getElementById('create-action') as HTMLButtonElement).disabled).toBe(false);
+});
+
+// S10.1 / T9 — the page's own prose speaks product words. Three of its states used to
+// name the route it reads (the list, the detail and the empty read) and the role
+// notes used to say what "your token declares": the reader gets the meaning — how
+// many rows came back, where they came from, what the role allows — not the wire.
+test('the page prose names no internal route and no token in any of its own states (S10.1)', async () => {
+  await connect(ADMIN_TOKEN);
+  render(<ActionsView />);
+  await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(1));
+
+  const ownProse = (): string =>
+    [text('actions-role-note'), document.getElementById('actions-empty')?.textContent ?? ''].join(' \n ');
+
+  // Signed in and still reading: the role note is the page's own sentence, and it
+  // still states the role — the guarantee the note was written for does not move.
+  expect(text('actions-role-note')).toMatch(/declara el rol admin/i);
+  expect(ownProse()).not.toMatch(/\btoken\b/i);
+  expect(ownProse()).not.toMatch(/\/v1\//);
+
+  // A read with rows reports the count without naming where it came from.
+  await answerList([actionFixture()]);
+  expect(text('actions-status')).toMatch(/\(1\)/);
+  expect(text('actions-status')).not.toMatch(/\/v1\//);
+  expect(text('actions-status')).not.toMatch(/\btoken\b/i);
+
+  // The detail read reports its history without naming the route either.
+  await userEvent.click(document.querySelector('[data-action-id="action-1"]') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(`${ACTIONS_URL}/action-1`)).toHaveLength(1));
+  await answerDetail(detailFixture());
+  expect(text('action-detail-status')).toMatch(/2 movimiento\(s\)/);
+  expect(text('action-detail-status')).not.toMatch(/\/v1\//);
+
+  // An empty read explains itself in the same words: a fresh read of the list, this
+  // time with no rows.
+  await userEvent.click(document.getElementById('actions-refresh') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(2));
+  await answerList([]);
+  const empty = document.getElementById('actions-empty');
+  expect(empty, 'the empty read card is missing').not.toBeNull();
+  expect(empty?.textContent ?? '').not.toMatch(/\/v1\//);
+  expect(empty?.textContent ?? '').not.toMatch(/\btoken\b/i);
 });
 
 test('opening an action reads its detail and renders the history row by row', async () => {
@@ -734,10 +782,10 @@ test('a submit that starts after the instance moved sends nothing at all', async
 
 // ── A directory refusal belongs to the instance that issued it ────────────
 //
-// The refusal that closed the instance is not this panel's result to publish: the
-// ownership check runs before any view effect, so a 401 from a request whose
-// session is gone leaves the page as the closed session left it.
-test('a directory 401 is not published as the notice of a session that did not issue it', async () => {
+// S5 — the refusal no longer closes the session; it expires it. The panel keeps the
+// rows it already read, and the refusal is never published as an internal notice:
+// the outcome is stated by the notice above the workspace, with the product copy.
+test('a directory refusal expires the session without publishing an internal refusal (S5)', async () => {
   await connect(ADMIN_TOKEN);
   render(<ActionsView />);
   await waitFor(() => expect(fetchStub.callsFor(USERS_URL)).toHaveLength(1));
@@ -748,10 +796,12 @@ test('a directory 401 is not published as the notice of a session that did not i
     await flush();
   });
 
-  // The transport closed the session, which is the only visible consequence.
-  expect(getSessionSnapshot().status).toBe('signed-out');
-  expect(text('actions-badge')).toBe('SIN CONSULTAR');
-  expect(text('actions-notice')).toBe('');
+  // The transport expired the session, and the panel is the same panel.
+  expect(isSessionExpired()).toBe(true);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('actions')).toBeInTheDocument();
+  expect(text('actions-notice')).not.toMatch(/rechazó el token/i);
+  expect(text('actions-notice')).not.toMatch(/\b401\b/);
 });
 
 // ── The shared write interlock survives a session replacement ─────────────
@@ -942,14 +992,104 @@ test('a 403 on the list is stated as a permission denial with its request id', a
   expect(text('create-action')).not.toBe('');
 });
 
-test('a 401 is rendered with its request id and closes the session', async () => {
-  await connect(ADMIN_TOKEN);
-  render(<ActionsView />);
+// S5 — a refusal renews once; when the renewal is refused the session expires and
+// the view keeps everything it had already loaded.
+test('a 401 renews once and expires the session without unmounting the view (S5.1, S5.3)', async () => {
+  await connect(ADMIN_TOKEN, 'refresh-token-1');
+  render(
+    <>
+      <SessionExpiryNotice />
+      <ActionsView />
+    </>,
+  );
   await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(1));
-  await answerList({ code: 'unauthorized' }, 401, 'req-401');
+  await answerList([actionFixture(), actionFixture({ id: 'action-2', title: 'Charla vecinal' })]);
+  expect(document.querySelectorAll('#actions-rows tr')).toHaveLength(2);
 
-  expect(getSessionSnapshot()).toEqual({ status: 'signed-out', roles: null, reason: 'rejected' });
-  expect(text('actions-notice') || text('actions-status')).toMatch(/req-401/);
+  // Opening the detail is an ordinary authenticated read; it is refused.
+  await userEvent.click(document.querySelector('[data-action-id="action-1"]') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(`${ACTIONS_URL}/action-1`)).toHaveLength(1));
+  await act(async () => {
+    fetchStub.answer(`${ACTIONS_URL}/action-1`, { code: 'unauthorized' }, 401, 'req-401');
+    await flush();
+  });
+  // Exactly one renewal, and the token endpoint refused it: no retry is sent.
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+  await act(async () => {
+    fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
+    await flush();
+  });
+  await waitFor(() => expect(isSessionExpired()).toBe(true));
+  expect(fetchStub.callsFor(`${ACTIONS_URL}/action-1`)).toHaveLength(1);
+
+  // The workspace mount gate did not move, the rows are still there, and the
+  // product sentence is the one on screen.
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(document.getElementById('actions')).toBeInTheDocument();
+  expect(document.querySelectorAll('#actions-rows tr')).toHaveLength(2);
+  const notice = document.querySelector('[role="alert"]');
+  expect(notice).not.toBeNull();
+  expect(notice?.textContent).toContain(SESSION_EXPIRED);
+  expect(
+    (notice as Node).compareDocumentPosition(document.getElementById('actions') as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).not.toBe(0);
+  const shown = text('actions-notice') || text('actions-status');
+  expect(shown).not.toMatch(/rechazó el token/i);
+  expect(shown).not.toMatch(/\b401\b/);
+});
+
+// S5.3 — the expiry keeps what the workspace already loaded, and the actions
+// directory is part of it. The renewal failing is not another instance: the rows
+// the identity provider served and the responsible the operator chose are still
+// this session's, so they stay on screen under the alert that explains the expiry.
+test('a failed renewal keeps the directory and the chosen assignee the session already read (S5.3)', async () => {
+  await connect(ADMIN_TOKEN, 'refresh-token-1');
+  render(
+    <>
+      <SessionExpiryNotice />
+      <ActionsView />
+    </>,
+  );
+  await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(1));
+  await waitFor(() => expect(fetchStub.callsFor(USERS_URL)).toHaveLength(1));
+  await answerList([actionFixture(), actionFixture({ id: 'action-2', title: 'Charla vecinal' })]);
+  await answerUsers(DIRECTORY);
+  expect(text('create-assignee-status')).toMatch(/2 usuario/);
+  await userEvent.selectOptions(assigneeSelect(), USER_REVIEWER);
+
+  // The state the expiry must preserve: the two directory rows, one of them
+  // chosen, over the two actions this session read.
+  expect(optionValues()).toEqual(['', USER_ADMIN, USER_REVIEWER]);
+  expect(assigneeSelect().value).toBe(USER_REVIEWER);
+  expect(text('create-assignee-status')).toMatch(/Se asignaría a Revisor del Directorio/);
+  expect(document.querySelectorAll('#actions-rows tr')).toHaveLength(2);
+
+  // An ordinary authenticated read is refused; the one renewal behind it is
+  // refused too, so the session expires.
+  await userEvent.click(document.querySelector('[data-action-id="action-1"]') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(`${ACTIONS_URL}/action-1`)).toHaveLength(1));
+  await act(async () => {
+    fetchStub.answer(`${ACTIONS_URL}/action-1`, { code: 'unauthorized' }, 401, 'req-401');
+    await flush();
+  });
+  await act(async () => {
+    fetchStub.answer(TOKEN_URL, { error: 'invalid_grant' }, 400);
+    await flush();
+  });
+  await waitFor(() => expect(isSessionExpired()).toBe(true));
+
+  // S5.3: the workspace stays mounted with the data it already loaded — the same
+  // directory, the same chosen responsible, the same rows — and no read of the
+  // directory is spent on a session that can no longer make it.
+  expect(document.getElementById('actions')).toBeInTheDocument();
+  expect(optionValues()).toEqual(['', USER_ADMIN, USER_REVIEWER]);
+  expect(assigneeSelect().value).toBe(USER_REVIEWER);
+  expect(text('create-assignee-status')).toMatch(/Se asignaría a Revisor del Directorio/);
+  expect(document.querySelectorAll('#actions-rows tr')).toHaveLength(2);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  expect(fetchStub.callsFor(USERS_URL)).toHaveLength(1);
+  // The way out is stated above the workspace, in the glossary's sentence.
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(SESSION_EXPIRED);
 });
 
 test('a malformed list fails closed instead of showing partial rows', async () => {
@@ -1018,7 +1158,7 @@ test('logout clears the list, the detail, the form and the notice', async () => 
   expect(document.getElementById('action-detail')).toBeNull();
   expect((document.getElementById('create-title') as HTMLInputElement).value).toBe('');
   expect(text('actions-notice')).toBe('');
-  expect(text('actions-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('actions-status')).toMatch(/inicia sesión para listar las acciones preventivas/i);
 });
 
 // V1-U-04 — the directory is authenticated data read under one session. Nothing
@@ -1081,7 +1221,10 @@ test('an unfiltered empty read is a designed state and offers no reset that woul
   expect(card).not.toBeNull();
   expect(card).toHaveClass('field-state');
   expect(card).toHaveTextContent(/el servicio no devolvió acciones preventivas/i);
-  expect(card).toHaveTextContent(/\/v1\/prevention\/actions/);
+  // T9 / S10.1 — the card says what the read means for the reader, not the route it
+  // was issued against.
+  expect(card).toHaveTextContent(/La consulta de acciones preventivas se completó sin filas/i);
+  expect(card).not.toHaveTextContent(/\/v1\//);
   // The empty queue is not the filtered queue: the reset belongs to the filter.
   expect(document.getElementById('actions-clear-filters')).toBeNull();
   expect(document.getElementById('actions-filter-empty')).toBeNull();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from 'react';
 
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, sessionExpiredCopy } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { FieldStateCard } from '../components/field-work/FieldStateCard';
 import { PanelHeading, StatusCopy, TableWrap } from '../components/ui';
@@ -86,7 +86,7 @@ interface DetailState {
 const IDLE_LIST: ListState = {
   phase: 'unconsulted',
   badge: 'SIN CONSULTAR',
-  message: 'Conecta un token autorizado para consultar las acciones preventivas.',
+  message: 'Inicia sesión para consultar las acciones preventivas.',
   actions: [],
 };
 
@@ -288,7 +288,8 @@ function failureMessage(failure: Failure, action: string): string {
     return `La API denegó el permiso para ${action} (${detail}). Solicita acceso a un administrador.`;
   }
   if (failure.kind === 'unauthorized') {
-    return `La API rechazó el token (${detail}). La sesión se cerró; conecta nuevamente un token autorizado.`;
+    // S5.4 — the expired flow states the outcome, never the internal refusal.
+    return sessionExpiredCopy();
   }
   if (failure.status === 409) {
     return `La API rechazó la transición (${detail}). La acción no cambió de estado.`;
@@ -318,7 +319,7 @@ function listFromOutcome(outcome: Outcome<PreventiveAction[]>): ListState {
     return {
       phase: 'read',
       badge: 'LEÍDO',
-      message: `Acciones preventivas devueltas por /v1/prevention/actions (${outcome.data.length}).`,
+      message: `Acciones preventivas que devolvió el servicio (${outcome.data.length}).`,
       actions: outcome.data,
     };
   }
@@ -333,7 +334,7 @@ function detailFromOutcome(outcome: Outcome<PreventiveActionDetail>): DetailStat
   if (outcome.ok) {
     return {
       phase: 'read',
-      message: `Detalle e historial devueltos por /v1/prevention/actions/{id}; ${outcome.data.history.length} movimiento(s) de historial.`,
+      message: `Detalle e historial de la acción consultada; ${outcome.data.history.length} movimiento(s) de historial.`,
       action: outcome.data,
     };
   }
@@ -938,20 +939,25 @@ export function ActionsView() {
   // The note explains the two halves of the ratified matrix (D-C) in the words the
   // page actually behaves by, and it never grants anything: the server decides.
   //
+  // S10.1 / T9 — the note states what the SESSION declares, never what a "token"
+  // carries: that word is internal vocabulary the reader cannot act on, and the fact
+  // the note exists to state is the role, not the bearer. The page still says it does
+  // not verify the session and that the server is the only authority.
+  //
   // The `analista` case has its own sentence on purpose. It is tactical but not
-  // administrative, so it must not inherit the `viewer` text: saying «tu token
+  // administrative, so it must not inherit the `viewer` text: saying «tu sesión
   // declara el rol viewer» to an analista would be false, and calling the page
   // read-only to the one role it was added for would hide the controls the server
   // would accept.
   const roleNote = !signedIn
-    ? 'Conecta una sesión para operar: la página no concede permisos.'
+    ? 'Inicia sesión para operar: la página no concede permisos.'
     : admin
-      ? 'Tu token declara el rol admin, así que esta página ofrece el alta, la evidencia, las observaciones y todas las transiciones de la máquina de estados, incluida la revisión final de evidencia y la cancelación. La firma del token no se verifica aquí: el servidor sigue siendo la única autoridad y su respuesta se muestra tal cual.'
+      ? 'Tu sesión declara el rol admin, así que esta página ofrece el alta, la evidencia, las observaciones y todas las transiciones de la máquina de estados, incluida la revisión final de evidencia y la cancelación. La página no verifica la sesión: el servidor sigue siendo la única autoridad y su respuesta se muestra tal cual.'
       : session.roles === null
-        ? 'Tu token no declara un rol utilizable, así que el alta y las transiciones quedan deshabilitadas. La página no supone ningún permiso: solicita un token con rol analista o admin. El servidor es la única autoridad y una negativa se mostraría tal cual.'
+        ? 'Tu sesión no declara un rol utilizable, así que el alta y las transiciones quedan deshabilitadas. La página no supone ningún permiso: pide a un administrador el rol analista o admin. El servidor es la única autoridad y una negativa se mostraría tal cual.'
         : tactical
-          ? 'Tu token declara el rol analista, así que esta página ofrece el alta y la asignación de acciones, la carga de evidencia, la solicitud de reevaluación y las transiciones tácticas de la máquina de estados: propuesta → asignada, asignada → en_curso, en_curso → enviada, en_curso → bloqueada, bloqueada → en_curso y devuelta → en_curso, que reabre una acción devuelta. La revisión final de evidencia —aprobar con aceptada o rechazar con devuelta— y la cancelación con cancelada requieren el rol admin, y esta página no las habilita para tu rol. La firma del token no se verifica aquí: el servidor sigue siendo la única autoridad y su respuesta se muestra tal cual.'
-          : 'Tu token declara el rol viewer, así que esta página queda en modo lectura: el alta de acciones, la evidencia, las observaciones y las transiciones requieren el rol analista o admin. La revisión final de evidencia (aceptada o devuelta) y la cancelación requieren el rol admin. La página no concede permisos: el servidor es la única autoridad y una negativa se mostraría tal cual.';
+          ? 'Tu sesión declara el rol analista, así que esta página ofrece el alta y la asignación de acciones, la carga de evidencia, la solicitud de reevaluación y las transiciones tácticas de la máquina de estados: propuesta → asignada, asignada → en_curso, en_curso → enviada, en_curso → bloqueada, bloqueada → en_curso y devuelta → en_curso, que reabre una acción devuelta. La revisión final de evidencia —aprobar con aceptada o rechazar con devuelta— y la cancelación con cancelada requieren el rol admin, y esta página no las habilita para tu rol. La página no verifica la sesión: el servidor sigue siendo la única autoridad y su respuesta se muestra tal cual.'
+          : 'Tu sesión declara el rol viewer, así que esta página queda en modo lectura: el alta de acciones, la evidencia, las observaciones y las transiciones requieren el rol analista o admin. La revisión final de evidencia (aceptada o devuelta) y la cancelación requieren el rol admin. La página no concede permisos: el servidor es la única autoridad y una negativa se mostraría tal cual.';
 
   return (
     <section className="view" id="actions" data-view="actions" aria-labelledby="actions-title">
@@ -1132,8 +1138,8 @@ export function ActionsView() {
             title="El servicio no devolvió acciones preventivas."
           >
             <p>
-              La lectura de <code>/v1/prevention/actions</code> se completó sin filas. La tabla no se rellena con
-              ejemplos: el alta crea la primera acción real y la lista se vuelve a leer del servicio.
+              La consulta de acciones preventivas se completó sin filas. La tabla no se rellena con ejemplos: el alta
+              crea la primera acción real y la lista se vuelve a leer del servicio.
             </p>
           </FieldStateCard>
         ) : null}

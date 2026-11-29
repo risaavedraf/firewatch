@@ -41,7 +41,8 @@ const PANEL_ID = 'product-nav-panel';
 
 // A modified or non-primary activation belongs to the browser: it opens the
 // destination elsewhere (a new tab, window or download) and leaves this document
-// exactly where it was. The menu must not treat it as a same-tab selection.
+// exactly where it was. A navigation this tab never made must not close the
+// reader's menu behind their back.
 function opensElsewhere(event: ReactMouseEvent<HTMLAnchorElement>): boolean {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
 }
@@ -64,14 +65,10 @@ export function ProductNav({ route }: { route: RouteDefinition }) {
   const panelRef = useRef<HTMLDivElement>(null);
   const activeRef = useRef<HTMLAnchorElement>(null);
   const navRef = useRef<HTMLElement>(null);
-  // The route this component last rendered, and whether the last navigation was
-  // chosen from this menu. Together they decide when a route change reveals the
-  // new current grouped destination and when it must not reopen a menu the reader
-  // closed.
-  const lastRouteId = useRef(route.id);
-  const selectedFromMenu = useRef(false);
-
-  const activeInDisclosure = groups.some(group => group.entries.some(entry => entry.id === route.id));
+  // The route this component last rendered. It is only a change detector: S8.1
+  // closes the panel on every route change, and a same-route re-render (the
+  // gateway probe settling, a parent's state moving) is not a route change.
+  const renderedRouteId = useRef(route.id);
 
   // The bar is sticky and in flow, and every rule that reserves it reads
   // `--product-nav-h`: the shell's height, the sticky sidebar top, the aerial rail
@@ -106,15 +103,22 @@ export function ProductNav({ route }: { route: RouteDefinition }) {
     };
   }, []);
 
+  // S8.1 — a route change closes the panel, whatever caused it: a destination
+  // chosen in the menu, a shortcut in the bar, Back/Forward, a link inside the
+  // view or an edited hash. The panel must never stay open over the screen the
+  // reader has just opened, so nothing here reopens it and nothing but the trigger
+  // opens it.
   useEffect(() => {
-    if (lastRouteId.current === route.id) return;
-    lastRouteId.current = route.id;
-    const fromMenu = selectedFromMenu.current;
-    selectedFromMenu.current = false;
-    // Back/Forward (or any hash change the menu did not cause) reveals the new
-    // current grouped destination. Choosing it from the menu closes the menu.
-    setOpen(fromMenu ? false : activeInDisclosure);
-  }, [route.id, activeInDisclosure]);
+    if (renderedRouteId.current === route.id) return;
+    renderedRouteId.current = route.id;
+    // Focus first, while the panel is still mounted: the focused row is about to
+    // become `hidden`, and a browser drops the focus of a hidden subtree to
+    // `<body>`. The trigger is the only place the reader's focus can honestly
+    // land.
+    const active = document.activeElement;
+    if (active !== null && panelRef.current?.contains(active) === true) buttonRef.current?.focus();
+    setOpen(false);
+  }, [route.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -139,7 +143,7 @@ export function ProductNav({ route }: { route: RouteDefinition }) {
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('pointerdown', onPointerDown);
     };
-  }, [open, route.id]);
+  }, [open]);
 
   return (
     <nav className="product-nav" ref={navRef} aria-label="Navegación del producto FireWatch">
@@ -162,71 +166,80 @@ export function ProductNav({ route }: { route: RouteDefinition }) {
         })}
       </ul>
 
-      <button
-        ref={buttonRef}
-        type="button"
-        className="product-nav__summary"
-        aria-expanded={open}
-        aria-controls={PANEL_ID}
-        onClick={() => setOpen(value => !value)}
-      >
-        <span>Más destinos</span>
-        <span className="product-nav__chevron" aria-hidden="true">
-          ▾
-        </span>
-      </button>
+      {/* S8.2 — the panel is anchored to this box, so the trigger's inline-end
+          edge is the panel's inline-end edge whatever the bar's contents are. */}
+      <div className="product-nav__disclosure">
+        <button
+          ref={buttonRef}
+          type="button"
+          className="product-nav__summary"
+          aria-expanded={open}
+          aria-controls={PANEL_ID}
+          onClick={() => setOpen(value => !value)}
+        >
+          <span>Más destinos</span>
+          <span className="product-nav__chevron" aria-hidden="true">
+            ▾
+          </span>
+        </button>
 
-      <div className="product-nav__panel" id={PANEL_ID} ref={panelRef} hidden={!open}>
-        <p className="product-nav__panel-title">Otras pantallas del producto</p>
-        <div className="product-nav__groups">
-          {groups.map(group => {
-            const titleId = groupId(group.group);
-            return (
-              <div className="product-nav__group" key={group.group}>
-                <p className="product-nav__group-title" id={titleId}>
-                  {group.group}
-                </p>
-                <ul className="product-nav__list" aria-labelledby={titleId}>
-                  {group.entries.map(entry => {
-                    const active = entry.id === route.id;
-                    return (
-                      <li key={entry.id}>
-                        <a
-                          id={`nav-${entry.id}`}
-                          ref={active ? activeRef : undefined}
-                          className="product-nav__item"
-                          href={entry.hash}
-                          aria-current={active ? 'page' : undefined}
-                          onClick={event => {
-                            // Modified and non-primary activations belong to the
-                            // browser: they must not arm the selection flag or
-                            // close this tab's panel, or a later Back/Forward
-                            // would look like a menu selection and hide the new
-                            // current destination.
-                            if (opensElsewhere(event)) return;
-                            // A plain menu selection is not a history change:
-                            // closing the panel keeps the destination unobscured.
-                            // Selecting the open route again does not arm the
-                            // flag, so a later Back/Forward still reveals it.
-                            if (entry.hash !== route.hash) selectedFromMenu.current = true;
-                            setOpen(false);
-                          }}
-                        >
-                          {entry.label}
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            );
-          })}
+        <div className="product-nav__panel" id={PANEL_ID} ref={panelRef} hidden={!open}>
+          <p className="product-nav__panel-title">Otras pantallas del producto</p>
+          <div className="product-nav__groups">
+            {groups.map(group => {
+              const titleId = groupId(group.group);
+              return (
+                <div className="product-nav__group" key={group.group}>
+                  <p className="product-nav__group-title" id={titleId}>
+                    {group.group}
+                  </p>
+                  <ul className="product-nav__list" aria-labelledby={titleId}>
+                    {group.entries.map(entry => {
+                      const active = entry.id === route.id;
+                      return (
+                        <li key={entry.id}>
+                          <a
+                            id={`nav-${entry.id}`}
+                            ref={active ? activeRef : undefined}
+                            className="product-nav__item"
+                            href={entry.hash}
+                            aria-current={active ? 'page' : undefined}
+                            onClick={event => {
+                              // Modified and non-primary activations belong to the
+                              // browser: they open the destination elsewhere and
+                              // must leave this tab's panel exactly as the reader
+                              // left it.
+                              if (opensElsewhere(event)) return;
+                              // A plain activation closes the panel on the way to
+                              // the destination, so the screen the reader chose is
+                              // never obscured. Focus moves to the trigger here,
+                              // before the row is hidden: otherwise the browser
+                              // would drop it to `<body>` with the closed panel.
+                              buttonRef.current?.focus();
+                              setOpen(false);
+                            }}
+                          >
+                            {entry.label}
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </div>
+          <p className="product-nav__note">Los accesos directos siguen visibles en la barra.</p>
         </div>
-        <p className="product-nav__note">Los accesos directos siguen visibles en la barra.</p>
       </div>
 
-      <p className="product-nav__where" aria-live="polite">
-        <span className="product-nav__where-label">Estás en</span> <strong>{route.label}</strong>
+      {/* S8.4 — the visible «ESTÁS EN …» line is gone: the shell header already
+          states the route under its only `h1`. A hash route change reloads
+          nothing, so the change is still announced here, in product wording, by
+          a live region the stylesheet clips out of the page. It lives outside the
+          panel so closing the menu cannot silence it. */}
+      <p className="product-nav__announcement" role="status" aria-live="polite">
+        Pantalla abierta: <strong>{route.label}</strong>
       </p>
     </nav>
   );

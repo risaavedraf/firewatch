@@ -97,6 +97,15 @@ export function priorityRankLabel(rank: number | null | undefined, total: number
   return `#${rank} de ${total}`;
 }
 
+// S13.2 — the same served position, read as a relative priority. This is the label
+// the infrastructure page prints: a `#N de M` mark reads as the result of a ranking
+// of real assets, and the batch only orders the communes it published. The raw label
+// above stays untouched for the views that already print it.
+export function relativePriorityLabel(rank: number | null | undefined, total: number | null | undefined): string {
+  if (typeof rank !== 'number' || typeof total !== 'number' || total < 1) return '—';
+  return `prioridad relativa ${rank} de ${total}`;
+}
+
 export function dominantCategoryLabel(dominant: string | null | undefined): string {
   return typeof dominant === 'string' && dominant !== '' ? dominant : PRIORITY_UNRANKED_COPY;
 }
@@ -124,8 +133,8 @@ export function priorityLineCopy(view: PriorityView): string {
       // contradicted itself are different facts, and neither prints a position.
       return view.reason;
     case 'insufficient':
-      return `Sin puesto regional: el lote publicado no trae contribuciones usables o su nivel es desconocido. Exposición ${view.exposureScore} de 100 sobre ${view.assets} elementos ficticios.`;
+      return `Sin prioridad relativa: el lote publicado no trae contribuciones usables o su nivel es desconocido. Exposición relativa ${view.exposureScore} de 100 sobre ${view.assets} elementos ficticios.`;
     case 'ranked':
-      return `Prioridad ${view.priorityScore} de 100 · puesto #${view.rank} de ${view.total} · exposición ${view.exposureScore} de 100 · categoría dominante ${dominantCategoryLabel(view.dominant)}.`;
+      return `Prioridad ${view.priorityScore} de 100 · prioridad relativa ${view.rank} de ${view.total} · exposición relativa ${view.exposureScore} de 100 · categoría dominante ${dominantCategoryLabel(view.dominant)}.`;
   }
 }

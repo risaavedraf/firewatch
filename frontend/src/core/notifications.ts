@@ -10,7 +10,8 @@
 // default (50), so the page size cannot drift from the service's own decision.
 import { gatewayOrigin, riskAlertStateRoute, routes } from '../config';
 import type { Failure, FailureKind, Outcome } from './api';
-import { getAccessToken, resetSession } from './session';
+import { authorizedRequest } from './authorized-request';
+import { getAccessToken } from './session';
 
 export type AlertOrder = 'asc' | 'desc';
 export type AlertLevel = 'bajo' | 'medio' | 'alto';
@@ -178,7 +179,6 @@ export async function listRiskAlerts(
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   const url = `${gatewayOrigin}${routes.alerts}?${params.toString()}`;
 
-  const token = getAccessToken();
   const controller = new AbortController();
   let stop: 'none' | 'aborted' | 'deadline' = 'none';
   const stopReason = (): 'none' | 'aborted' | 'deadline' => stop;
@@ -196,18 +196,13 @@ export async function listRiskAlerts(
   }, DEFAULT_DEADLINE_MS);
 
   try {
-    const response = await fetch(url, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${token}` },
-      cache: 'no-store',
-      credentials: 'omit',
-      signal: controller.signal,
-    });
+    // The shared transport owns the expiry decision (S5.7): this module states the
+    // answer and never closes the session by itself.
+    const authorized = await authorizedRequest({ url, method: 'GET', signal: controller.signal });
+    if (authorized.state === 'expired') return failed('unauthorized', 'unauthorized');
+    const { response } = authorized.answer;
     const requestId = response.headers.get('X-Request-ID') ?? '';
-    if (response.status === 401) {
-      resetSession(token !== '' ? 'rejected' : null);
-      return failed('unauthorized', 'unauthorized', 401, requestId);
-    }
+    if (response.status === 401) return failed('unauthorized', 'unauthorized', 401, requestId);
     if (response.status === 403) return failed('forbidden', 'forbidden', 403, requestId);
     if (response.status === 204) return failed('malformed', 'invalid_shape', 204, requestId);
 
@@ -251,7 +246,6 @@ async function askState(
   request: { method: 'GET' | 'PUT'; body?: string },
   signal?: AbortSignal,
 ): Promise<StateAnswer> {
-  const token = getAccessToken();
   const controller = new AbortController();
   let stop: 'none' | 'aborted' | 'deadline' = 'none';
   const stopReason = (): 'none' | 'aborted' | 'deadline' => stop;
@@ -271,19 +265,32 @@ async function askState(
   }, DEFAULT_DEADLINE_MS);
 
   // A read carries no document, so it declares no content type; a write declares
-  // exactly the one the contract requires, or the service answers 415.
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  // exactly the one the contract requires, or the service answers 415. The bearer
+  // itself belongs to the shared transport (S5.7).
+  const headers: Record<string, string> = {};
   if (request.body !== undefined) headers['Content-Type'] = 'application/json';
 
   try {
-    const response = await fetch(url, {
+    const authorized = await authorizedRequest({
+      url,
       method: request.method,
       body: request.body,
       headers,
-      cache: 'no-store',
-      credentials: 'omit',
       signal: controller.signal,
+      // A late 401 for a token that has already been replaced must not spend a
+      // renewal: it belongs to the request that received it, which still reports it.
+      shouldRenew: (bearer) => bearer === getAccessToken(),
     });
+    if (authorized.state === 'expired') {
+      return {
+        kind: 'failed',
+        status: 0,
+        requestId: '',
+        body: undefined,
+        failure: failure('unauthorized', 'unauthorized'),
+      };
+    }
+    const response = authorized.answer.response;
     const headerRequestId = response.headers.get('X-Request-ID') ?? '';
     // The contract's error envelopes carry their own `request_id`; the header is
     // preferred when present, so a probe that only kept the body still reports it.
@@ -291,14 +298,9 @@ async function askState(
     const envelopeRequestId = record(body) && nonempty(body.request_id) ? body.request_id.trim() : '';
     const requestId = headerRequestId !== '' ? headerRequestId : envelopeRequestId;
     if (response.status === 401) {
-      // Only a bearer that is STILL the session's may be rejected. A late 401 for a
-      // token that has already been replaced must never lower the newer session:
-      // the refusal still belongs to the request that received it, and only that
-      // request reports it.
-      const currentToken = getAccessToken();
-      if (token !== '' && currentToken === token) resetSession('rejected');
-      // The refusal envelope is read BEFORE the session is lowered, so the code and
-      // the request id the service served are not lost with the token.
+      // The refusal is stated with the code and the request id the service served.
+      // Whether that refusal expires the session was decided by the shared transport
+      // (S5.7); this layer decides nothing about the session.
       return {
         kind: 'failed',
         status: 401,

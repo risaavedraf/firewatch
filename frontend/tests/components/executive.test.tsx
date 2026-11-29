@@ -2,19 +2,25 @@
 //
 // The component is presentational, so every case here is a state the view can
 // hand it: the populated summary, the empty one, a stated failure and a pending
-// read. No fetch is stubbed because the panel issues none: what it renders is
-// exactly what the server answered, and the suite asserts the counts it was
-// given rather than recomputing them.
+// read. The last section is the exception and says so: it exercises the read
+// hook, because the state that survives an expiry is the hook's, not the panel's.
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 
+import { SESSION_EXPIRED } from '../../src/app/sessionCopy';
 import {
   CRITICAL_RULE,
   ExecutivePanel,
   RULE_TAG,
   SYNTHETIC_TAG,
 } from '../../src/components/executive/ExecutivePanel';
-import type { ExecutiveSummary } from '../../src/core/api';
+import { useExecutiveSummary } from '../../src/components/executive/useExecutiveSummary';
+import { SessionExpiryNotice } from '../../src/components/SessionExpiryNotice';
+import { gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
+import { zones, type ExecutiveSummary } from '../../src/core/api';
+import { completeLogin, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
+
+import { createCryptoStub, createFetchStub, createStorageStub, createWindowStub, flush, jwt } from '../core/harness';
 
 function summary(overrides: Partial<ExecutiveSummary> = {}): ExecutiveSummary {
   return {
@@ -117,10 +123,14 @@ test('the alert count is the registered total and links to the notification cent
   expect(link?.tagName).toBe('A');
   expect(link?.getAttribute('href')).toBe('#notifications');
   expect(link?.textContent).toBe('Centro de notificaciones');
-  // The member is a stored-row count, and the panel says so: no unread badge and
+  // The member is a stored-alert count, and the panel says so: no unread badge and
   // no dismissed state are implied anywhere in the block.
+  // S10.1 / T10 — the note states what is counted in the product's own terms. The
+  // route the count is read from is internal vocabulary a reader cannot act on, so
+  // it is replaced by the fact, never explained.
   const note = textOf('executive-alerts-note');
-  expect(note).toMatch(/\/v1\/risk\/alerts/);
+  expect(note).toMatch(/que el servicio registró para el territorio/i);
+  expect(note).not.toMatch(/\/v1\//);
   expect(note).toMatch(/ni de descartada/);
 });
 
@@ -302,4 +312,92 @@ test('D-B is the resolved definition the server applies, not an open decision', 
   expect(textOf('executive-critical-rule')).toBe(CRITICAL_RULE);
   expect(textOf('executive-panel-note')).toMatch(/definición acordada/i);
   expect(textOf('executive-panel-note')).toMatch(/no un modelo entrenado ni una predicción/);
+});
+
+// ── S5.3 · the summary a session read outlives its expiry ──────────────────
+//
+// This section reads instead of rendering a handed-in state, because the fact
+// under test is the hook's: the read belongs to ONE session instance, and an
+// expiry is not another instance. The figures the session already read stay on
+// screen under the alert, and the next sign-in is what makes them stale.
+
+const SUMMARY_URL = `${gatewayOrigin}/v1/risk/executive-summary`;
+const ZONES_URL = `${gatewayOrigin}/v1/risk/zones`;
+const TOKEN_URL = `${issuer}/protocol/openid-connect/token`;
+
+let fetchStub: ReturnType<typeof createFetchStub>;
+let storageStub: ReturnType<typeof createStorageStub>;
+
+function setupSession(): void {
+  fetchStub = createFetchStub();
+  storageStub = createStorageStub();
+  vi.stubGlobal('fetch', fetchStub.fetch);
+  vi.stubGlobal('sessionStorage', storageStub.storage);
+  vi.stubGlobal('crypto', createCryptoStub());
+  vi.stubGlobal('window', createWindowStub().window);
+  resetSession();
+}
+
+// Sign-in without a refresh token: the one renewal a 401 triggers is refused
+// without a second call, which is exactly the failed renewal that expires.
+async function connect(): Promise<void> {
+  storageStub.storage.setItem(pkceTransactionKey, JSON.stringify({ state: 's', verifier: 'v' }));
+  const login = completeLogin('?code=c&state=s');
+  await flush();
+  fetchStub.answer(TOKEN_URL, {
+    access_token: jwt({ realm_access: { roles: ['viewer'] } }),
+    id_token: 'id-token',
+  });
+  await login;
+  fetchStub.calls.length = 0;
+}
+
+function ExecutiveRoute() {
+  const state = useExecutiveSummary(true);
+  return <ExecutivePanel state={state} />;
+}
+
+test('a failed renewal keeps the figures the summary already read, under the alert (S5.3)', async () => {
+  setupSession();
+  try {
+    await connect();
+    render(
+      <>
+        <SessionExpiryNotice />
+        <ExecutiveRoute />
+      </>,
+    );
+
+    await act(async () => {
+      fetchStub.answer(SUMMARY_URL, summary());
+      await flush();
+    });
+    expect(textOf('executive-level-alto')).toBe('5');
+    expect(textOf('executive-coverage-catalogue')).toBe('38');
+
+    // Any other authenticated read is refused, and the renewal behind it fails.
+    await act(async () => {
+      void zones();
+      await flush();
+    });
+    await act(async () => {
+      fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401, 'req-401');
+      await flush();
+    });
+    expect(isSessionExpired()).toBe(true);
+
+    // The workspace did not leave the mounted session, the alert states the way
+    // out, and the figures are the ones this session already read: no return to
+    // "consulting", no zero standing in for them.
+    expect(getSessionSnapshot().status).toBe('signed-in');
+    expect(screen.getByRole('alert').textContent).toContain(SESSION_EXPIRED);
+    expect(textOf('executive-status')).not.toMatch(/consultando/i);
+    expect(textOf('executive-level-alto')).toBe('5');
+    expect(textOf('executive-level-medio')).toBe('9');
+    expect(textOf('executive-coverage-catalogue')).toBe('38');
+    expect(textOf('executive-alerts-count')).toBe('4');
+  } finally {
+    vi.unstubAllGlobals();
+    resetSession();
+  }
 });
