@@ -14,19 +14,20 @@ import {
 // The sign-in and sign-up screen, shown instead of the workspace while there is
 // no established session.
 //
-// Both modes are the same thing underneath: a button that opens a Keycloak page
-// through Authorization Code + PKCE. The page renders no credential field of any
-// kind — no username, no password, no e-mail — because the identity provider is
-// the only place a credential is typed. What this screen owns is the explanation
-// and the state of the round trip, nothing else.
+// Both modes are the same thing underneath: a button that opens the identity
+// provider's page through Authorization Code + PKCE. The page renders no credential
+// field of any kind — no username, no password, no e-mail — because the account
+// service is the only place a credential is typed. What this screen owns is the
+// explanation, the state of the round trip, and the account facts the reader needs
+// (S6/S7.3), nothing else.
 //
-// What a new account may do is NOT decided here either: the realm assigns its
-// roles and the server verifies them on every request. The screen says so instead
+// What a new account may do is NOT decided here either: the organisation assigns its
+// profiles and the server verifies them on every request. The screen says so instead
 // of promising a permission it cannot grant.
 //
-// "Continuar con Google" is the same Keycloak round trip with a hint that sends
-// the browser straight to Google; Keycloak brokers it and creates the account on
-// a first visit. It is shown only when the build enables it (`googleLoginEnabled`).
+// "Continuar con Google" is the same round trip with a hint that sends the browser
+// straight to Google; the identity provider brokers it and creates the account on a
+// first visit. It is shown only when the build enables it (`googleLoginEnabled`).
 
 // Which button started the round trip: one of the two tabs, or Google.
 type Launch = AuthorizationIntent | 'google';
@@ -68,15 +69,15 @@ function tabIndexForKey(key: string, index: number): number | null {
 function statusCopy(session: SessionState, launched: Launch | null): string {
   if (session.status === 'signing-in') {
     if (launched === 'google') return 'Abriendo el acceso con Google…';
-    if (launched === 'register') return 'Abriendo el registro seguro de Keycloak…';
-    if (launched === 'login') return 'Abriendo el acceso seguro de Keycloak…';
-    // Not launched from this screen: the page has just come back from Keycloak
-    // and is exchanging the code for a session.
-    return 'Completando el acceso con Keycloak…';
+    if (launched === 'register') return 'Abriendo el registro seguro…';
+    if (launched === 'login') return 'Abriendo el inicio de sesión…';
+    // Not launched from this screen: the page has just come back from the identity
+    // provider and is exchanging the code for a session.
+    return 'Completando el inicio de sesión…';
   }
   if (session.reason === 'rejected') return rejectedSessionCopy();
   if (session.reason === 'login-failed') {
-    return 'No se completó el acceso: Keycloak no devolvió una sesión válida o el intento se canceló. Puedes intentarlo de nuevo.';
+    return 'No se completó el acceso: el servicio de cuentas no devolvió una sesión válida o el intento se canceló. Puedes intentarlo de nuevo.';
   }
   return '';
 }
@@ -85,7 +86,7 @@ function statusCopy(session: SessionState, launched: Launch | null): string {
 // a session: this screen only exists while there is no established one, so the
 // label reports the round trip this component observed and nothing else.
 function entranceState(session: SessionState): string {
-  if (session.status === 'signing-in') return 'Regresando de Keycloak';
+  if (session.status === 'signing-in') return 'Regresando del acceso';
   if (session.reason === 'rejected') return 'Sesión rechazada';
   if (session.reason === 'login-failed') return 'Acceso no completado';
   return 'Sin sesión';
@@ -112,7 +113,7 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
     else startLogin();
   };
 
-  // Rendered at the top of each tab: the quick path first, then the Keycloak form.
+  // Rendered at the top of each tab: the quick path first, then the account form.
   const googleOption = (id: string, label: string, divider: string) =>
     googleLogin ? (
       <>
@@ -223,13 +224,13 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
           >
             <h2>Bienvenido de vuelta</h2>
             <p className="auth-lead">
-              Inicia sesión con tu cuenta del centro de monitoreo. El acceso se realiza en Keycloak, el proveedor de
-              identidad de FireWatch.
+              Inicia sesión con tu cuenta del centro de monitoreo. Las credenciales se escriben en el servicio de
+              cuentas de la organización, nunca en FireWatch.
             </p>
             {googleOption('google-login', 'Continuar con Google', 'o con tu usuario y contraseña')}
             <button id="login" className="auth-primary" type="button" disabled={busy} onClick={() => launch('login')}>
               <LockGlyph />
-              Continuar con Keycloak
+              Continuar con mi cuenta
             </button>
             <p className="auth-switch">
               ¿Aún no tienes cuenta?{' '}
@@ -248,15 +249,15 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
           >
             <h2>Crea tu cuenta</h2>
             <p className="auth-lead">
-              El registro se completa en Keycloak. Al terminar vuelves aquí con la sesión ya iniciada.
+              El registro se completa en el servicio de cuentas. Al terminar vuelves aquí con la sesión ya iniciada.
             </p>
             {googleOption('google-register', 'Registrarse con Google', 'o crea un usuario con contraseña')}
             <ol className="auth-steps">
-              <li>Completa nombre, correo, usuario y contraseña en el formulario de Keycloak.</li>
-              <li>Keycloak crea la cuenta y te devuelve a FireWatch con una sesión.</li>
+              <li>Completa nombre, correo, usuario y contraseña en el formulario del servicio de cuentas.</li>
+              <li>El servicio de cuentas crea la cuenta y te devuelve a FireWatch con una sesión iniciada.</li>
               <li>
-                Los permisos de la cuenta nueva los asigna el reino de Keycloak, no esta página; el servidor los verifica
-                en cada petición.
+                Los permisos de la cuenta nueva los asigna la organización; esta página no los concede y el servidor
+                los verifica en cada petición.
               </li>
             </ol>
             <button
@@ -267,7 +268,7 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
               onClick={() => launch('register')}
             >
               <LockGlyph />
-              Crear cuenta con Keycloak
+              Registrarme
             </button>
             <p className="auth-switch">
               ¿Ya tienes cuenta?{' '}
@@ -287,8 +288,8 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
           </p>
 
           <p className="auth-privacy">
-            FireWatch nunca ve tu contraseña: se escribe solo en Keycloak. El token de acceso permanece en memoria
-            mientras la página está abierta; no se guardan tokens ni se envían cookies.
+            FireWatch nunca ve tu contraseña: se escribe solo en el servicio de cuentas. La sesión vive en esta
+            pestaña mientras está abierta; no se envían cookies y ninguna credencial se guarda en el navegador.
           </p>
         </div>
 
@@ -298,27 +299,69 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
             card plus two panels — and carry no credential field, no control and
             no simulated round trip. */}
         <details className="auth-disclosure">
-          <summary className="auth-disclosure-summary">Contrato y estados del acceso</summary>
+          <summary className="auth-disclosure-summary">Tu cuenta, el contrato y los estados del acceso</summary>
           <div className="auth-disclosure-body">
+            {/* S7.3 / S6.1 — the account as the product states it. The useful half of
+                the retired permissions matrix lives here as three capability levels in
+                product words: no server route, no guard name and no profile literal
+                travels with it. The "Gestionar mi cuenta" link is gone rather than
+                pointing at a console this page cannot promise will answer, so the
+                account facts that matter are stated instead. */}
+            <section className="auth-facts-panel" id="auth-account" aria-labelledby="auth-account-title">
+              <p className="auth-facts-eyebrow">TU CUENTA</p>
+              <h2 id="auth-account-title">Qué puedes hacer</h2>
+              <p className="auth-facts-note" id="auth-account-note">
+                Tu cuenta se administra en el servicio de cuentas del centro de monitoreo: ahí cambias tu nombre, tu
+                correo y tu contraseña. FireWatch no tiene una pantalla de cuenta propia y nunca pide ni recibe esa
+                contraseña.
+              </p>
+              <dl className="auth-facts" id="auth-capabilities">
+                <div>
+                  <dt>Consulta</dt>
+                  <dd>
+                    Ver el estado de cada comuna, el panel ejecutivo, el comparador, el historial de lotes, las fuentes,
+                    las alertas del territorio y el registro de actividad, y marcar tus propias alertas como leídas.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Operación</dt>
+                  <dd>
+                    Además, generar evaluaciones, crear y asignar acciones preventivas, subir evidencia y registrar o
+                    adoptar observaciones de campo.
+                  </dd>
+                </div>
+                <div>
+                  <dt>Aprobación</dt>
+                  <dd>
+                    Además, aprobar o devolver la evidencia final de una acción, cancelar una acción y activar un
+                    modelo.
+                  </dd>
+                </div>
+              </dl>
+              <p className="auth-facts-note" id="auth-capabilities-note">
+                Qué puedes hacer depende del perfil que la organización asigne a tu cuenta. Ninguna pantalla concede
+                permisos: el servidor decide cada petición, también cuando la página ya está abierta.
+              </p>
+            </section>
             <section className="auth-facts-panel" id="auth-facts" aria-labelledby="auth-facts-title">
               <p className="auth-facts-eyebrow">CONTRATO ACTUAL</p>
               <h2 id="auth-facts-title">Qué hace el producto real</h2>
               <dl className="auth-facts">
                 <div>
-                  <dt>Proveedor de identidad</dt>
-                  <dd>Keycloak · Authorization Code + PKCE</dd>
+                  <dt>Acceso</dt>
+                  <dd>Cuenta del centro de monitoreo · un solo inicio de sesión</dd>
                 </div>
                 <div>
                   <dt>Credenciales</dt>
-                  <dd>Se escriben solo en Keycloak; FireWatch nunca las pide</dd>
+                  <dd>Se escriben solo en el servicio de cuentas; FireWatch nunca las pide</dd>
                 </div>
                 <div>
-                  <dt>Token</dt>
-                  <dd>En memoria; no se persiste ni viaja en cookie</dd>
+                  <dt>Sesión</dt>
+                  <dd>Vive en esta pestaña mientras está abierta y no viaja en cookies</dd>
                 </div>
                 <div>
-                  <dt>Roles</dt>
-                  <dd>Los asigna el reino y el servidor los verifica en cada petición</dd>
+                  <dt>Perfiles</dt>
+                  <dd>Los asigna la organización y el servidor los verifica en cada petición</dd>
                 </div>
                 <div>
                   <dt>Límite de la página</dt>
@@ -335,12 +378,12 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
                   <strong>Sin sesión</strong> <span>· esta pantalla, con los dos recorridos disponibles.</span>
                 </li>
                 <li>
-                  <strong>Regresando de Keycloak</strong>{' '}
-                  <span>· «Completando el acceso…» mientras se canjea el código.</span>
+                  <strong>Regresando del acceso</strong>{' '}
+                  <span>· «Completando el inicio de sesión…» mientras se confirma la cuenta.</span>
                 </li>
                 <li>
                   <strong>Sesión rechazada</strong>{' '}
-                  <span>· vuelve a la entrada con el motivo y sin conservar el token.</span>
+                  <span>· vuelve a la entrada con el motivo y pide entrar de nuevo.</span>
                 </li>
                 <li>
                   <strong>Cancelado</strong> <span>· el intento no se completó; puedes intentarlo de nuevo.</span>

@@ -456,12 +456,6 @@ export function startGoogleLogin(): void {
   void beginAuthorizationCodeFlow('login', googleIdentityProvider);
 }
 
-// The Keycloak account console, where an operator changes their own password,
-// name or e-mail. It is a link to the identity provider, never a form here.
-export function accountConsoleURL(): string {
-  return `${issuer}/account`;
-}
-
 function authorizationEndpoint(intent: AuthorizationIntent): string {
   // `/registrations` is Keycloak's sign-up entry point for the OIDC protocol: it
   // takes the same parameters as `/auth` and lands on the registration form.

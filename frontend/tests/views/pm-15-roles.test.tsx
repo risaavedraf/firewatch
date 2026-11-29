@@ -5,7 +5,6 @@ import { completeLogin, resetSession } from '../../src/core/session';
 import { ActionsView } from '../../src/views/ActionsView';
 import { JobsView } from '../../src/views/JobsView';
 import { ObservationsView } from '../../src/views/ObservationsView';
-import { SessionView } from '../../src/views/SessionView';
 
 import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
 
@@ -23,6 +22,12 @@ import { createCryptoStub, createFetchStub, createStorageStub, flush, jwt } from
 //
 // A control being disabled is an affordance, never an authorization: the server is
 // still the only authority and every one of these pages renders its 401/403.
+//
+// T5 — the session page and its permissions matrix were retired, so the test that
+// read the effective role out of `#session-effective-role` is gone with it. The
+// half of the matrix a person can act on now travels as product copy in the
+// entrance's account section («Qué puedes hacer»), and `tests/views/auth.test.tsx`
+// pins it there; what each page OFFERS this file still pins control by control.
 
 const TOKEN_URL = `${issuer}/protocol/openid-connect/token`;
 
@@ -48,7 +53,6 @@ async function connect(token: string): Promise<void> {
 
 const ANALYST_TOKEN = jwt({ realm_access: { roles: ['analista'] } });
 const VIEWER_TOKEN = jwt({ realm_access: { roles: ['viewer'] } });
-const ADMIN_TOKEN = jwt({ realm_access: { roles: ['viewer', 'admin'] } });
 
 beforeEach(() => {
   setup();
@@ -56,28 +60,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-});
-
-test('the session view derives the effective role by membership and precedence', async () => {
-  const cases: ReadonlyArray<[string, string]> = [
-    [jwt({ realm_access: { roles: ['viewer'] } }), 'Visualizador'],
-    [ANALYST_TOKEN, 'Analista'],
-    // The realm hands its admin account BOTH roles, in an order the page does not
-    // own: membership decides, never the first element.
-    [ADMIN_TOKEN, 'Administrador'],
-    [jwt({ realm_access: { roles: ['viewer', 'analista'] } }), 'Analista'],
-    [jwt({ realm_access: { roles: ['analista', 'admin'] } }), 'Administrador'],
-    // A role the deployment does not declare is never upgraded into one.
-    [jwt({ realm_access: { roles: ['operator'] } }), 'No informado'],
-  ];
-
-  for (const [token, expected] of cases) {
-    resetSession();
-    await connect(token);
-    const { unmount } = render(<SessionView />);
-    expect(document.getElementById('session-effective-role')?.textContent, expected).toBe(expected);
-    unmount();
-  }
 });
 
 test('the actions page offers an analista the tactical controls and withholds the evidence decision', async () => {

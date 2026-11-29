@@ -11,7 +11,6 @@ import { ActionsView } from '../../src/views/ActionsView';
 import { AuditView } from '../../src/views/AuditView';
 import { HistoryView } from '../../src/views/HistoryView';
 import { JobsView } from '../../src/views/JobsView';
-import { PendingView } from '../../src/views/PendingView';
 
 import { createCryptoStub, createFetchStub } from '../core/harness';
 
@@ -229,11 +228,12 @@ test('every panel a view renders declares its own padding (S3)', () => {
   expect(unpadded).toEqual([]);
 });
 
-// The five views that painted their body straight onto the canvas. The
-// stylesheet already declared a modifier for four of them; what the markup owes
-// is the card. The heading belongs inside the card when the view states its
-// title with a `panel-heading`, and stays outside when the view states it in an
-// `intro-row` above the body.
+// The four views that painted their body straight onto the canvas. The
+// stylesheet declares a modifier for each of them; what the markup owes is the
+// card. The heading belongs inside the card when the view states its title with
+// a `panel-heading`, and stays outside when the view states it in an `intro-row`
+// above the body. T5 retired the fifth — the "not implemented yet" inventory —
+// together with its view, so the card contract now covers the four left.
 const FLAT_VIEWS = [
   {
     modifier: 'history-panel',
@@ -254,12 +254,6 @@ const FLAT_VIEWS = [
     outside: [],
   },
   {
-    modifier: 'pending-panel',
-    element: <PendingView />,
-    inside: ['pending-title', 'pending-status', 'pending-rows'],
-    outside: [],
-  },
-  {
     modifier: 'actions-panel',
     element: <ActionsView />,
     inside: ['actions-title', 'actions-community-filter', 'actions-table', 'actions-rows'],
@@ -267,7 +261,7 @@ const FLAT_VIEWS = [
   },
 ];
 
-test('the five flat views render their body inside the panel card their stylesheet pads (S3)', () => {
+test('the four flat views render their body inside the panel card their stylesheet pads (S3)', () => {
   vi.stubGlobal('fetch', createFetchStub().fetch);
   vi.stubGlobal('crypto', createCryptoStub());
   window.sessionStorage.clear();
