@@ -504,7 +504,7 @@ test('Escape returns focus to the disclosure control and an outside press dismis
   const button = screen.getByRole('button', { name: /más destinos/i });
   const panel = document.getElementById(button.getAttribute('aria-controls') as string) as HTMLElement;
   await user.click(button);
-  const link = screen.getByRole('link', { name: 'Notificaciones' });
+  const link = screen.getByRole('link', { name: 'Alertas del territorio' });
   link.focus();
   expect(document.activeElement).toBe(link);
 
@@ -612,7 +612,7 @@ test('choosing a destination in the menu closes it on arrival and leaves focus o
   await user.click(button);
   expect(button).toHaveAttribute('aria-expanded', 'true');
 
-  await user.click(screen.getByRole('link', { name: 'Notificaciones' }));
+  await user.click(screen.getByRole('link', { name: 'Alertas del territorio' }));
   expect(button).toHaveAttribute('aria-expanded', 'false');
   expect(panel).toHaveAttribute('hidden');
   // The activated link is now hidden: focus must not be dropped to <body> with it,

@@ -412,7 +412,7 @@ test('closing the session clears the register and a fenced reply cannot repaint 
   await answerAudit([auditEntry({ event_id: 'audit-late', actor_id: 'late', action: 'batch.published' })]);
   expect(document.querySelectorAll('#audit-rows tr')).toHaveLength(0);
   expect(badgeText()).toBe('SIN CONSULTAR');
-  expect(text('audit-status')).toBe('Conecta un token autorizado para consultar el registro de actividad.');
+  expect(text('audit-status')).toBe('Inicia sesión para consultar el registro de actividad.');
 });
 
 // S5 — a refusal expires the session instead of closing it. The register keeps its
@@ -430,7 +430,7 @@ test('a refused register read expires the session and keeps the register mounted
   expect(getSessionSnapshot().status).toBe('signed-in');
   expect(getAccessToken()).toBe('');
   expect(document.getElementById('audit')).toBeInTheDocument();
-  expect(text('audit-status')).not.toBe('Conecta un token autorizado para consultar el registro de actividad.');
+  expect(text('audit-status')).not.toBe('Inicia sesión para consultar el registro de actividad.');
   expect(text('audit-status')).not.toMatch(/rechazó el token/i);
   expect(text('audit-status')).not.toMatch(/\b401\b/);
 });

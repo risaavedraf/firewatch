@@ -356,10 +356,11 @@ test('the opt-in level keeps the shipped panel title and detail subsection type'
   // own title carries its weight instead of inheriting the level's.
   expect(ruleFor('.panel-heading .panel-heading-title')).toContain('font-weight: 650');
 
-  // The detail's subsections moved from `h4` to `h3` for the hierarchy; they keep
-  // the type they were rendered with (11 px at a 16 px root).
+  // The detail's subsections moved from `h4` to `h3` for the hierarchy, and they sit
+  // on the sheet's dense-content step (13 px at a 16 px root) instead of the 11 px
+  // they were painted with at `h4`.
   const detailSection = ruleFor('.actions-detail > h3');
-  expect(detailSection).toContain('font-size: 0.6875rem');
+  expect(detailSection).toContain('font-size: 0.8125rem');
   expect(detailSection).toContain('font-weight: 700');
   expect(detailSection).toContain('letter-spacing: -.1px');
   expect(detailSection).toContain('margin-bottom: 7px');

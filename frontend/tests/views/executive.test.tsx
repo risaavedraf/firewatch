@@ -172,9 +172,33 @@ test('the route states D-B as the resolved definition the server applies', async
   expect(limits).toMatch(/Definición acordada · D-B/);
   expect(limits).not.toMatch(/Definición abierta|sin decidir/i);
   expect(limits).toMatch(/dos últimos lotes publicados tienen\s+nivel alto/i);
+  // S10.1 / T10 — the explanation of the alert count states what is counted
+  // instead of printing the route it is read from: a `/v1/...` path is internal
+  // vocabulary, and the reader cannot do anything with it.
+  expect(limits).toMatch(/que el servicio registró para el territorio/i);
+  expect(limits).not.toMatch(/\/v1\//);
   // The rule's own label and the panel note keep the explanation.
   expect(textOf('executive-critical-rule')).toBe('Alto en los dos últimos lotes');
   expect(textOf('executive-panel-note')).toMatch(/definición acordada/i);
+});
+
+// S10.1 / T10 — a refused read is the server's permission verdict on this one
+// read. The route prints what happened and who can grant it, and never the status
+// code: `(403)` is internal vocabulary, not something the reader can act on.
+test('a refused summary states the refusal and the way out, without the status code (S10.1, T10)', async () => {
+  await openSignedIn();
+  await waitFor(() => expect(fetchStub.callsFor(EXECUTIVE_URL)).toHaveLength(1));
+  fetchStub.answer(EXECUTIVE_URL, { code: 'forbidden' }, 403);
+  await waitFor(() => expect(textOf('executive-status')).toMatch(/denegó el permiso/i));
+
+  const status = textOf('executive-status');
+  expect(status).toMatch(/consultar el resumen ejecutivo/i);
+  expect(status).toMatch(/Solicita acceso a un administrador/i);
+  expect(status).not.toMatch(/\b403\b/);
+  expect(status).not.toMatch(/\/v1\//);
+  // A refused read still shows no member it did not receive.
+  expect(document.getElementById('executive-coverage-catalogue')).toBeNull();
+  expect(document.getElementById('executive-alerts-count')).toBeNull();
 });
 
 test('a failed summary is stated inline and no count stands in for it', async () => {

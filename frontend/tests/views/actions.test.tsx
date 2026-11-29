@@ -194,7 +194,7 @@ test('the view carries its own identifiers and offers nothing before a session e
   }
   expect(fetchStub.calls).toHaveLength(0);
   expect(text('actions-badge')).toBe('SIN CONSULTAR');
-  expect(text('actions-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('actions-status')).toMatch(/inicia sesión para listar las acciones preventivas/i);
   expect(document.getElementById('actions-rows')?.querySelectorAll('tr')).toHaveLength(0);
   // The creation control exists but is disabled: the server, not a hidden panel,
   // is what decides.
@@ -218,6 +218,48 @@ test('a signed-in admin reads the list with only the filters that are set', asyn
   expect(rows[1]).toHaveTextContent('En curso');
   expect(text('actions-badge')).toBe('LEÍDO');
   expect((document.getElementById('create-action') as HTMLButtonElement).disabled).toBe(false);
+});
+
+// S10.1 / T9 — the page's own prose speaks product words. Three of its states used to
+// name the route it reads (the list, the detail and the empty read) and the role
+// notes used to say what "your token declares": the reader gets the meaning — how
+// many rows came back, where they came from, what the role allows — not the wire.
+test('the page prose names no internal route and no token in any of its own states (S10.1)', async () => {
+  await connect(ADMIN_TOKEN);
+  render(<ActionsView />);
+  await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(1));
+
+  const ownProse = (): string =>
+    [text('actions-role-note'), document.getElementById('actions-empty')?.textContent ?? ''].join(' \n ');
+
+  // Signed in and still reading: the role note is the page's own sentence, and it
+  // still states the role — the guarantee the note was written for does not move.
+  expect(text('actions-role-note')).toMatch(/declara el rol admin/i);
+  expect(ownProse()).not.toMatch(/\btoken\b/i);
+  expect(ownProse()).not.toMatch(/\/v1\//);
+
+  // A read with rows reports the count without naming where it came from.
+  await answerList([actionFixture()]);
+  expect(text('actions-status')).toMatch(/\(1\)/);
+  expect(text('actions-status')).not.toMatch(/\/v1\//);
+  expect(text('actions-status')).not.toMatch(/\btoken\b/i);
+
+  // The detail read reports its history without naming the route either.
+  await userEvent.click(document.querySelector('[data-action-id="action-1"]') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(`${ACTIONS_URL}/action-1`)).toHaveLength(1));
+  await answerDetail(detailFixture());
+  expect(text('action-detail-status')).toMatch(/2 movimiento\(s\)/);
+  expect(text('action-detail-status')).not.toMatch(/\/v1\//);
+
+  // An empty read explains itself in the same words: a fresh read of the list, this
+  // time with no rows.
+  await userEvent.click(document.getElementById('actions-refresh') as HTMLElement);
+  await waitFor(() => expect(fetchStub.callsFor(ACTIONS_URL)).toHaveLength(2));
+  await answerList([]);
+  const empty = document.getElementById('actions-empty');
+  expect(empty, 'the empty read card is missing').not.toBeNull();
+  expect(empty?.textContent ?? '').not.toMatch(/\/v1\//);
+  expect(empty?.textContent ?? '').not.toMatch(/\btoken\b/i);
 });
 
 test('opening an action reads its detail and renders the history row by row', async () => {
@@ -1062,7 +1104,7 @@ test('logout clears the list, the detail, the form and the notice', async () => 
   expect(document.getElementById('action-detail')).toBeNull();
   expect((document.getElementById('create-title') as HTMLInputElement).value).toBe('');
   expect(text('actions-notice')).toBe('');
-  expect(text('actions-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('actions-status')).toMatch(/inicia sesión para listar las acciones preventivas/i);
 });
 
 // V1-U-04 — the directory is authenticated data read under one session. Nothing
@@ -1125,7 +1167,10 @@ test('an unfiltered empty read is a designed state and offers no reset that woul
   expect(card).not.toBeNull();
   expect(card).toHaveClass('field-state');
   expect(card).toHaveTextContent(/el servicio no devolvió acciones preventivas/i);
-  expect(card).toHaveTextContent(/\/v1\/prevention\/actions/);
+  // T9 / S10.1 — the card says what the read means for the reader, not the route it
+  // was issued against.
+  expect(card).toHaveTextContent(/La consulta de acciones preventivas se completó sin filas/i);
+  expect(card).not.toHaveTextContent(/\/v1\//);
   // The empty queue is not the filtered queue: the reset belongs to the filter.
   expect(document.getElementById('actions-clear-filters')).toBeNull();
   expect(document.getElementById('actions-filter-empty')).toBeNull();

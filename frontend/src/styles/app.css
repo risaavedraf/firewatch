@@ -562,16 +562,10 @@ footer .icon { width: 13px; height: 13px; }
 .actions-filters { padding-top: 4px; }
 .actions-detail, .actions-create { padding: 18px; }
 /* The detail's subsections are `h3` so they sit one level under the detail title
-   instead of skipping from `h2` to `h4`. They keep the type they were painted
-   with as `h4`: only the semantic level moved. */
-/* T6 — the one declaration in this sheet that still sits under the 12 px floor.
-   `--text-xs` (13 px) is the step it belongs to, but
-   `tests/a11y/heading-hierarchy.test.tsx` pins this exact declaration
-   (`font-size: 0.6875rem`, documented there as "11 px at a 16 px root") and that
-   suite is outside this unit's write surface: raising the size without the
-   assertion fails it. The move is two lines — `0.8125rem` here and the matching
-   expectation there. */
-.actions-detail > h3 { margin-bottom: 7px; font-size: 0.6875rem; font-weight: 700; letter-spacing: -.1px; }
+   instead of skipping from `h2` to `h4`: only the semantic level moved, and they
+   take the sheet's dense-content step (13 px) instead of the 11 px they were
+   painted with at `h4`. */
+.actions-detail > h3 { margin-bottom: 7px; font-size: 0.8125rem; font-weight: 700; letter-spacing: -.1px; }
 .actions-filters .filter-label, .actions-form label { display: grid; gap: 5px; }
 .actions-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-top: 13px; align-items: start; }
 .actions-form textarea { min-height: 68px; resize: vertical; }

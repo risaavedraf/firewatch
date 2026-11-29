@@ -31,7 +31,7 @@
 import { useMemo } from 'react';
 
 import { PanelHeading } from '../ui';
-import { idleCopy, sessionExpiredCopy } from '../../app/sessionCopy';
+import { idleCopy } from '../../app/sessionCopy';
 import type { SessionState } from '../../core/session';
 import { mapProgressState, type JobProgress } from '../../domain/job-progress';
 import type { RiskLevel, ZoneCollection } from '../../types/api';
@@ -57,9 +57,9 @@ export interface MapPanelProps {
   selectedCode: string;
   zoneLevels: ZoneLevelLookup;
   onSelect: (code: string) => void;
-  // The session's rejection reason, so the idle panel can name a refused token
-  // instead of the first-visit copy. The panel does not read the session store:
-  // the caller hands it the fact (S2).
+  // The session's closing reason. The panel does not read the session store: the
+  // caller hands it the fact (S2), and the shared copy module decides what a closed
+  // session reads like.
   sessionReason: SessionState['reason'];
   // What the jobs view last observed about a batch for the selected comuna. The
   // panel does not read the store either; a `processing` batch and an absent one
@@ -101,13 +101,12 @@ const SELECT_HINT =
 // this panel never re-implements it.
 const IDLE_ACTION = 'cargar las zonas analizadas';
 
-// A session the service refused is NOT a first visit, and it is not the internal
-// refusal either. The panel states the one sentence the glossary defines for it —
-// the same `sessionExpiredCopy()` `ActionsView`, `ObservationsView` and
-// `InfrastructureView` render for a refused read — so the reader is told what
-// happened and how to come back instead of being greeted as if nothing had.
+// A closed session reads like the shared first-visit sentence and nothing else.
+// `'rejected'` has no writer any more — the shared transport renews or expires and
+// never closes the session for a refusal — so the map keeps no branch for it; the
+// expiry itself is announced over the workspace by the session notice instead of
+// being restated here (S10.1).
 function idleMessageFor(sessionReason: SessionState['reason']): string {
-  if (sessionReason === 'rejected') return sessionExpiredCopy();
   return idleCopy({ reason: sessionReason }, IDLE_ACTION);
 }
 

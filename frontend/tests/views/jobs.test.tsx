@@ -697,6 +697,6 @@ test('the manual publication is unavailable without a session', async () => {
 
   const button = element<HTMLButtonElement>('publish-batch');
   expect(button).toBeDisabled();
-  expect(element('cycle-status')).toHaveTextContent(/conecta un token autorizado/i);
+  expect(element('cycle-status')).toHaveTextContent(/inicia sesión para publicar ahora/i);
   expect(fetchStub.callsFor(CYCLE_URL)).toHaveLength(0);
 });

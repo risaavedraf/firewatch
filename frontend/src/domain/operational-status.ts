@@ -114,7 +114,7 @@ export function evaluateOperationalStatus(input: OperationalInputs): Operational
       state: 'unconsulted',
       badge: 'SIN CONSULTAR',
       title: 'Veredicto sin consultar',
-      text: `Sin sesión no se ejecuta ninguna lectura: conecta un token autorizado para comprobar API, servicios y regla activa. ${SCOPE}`,
+      text: `Sin sesión no se ejecuta ninguna lectura: inicia sesión para comprobar la API, los servicios y la regla activa. ${SCOPE}`,
       limitations: [],
     };
   }

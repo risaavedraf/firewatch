@@ -74,7 +74,7 @@ export const routes: readonly RouteDefinition[] = [
   },
   { id: 'sources', hash: '#sources', label: 'Fuentes y servicios', group: 'Información', icon: 'sources', title: 'Fuentes y servicios' },
   { id: 'jobs', hash: '#jobs', label: 'Procesamiento', group: 'Información', icon: 'jobs', title: 'Procesamiento asíncrono' },
-  { id: 'notifications', hash: '#notifications', label: 'Notificaciones', group: 'Coordinación', icon: 'attention', title: 'Alertas del territorio' },
+  { id: 'notifications', hash: '#notifications', label: 'Alertas del territorio', group: 'Coordinación', icon: 'attention', title: 'Alertas del territorio' },
   { id: 'audit', hash: '#audit', label: 'Registro de actividad', group: 'Coordinación', icon: 'audit', title: 'Registro de actividad' },
 ];
 

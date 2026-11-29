@@ -466,7 +466,7 @@ test('without a session it issues no read and states the requirement', async () 
   await settle();
 
   expect(fetchStub.calls).toHaveLength(0);
-  expect(text('infrastructure-status')).toMatch(/conecta un token/i);
+  expect(text('infrastructure-status')).toMatch(/inicia sesión para consultar la infraestructura sintética/i);
   expect(rows()).toHaveLength(0);
 });
 

@@ -206,6 +206,20 @@ describe('map selection', () => {
 });
 
 describe('map rendering honesty', () => {
+  // S10.1 / T10 — the map's own description names where the geometry comes from
+  // in product terms. The route it is read from is internal vocabulary: a reader
+  // hearing the map read aloud cannot act on `/v1/risk/zones`.
+  test('the map description names the catalogue that serves the geometry, not the route (S10.1, T10)', () => {
+    render(<MapPanel {...baseProps()} />);
+
+    const desc = document.getElementById('map-desc')?.textContent ?? '';
+    expect(desc).toMatch(/catálogo de zonas analizadas/i);
+    expect(desc).not.toMatch(/\/v1\//);
+    // The honesty the sentence already carried is untouched: the relief is
+    // illustrative, not a terrain measurement.
+    expect(desc).toMatch(/no son un DEM ni una medición del terreno/i);
+  });
+
   test('the SVG stays hidden while loading and appears once a mainland frame exists', () => {
     const { rerender } = render(<MapPanel {...baseProps({ collection: null, loadState: 'loading' })} />);
 
@@ -234,14 +248,17 @@ describe('map rendering honesty', () => {
     expect(screen.getByRole('status')).toHaveTextContent(idleCopy({ reason: null }, 'cargar las zonas analizadas'));
   });
 
-  test('a refusal is never rendered as «nothing here yet» and states the expiry instead (S2)', () => {
+  test('a closed session reason does not add a second sentence to the map (S10.1)', () => {
+    // No writer produces `'rejected'` any more: the shared transport renews or
+    // expires and never closes the session for a refusal. The panel therefore keeps
+    // exactly one closed-session sentence — the shared idle copy — and the expiry
+    // itself is announced over the workspace by the session notice, not restated
+    // here by a branch nobody can reach.
     render(<MapPanel {...baseProps({ collection: null, loadState: 'idle', sessionReason: 'rejected' })} />);
 
     const message = screen.getByRole('status').textContent ?? '';
-    // The reader was connected and the service refused: greeting them as a first
-    // visit would hide both the outcome and the way back in.
-    expect(message).not.toBe(idleCopy({ reason: null }, 'cargar las zonas analizadas'));
-    expect(message).toBe(sessionExpiredCopy());
+    expect(message).toBe(idleCopy({ reason: null }, 'cargar las zonas analizadas'));
+    expect(message).not.toBe(sessionExpiredCopy());
   });
 
   test('an island-only catalogue keeps the mainland hidden and says why', () => {

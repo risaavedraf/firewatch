@@ -210,7 +210,7 @@ test('without a session both panels state they are unconsulted and issue no read
 
   expect(fetchStub.calls).toHaveLength(0);
   expect(text('sources-badge')).toBe('SIN CONSULTAR');
-  expect(text('sources-status')).toBe('Conecta un token autorizado para consultar la procedencia.');
+  expect(text('sources-status')).toBe('Inicia sesión para consultar la procedencia.');
   expect(text('sources-provider')).toBe('Sin consultar');
   expect(text('pipeline-badge')).toBe('SIN VERIFICAR');
   expect(text('pipeline-risk')).toBe('Sin verificar');
@@ -377,7 +377,7 @@ test('logout returns both panels to the explicit unconsulted state without keepi
 
   resetSession();
   await waitFor(() =>
-    expect(text('sources-status')).toBe('Conecta un token autorizado para consultar la procedencia.'),
+    expect(text('sources-status')).toBe('Inicia sesión para consultar la procedencia.'),
   );
   expect(text('sources-provider')).toBe('No disponible');
   expect(text('pipeline-risk')).toBe('Sin verificar');

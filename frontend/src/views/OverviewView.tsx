@@ -238,8 +238,11 @@ function orUninformed(value: string | undefined): string {
 }
 
 function failureMessage(failure: Failure, action: string): string {
+  // S10.1 / T9 — a refusal is stated as what happened and what to do next. The
+  // status code the server answered with is internal vocabulary: the reader cannot
+  // act on it, and "denegó el permiso" already says everything it could add.
   if (failure.kind === 'forbidden') {
-    return 'La API denegó el permiso para esta acción (403). Solicita acceso a un administrador.';
+    return `La API denegó el permiso para ${action}. Solicita acceso a un administrador.`;
   }
   const detail = failure.status !== undefined ? `HTTP ${failure.status}` : 'sin conexión';
   return `No se pudo ${action} (${detail}).`;
@@ -463,7 +466,10 @@ function vegetationStatus(
       const distribution = environmentDistribution(layer.catalogue)
         .map(entry => `${entry.label} ${entry.count}`)
         .join(', ');
-      return `Capa de cobertura de suelo servida por /v1/risk/vegetation: ${rows.length} comunas del catálogo (${distribution}). Es sintética y declarada, así que no sustituye la variable escalar de cobertura vegetal que lee la regla.`;
+      // The layer's provenance is stated as what it is for the reader — the soil
+      // cover of the communes the catalogue carries — rather than as the route it was
+      // read from (S10.1).
+      return `Capa de cobertura de suelo: ${rows.length} comunas del catálogo (${distribution}). Es sintética y declarada, así que no sustituye la variable escalar de cobertura vegetal que lee la regla.`;
     }
   }
 }
@@ -1577,8 +1583,8 @@ export function OverviewView() {
       <ExecutivePanel state={executiveState} zoneNames={zoneNames} batchIsDemo={batchData?.demo === true} />
 
       {/*
-        V1-P-01 / PM-12 — la tabla de sectores. Una fila por comuna del catálogo
-        servido por `/v1/risk/vegetation`, con su clase de entorno, su NDVI medio, su
+        V1-P-01 / PM-12 — la tabla de sectores. Una fila por comuna del catálogo de
+        cobertura de suelo que el servicio publica, con su clase de entorno, su NDVI medio, su
         cobertura dominante y su procedencia declarada. Un fallo de ESTA lectura solo
         posee este panel: no hay filas, el estado lo dice y ningún dato se inventa.
         Se coloca después del resumen ejecutivo para no mover la banda que T4 fijó
@@ -1612,7 +1618,8 @@ export function OverviewView() {
           value={<span id="zone-count">{zoneCountText}</span>}
           note={
             <>
-              Comunas del catálogo servido por <code>/v1/risk/zones</code>: features reales, no un valor copiado.
+              Comunas del catálogo de zonas que esta página leyó: son las comunas que el servicio
+              entrega, no un número copiado.
             </>
           }
         />
@@ -1622,7 +1629,7 @@ export function OverviewView() {
           value={<span id="metric-batches">{historyText}</span>}
           note={
             <>
-              Registros que <code>/v1/risk/history</code> devolvió para la zona seleccionada; sin agregar métricas
+              Lotes que el historial devolvió para la comuna seleccionada; sin agregar métricas
               calculadas.
             </>
           }
@@ -1634,8 +1641,8 @@ export function OverviewView() {
           value={<span id="metric-high">{highCount}</span>}
           note={
             <>
-              Cuenta solo las comunas cuyo último lote esta página leyó y validó: lo que devolvió{' '}
-              <code>/v1/risk/batches</code> al iniciar la sesión, más la zona seleccionada. Si esa lectura agregada falla,
+              Cuenta solo las comunas cuyo último lote esta página leyó y validó: lo que devolvió la lectura
+              agregada de lotes al iniciar la sesión, más la comuna seleccionada. Si esa lectura falla,
               la cuenta refleja únicamente lo leído por zona. Una comuna sin lote publicado, o cuyo lote no pasó la
               validación, queda sin nivel y no se cuenta.
             </>
@@ -1678,7 +1685,7 @@ export function OverviewView() {
           <h4>Qué sí y qué no hace esta ficha</h4>
           <ul id="model-scope">
             <li>
-              <strong>Una lectura:</strong> el registro de modelos por <code>/v1/models</code>; la versión del lote llega
+              <strong>Una lectura:</strong> el registro de modelos que el servicio publica; la versión del lote llega
               con el lote publicado que esta página ya leyó.
             </li>
             <li>

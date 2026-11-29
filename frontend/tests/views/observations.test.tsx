@@ -172,7 +172,7 @@ test('the view carries its own identifiers and offers nothing before a session e
   // No session, no request: the page does not read anything it cannot attribute.
   expect(fetchStub.calls).toHaveLength(0);
   expect(text('observations-badge')).toBe('SIN CONSULTAR');
-  expect(text('observations-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('observations-status')).toMatch(/inicia sesión para consultar las observaciones de campo/i);
   expect((document.getElementById('observation-submit') as HTMLButtonElement).disabled).toBe(true);
   expect(document.getElementById('observation-rows')?.querySelectorAll('li')).toHaveLength(0);
 });
@@ -394,7 +394,7 @@ test('a closed session empties the persisted list and the form draft', async () 
   expect(value('observation-zone')).toBe('');
   expect(value('observation-type')).toBe('');
   expect(value('observation-description')).toBe('');
-  expect(text('observations-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('observations-status')).toMatch(/inicia sesión para consultar las observaciones de campo/i);
 });
 
 test('a 403 on the list is a stated permission denial with its request id and no rows', async () => {

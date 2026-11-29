@@ -22,11 +22,13 @@ import type { ExecutiveSummaryState } from './ExecutivePanel';
 
 export const EXECUTIVE_SUMMARY_ACTION = 'consultar el resumen ejecutivo';
 
-// The copy both views print. A 403 is the server's permission verdict, and the
-// action is named so the reader knows which read was refused.
+// The copy both views print. A refusal is the server's permission verdict: the
+// action is named so the reader knows which read was refused, and the status code
+// is not — S10.1 / T10, `(403)` is internal vocabulary the reader cannot act on,
+// while the sentence already says what happened and who can grant it.
 export function executiveFailureMessage(failure: Failure): string {
   if (failure.kind === 'forbidden') {
-    return 'La API denegó el permiso para esta acción (403). Solicita acceso a un administrador.';
+    return `La API denegó el permiso para ${EXECUTIVE_SUMMARY_ACTION}. Solicita acceso a un administrador.`;
   }
   const detail = failure.status !== undefined ? `HTTP ${failure.status}` : 'sin conexión';
   return `No se pudo ${EXECUTIVE_SUMMARY_ACTION} (${detail}).`;

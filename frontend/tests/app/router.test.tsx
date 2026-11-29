@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { App } from '../../src/App';
@@ -119,8 +119,19 @@ test('the navigation offers every declared view and none of the three retired pa
   render(<App />);
   await openMoreDestinations();
 
+  const nav = document.querySelector('.product-nav') as HTMLElement;
   for (const route of routes) {
-    const link = screen.getByRole('link', { name: new RegExp(route.label, 'i') });
+    // Every declared destination is offered under its own hash. The panel's rows
+    // name it with the route label itself, and the name search is anchored and
+    // scoped to the navigation: «Alertas del territorio» contains the overview's
+    // «Territorio», so an unanchored match would accept either link as proof of the
+    // other.
+    expect(nav.querySelector(`a[href="${route.hash}"]`), `${route.hash} is not offered`).not.toBeNull();
+    // The bar's four shortcuts keep the canvas' short word («Mapa», «Historial»,
+    // «Acciones», «Panel») and are pinned by their own accessible names in the test
+    // above; every other destination is a row in this panel.
+    if (nav.querySelector(`.product-nav__panel a[href="${route.hash}"]`) === null) continue;
+    const link = within(nav).getByRole('link', { name: new RegExp(`^${route.label}$`, 'i') });
     expect(link).toHaveAttribute('href', route.hash);
   }
 
@@ -128,7 +139,6 @@ test('the navigation offers every declared view and none of the three retired pa
   // an entry here, or the entry would land on the default view instead of the page
   // it names. The three internal pages leave no link behind, in the bar or in its
   // panel.
-  const nav = document.querySelector('.product-nav') as HTMLElement;
   const hrefs = [...nav.querySelectorAll('a[href]')].map(link => link.getAttribute('href'));
   for (const retired of ['#pending', '#status', '#session']) {
     expect(hrefs).not.toContain(retired);
@@ -331,7 +341,7 @@ test('the notification centre has its own hash and navigation entry', async () =
 
   // The route change closed the menu; the entry is still there and still marked.
   await openMoreDestinations();
-  const link = screen.getByRole('link', { name: /notificaciones/i });
+  const link = screen.getByRole('link', { name: /alertas del territorio/i });
   expect(link).toHaveAttribute('href', '#notifications');
   expect(link).toHaveAttribute('aria-current', 'page');
 });

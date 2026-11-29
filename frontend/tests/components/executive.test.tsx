@@ -117,10 +117,14 @@ test('the alert count is the registered total and links to the notification cent
   expect(link?.tagName).toBe('A');
   expect(link?.getAttribute('href')).toBe('#notifications');
   expect(link?.textContent).toBe('Centro de notificaciones');
-  // The member is a stored-row count, and the panel says so: no unread badge and
+  // The member is a stored-alert count, and the panel says so: no unread badge and
   // no dismissed state are implied anywhere in the block.
+  // S10.1 / T10 — the note states what is counted in the product's own terms. The
+  // route the count is read from is internal vocabulary a reader cannot act on, so
+  // it is replaced by the fact, never explained.
   const note = textOf('executive-alerts-note');
-  expect(note).toMatch(/\/v1\/risk\/alerts/);
+  expect(note).toMatch(/que el servicio registró para el territorio/i);
+  expect(note).not.toMatch(/\/v1\//);
   expect(note).toMatch(/ni de descartada/);
 });
 

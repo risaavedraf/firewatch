@@ -20,12 +20,20 @@ export function sessionExpiredCopy(): string {
   return SESSION_EXPIRED;
 }
 
-// The refusal sentence and the `reason === 'rejected'` branch it served are gone:
-// no writer in `src` produces that reason any more (the shared transport renews or
-// expires and never closes the session for a refusal), so the branch was unreachable
-// and the sentence was the only place the product still named what was refused.
+// The sentence an anonymous reader sees, and the only one the product uses: every view
+// with nothing to read yet asks this module for it, so the wording cannot drift page
+// by page. It names the act that unblocks the action — signing in — instead of the
+// internal bearer the page would carry afterwards: the word "token" left the product
+// with the rest of the wire vocabulary (S10.1), and an anonymous session is still told
+// what it must do before it can act.
+//
+// The `reason` argument stays in the signature because the callers still hand the
+// session over. The refusal sentence and its `reason === 'rejected'` branch are gone —
+// no writer in `src` produces that reason any more, because the shared transport
+// renews or expires and never closes the session for a refusal — so the reason no
+// longer changes the sentence.
 export function idleCopy(_session: Pick<SessionState, 'reason'>, action: string): string {
-  return `Conecta un token autorizado para ${action}.`;
+  return `Inicia sesión para ${action}.`;
 }
 
 // The sidebar session card's detail line, shown only while there is no established

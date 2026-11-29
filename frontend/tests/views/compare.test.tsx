@@ -602,7 +602,7 @@ test('without a session the comparator asks to connect and issues no read', asyn
   const compareDouble = serveCompare(fetchStub);
   render(<CompareView />);
 
-  expect(stateLine()).toHaveTextContent('Conecta un token autorizado para comparar las zonas.');
+  expect(stateLine()).toHaveTextContent('Inicia sesión para comparar las zonas.');
   expect(document.getElementById('compare')?.getAttribute('data-view')).toBe('compare');
   expect(document.getElementById('compare-title')?.textContent).toBe('Comparador de zonas');
   expect(fetchStub.callsFor(CATALOGUE_URL)).toHaveLength(0);

@@ -232,8 +232,8 @@ export function ExecutivePanel({ state, zoneNames, batchIsDemo = false }: Execut
               Centro de notificaciones
             </a>
             <p className="panel-note" id="executive-alerts-note">
-              El conteo son las filas que el servicio registró en <code>/v1/risk/alerts</code>. No hay estado de leída
-              ni de descartada, así que la ficha no lo inventa.
+              El conteo son las alertas que el servicio registró para el territorio. No hay estado de leída ni de
+              descartada, así que la ficha no lo inventa.
             </p>
           </section>
         </div>
@@ -276,9 +276,9 @@ export function ExecutivePanel({ state, zoneNames, batchIsDemo = false }: Execut
           <p>
             «{CRITICAL_RULE}» es la definición acordada (D-B): una zona es crítica cuando sus dos últimos lotes
             publicados tienen nivel alto. El servidor la aplica y esta página reproduce su conteo. El conteo de alertas
-            son las filas que el servicio registró en <code>/v1/risk/alerts</code>: no hay estado de leída ni de
-            descartada, y este panel no los supone. Una zona se nombra con el nombre del catálogo cuando esta página lo
-            leyó y, si no, con el código CUT que el resumen trae; nunca con una etiqueta inventada.
+            son las que el servicio registró para el territorio: no hay estado de leída ni de descartada, y este panel
+            no los supone. Una zona se nombra con el nombre del catálogo cuando esta página lo leyó y, si no, con el
+            código CUT que el resumen trae; nunca con una etiqueta inventada.
           </p>
         </details>
       </div>

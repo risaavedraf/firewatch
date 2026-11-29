@@ -50,9 +50,13 @@ interface WorkstationLink {
 // etiquetas no repiten el nombre de un destino de la navegación global: dos
 // enlaces con el mismo nombre accesible en una página son dos destinos que un
 // lector no puede distinguir al recorrer los enlaces.
+//
+// S10.1 / T10 — la etiqueta de cada destino dice lo que el lector recibe al abrirlo.
+// «gateway» es vocabulario interno y sale de toda cadena de usuario: el enlace a
+// `#sources` nombra los estados que esa página sostiene, no la pieza que los sirve.
 const LINKS: readonly WorkstationLink[] = [
   { id: 'jobs', label: 'Pedir y seguir un lote', anchor: 'aerial-jobs-link', block: 'request' },
-  { id: 'sources', label: 'Ver el estado del gateway y las fuentes', anchor: 'aerial-gateway-link', block: 'request' },
+  { id: 'sources', label: 'Ver el estado de las fuentes y los servicios', anchor: 'aerial-gateway-link', block: 'request' },
   { id: 'history', label: 'Abrir los lotes publicados de la zona', anchor: 'aerial-history-link', block: 'readings' },
   { id: 'compare', label: 'Comparar esta zona con otra', anchor: 'aerial-compare-link', block: 'readings' },
 ];

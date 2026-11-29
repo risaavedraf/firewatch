@@ -115,7 +115,10 @@ interface ZonesState {
 const IDLE_LIST: ListState = {
   phase: 'unconsulted',
   badge: 'SIN CONSULTAR',
-  message: 'Conecta un token autorizado para consultar las observaciones de campo.',
+  // Kept in step with `idleCopy`: the render path asks the shared module for the
+  // sentence, so this copy never reaches the page, but a stale duplicate of a user
+  // string is how the old wording comes back (S10.1).
+  message: 'Inicia sesión para consultar las observaciones de campo.',
   observations: [],
 };
 

@@ -364,7 +364,7 @@ test('the view states its own identifiers and offers nothing before a session ex
 
   expect(text('simulator-title')).toBe('Simulador');
   expect(text('simulator-badge')).toBe('SIN CONSULTAR');
-  expect(text('simulator-status')).toMatch(/conecta un token autorizado/i);
+  expect(text('simulator-status')).toMatch(/inicia sesión para simular/i);
   // No control offers a simulation without a session, and no read was attempted.
   expect(disabled('simulator-zone')).toBe(true);
   expect(disabled('simulator-submit')).toBe(true);
