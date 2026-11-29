@@ -550,12 +550,16 @@ test('startLogin keeps using the authorization endpoint, not the sign-up one', a
 // `{status, roles, reason}` shape is what `App.tsx` mounts on and what
 // `bindZoneStateToSession` clears on, so it must not learn a new value.
 
-test('completeLogin keeps the refresh token in sessionStorage, never in localStorage (S5)', async () => {
+test('the refresh token never reaches browser storage, and a value an older build left is cleared (S5)', async () => {
   setup();
+  // A refresh token persisted by an earlier build of this client.
+  storageStub.storage.setItem(sessionRefreshTokenKey, 'left-behind');
   await connectRenewable();
 
-  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBe('refresh-token-1');
-  expect(storageStub.writes.some((write) => write.key === sessionRefreshTokenKey)).toBe(true);
+  // Nothing reads a stored refresh token back, so none is written: the session
+  // lives in this page's memory, which is what the sign-in screen promises.
+  expect(storageStub.writes.some((write) => write.key === sessionRefreshTokenKey && write.value !== 'left-behind')).toBe(false);
+  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBeNull();
   // The access token itself is never written anywhere.
   for (const write of storageStub.writes) expect(write.value.includes(getAccessToken())).toBe(false);
 });
@@ -578,8 +582,8 @@ test('renewAccessToken exchanges the refresh token and adopts the new bearer (S5
 
   await expect(pending).resolves.toBe('renewed');
   expect(getAccessToken()).toBe(renewed);
-  // The rotated token replaces the stored one; the old one is not kept.
-  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBe('refresh-token-2');
+  // The rotated token is adopted in memory; storage still holds none.
+  expect(storageStub.storage.getItem(sessionRefreshTokenKey)).toBeNull();
   // A renewal continues the SAME session: the declared roles are re-read, and the
   // generation does not move, so session-scoped view state is not thrown away.
   expect(getSessionSnapshot()).toEqual({ status: 'signed-in', roles: ['analista'], reason: null });

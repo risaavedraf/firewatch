@@ -17,7 +17,13 @@
 //      token endpoint (S5.6);
 //   5. a request that carried no bearer, a `401` for a bearer the session no longer
 //      holds, and an answer the caller has already superseded are never renewed;
-//   6. an aborted caller is an abort, never an expiry.
+//   6. an aborted caller is an abort, never an expiry — and never anyone else's:
+//      the renewal is shared and owned by the session, so aborting the caller that
+//      started it only stops that caller waiting;
+//   7. a renewal that got no judgeable answer (network, timeout, 5xx, 429) is a
+//      transient failure, never an expiry: before sending, the request goes out
+//      with the bearer it has; after a `401`, it fails like a network error, and
+//      the next request tries again.
 import { expireSession, getAccessToken, isAccessTokenExpiring, renewAccessToken } from './session';
 
 export interface AuthorizedRequest {
@@ -104,6 +110,12 @@ export async function authorizedRequest(request: AuthorizedRequest): Promise<Aut
 
   const outcome = await renewAccessToken(request.signal);
   if (request.signal?.aborted === true) throw abortedError();
+  if (outcome === 'unavailable') {
+    // The identity provider gave no answer this client can judge. The refusal is
+    // not the session's: it is reported the way an unreachable service is, through
+    // the caller's own network-failure path (rule 7).
+    throw new TypeError('renewal_unavailable');
+  }
   if (outcome !== 'renewed') {
     if (outcome === 'refused') expireSession();
     return { state: 'answered', answer: { response, token, refused: true, expired: outcome === 'refused' } };

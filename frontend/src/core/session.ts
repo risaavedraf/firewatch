@@ -56,11 +56,18 @@ let accessExpiresAtMs = 0;
 let expired = false;
 const expiryListeners = new Set<() => void>();
 
-// The one credential this client persists: the refresh token, in `sessionStorage`,
-// under a key this module owns. Session-scoped storage dies with the tab, no access
-// token is ever written, and browser-wide persistence is forbidden both by the check
-// gate and by this module's own rule.
+// The refresh token lives in module memory, like the access token. It used to be
+// written to `sessionStorage` under this key, but nothing ever read it back — a
+// reload lost the session anyway — so the copy only widened what a script on the
+// page could reach, and the sign-in screen's "ninguna credencial se guarda en el
+// navegador" stopped being true. The key survives only so a value an older build
+// left behind is removed on the next login or logout.
 export const sessionRefreshTokenKey = 'firewatch.session.refresh';
+
+// How long the shared renewal may take. It is bounded on its own because no caller's
+// signal is attached to it (see `renewAccessToken`): a hung token endpoint must end
+// as a transient failure, not hold every request behind it forever.
+const renewalTimeoutMs = 15_000;
 
 // How long before the declared expiry a request renews instead of being sent with
 // a bearer that would die in flight (S5.2).
@@ -268,13 +275,13 @@ function expiresAtFor(token: string, declaredMs: number): number {
   return declaredMs > 0 ? Date.now() + declaredMs : 0;
 }
 
-function persistRefreshToken(value: string): void {
+// Never writes: it only clears a refresh token an older build persisted, so no
+// credential outlives this page in browser storage.
+function forgetPersistedRefreshToken(): void {
   try {
-    if (value === '') sessionStorage.removeItem(sessionRefreshTokenKey);
-    else sessionStorage.setItem(sessionRefreshTokenKey, value);
+    sessionStorage.removeItem(sessionRefreshTokenKey);
   } catch {
-    // A browser that refuses storage keeps the session in memory: renewal still
-    // works for this page, it only does not survive a reload.
+    // A browser that refuses storage has nothing stored to clear.
   }
 }
 
@@ -306,33 +313,56 @@ export function isAccessTokenExpiring(skewMs: number = renewalSkewMs): boolean {
   return Date.now() >= accessExpiresAtMs - skewMs;
 }
 
-// The renewal outcome, because "no" has two meanings the caller must not merge:
-//   `renewed` — a new bearer was adopted and the request may be retried;
-//   `refused` — the token endpoint would not renew (or there is no refresh token):
-//               the session is expired and nothing else may be attempted (S5.6);
-//   `stale`   — the session moved on while the exchange was in flight (a logout, an
-//               expiry or a replacement): this answer owns nothing.
-export type RenewalOutcome = 'renewed' | 'refused' | 'stale';
+// The renewal outcome, because "no" has three meanings the caller must not merge:
+//   `renewed`     — a new bearer was adopted and the request may be retried;
+//   `refused`     — the identity provider refused this refresh token (HTTP 400/401,
+//                   e.g. `invalid_grant` after a logout or an idle timeout), or there
+//                   is none: the session is expired and nothing else may be
+//                   attempted (S5.6);
+//   `unavailable` — the exchange did not get an answer it can judge: no network, a
+//                   timeout, a 5xx while the provider restarts, a 429, an unreadable
+//                   body. The refresh token may still be good, so the session is NOT
+//                   expired; the request reports a transient failure and the next one
+//                   tries again;
+//   `stale`       — the session moved on while the exchange was in flight (a logout,
+//                   an expiry or a replacement): this answer owns nothing.
+export type RenewalOutcome = 'renewed' | 'refused' | 'unavailable' | 'stale';
 
 let renewalInFlight: Promise<RenewalOutcome> | null = null;
 
-async function exchangeRefreshToken(requested: string, signal?: AbortSignal): Promise<RenewalOutcome> {
+async function exchangeRefreshToken(requested: string): Promise<RenewalOutcome> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), renewalTimeoutMs);
   try {
-    const response = await fetch(`${issuer}/protocol/openid-connect/token`, {
-      method: 'POST',
-      cache: 'no-store',
-      credentials: 'omit',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'refresh_token',
-        client_id: clientID,
-        refresh_token: requested,
-      }),
-      ...(signal === undefined ? {} : { signal }),
-    });
-    if (!response.ok) return 'refused';
-    const body: unknown = await response.json();
-    if (!record(body) || !nonempty(body.access_token)) return 'refused';
+    let response: Response;
+    try {
+      response = await fetch(`${issuer}/protocol/openid-connect/token`, {
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: clientID,
+          refresh_token: requested,
+        }),
+        signal: controller.signal,
+      });
+    } catch {
+      // No answer at all (network, timeout): nothing says the token was refused.
+      return 'unavailable';
+    }
+    if (!response.ok) {
+      // Only the provider's own refusal of this grant expires the session.
+      return response.status === 400 || response.status === 401 ? 'refused' : 'unavailable';
+    }
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      return 'unavailable';
+    }
+    if (!record(body) || !nonempty(body.access_token)) return 'unavailable';
     // The session may have moved on while this was in flight: a logout, an expiry
     // or a replacement owns the current bearer, and this answer is not it.
     if (expired || snapshot.status !== 'signed-in' || refreshToken !== requested) return 'stale';
@@ -342,33 +372,52 @@ async function exchangeRefreshToken(requested: string, signal?: AbortSignal): Pr
     const rotated = nonempty(body.refresh_token) ? body.refresh_token.trim() : requested;
     accessToken = token;
     refreshToken = rotated;
-    persistRefreshToken(rotated);
     accessExpiresAtMs = expiresAtFor(token, declaredLifetimeMs(body.expires_in));
     // The SAME session continues: the declared roles are re-read (a revocation is
     // visible) and the generation does NOT move — a renewed bearer is not another
     // instance, so a poll already in flight keeps its own state (S5.2).
     publish({ status: 'signed-in', roles: decodeRoles(token), reason: null });
     return 'renewed';
-  } catch {
-    return 'refused';
+  } finally {
+    clearTimeout(timer);
   }
 }
 
-// One renewal at a time. Concurrent refusals share the exchange instead of each
-// opening their own, which is what keeps a page full of polls from becoming a
-// token-endpoint storm (S5.1, S5.6).
-export function renewAccessToken(signal?: AbortSignal): Promise<RenewalOutcome> {
+function sharedRenewal(): Promise<RenewalOutcome> {
   if (renewalInFlight !== null) return renewalInFlight;
   // An expired session renews nothing until the operator signs in again (S5.6).
   if (expired || snapshot.status !== 'signed-in' || accessToken === '') return Promise.resolve('stale');
   if (refreshToken === '') return Promise.resolve('refused');
-  const requested = refreshToken;
-  const attempt = exchangeRefreshToken(requested, signal);
+  const attempt = exchangeRefreshToken(refreshToken);
   renewalInFlight = attempt;
   void attempt.then(() => {
     if (renewalInFlight === attempt) renewalInFlight = null;
   });
   return attempt;
+}
+
+// One renewal at a time. Concurrent refusals share the exchange instead of each
+// opening their own, which is what keeps a page full of polls from becoming a
+// token-endpoint storm (S5.1, S5.6).
+//
+// The exchange belongs to the session, not to the request that happened to start
+// it: no caller's signal is attached to it. A caller that is aborted — the reader
+// left the view, a newer read superseded it — stops WAITING (its promise rejects
+// with an AbortError) and the exchange carries on for everyone else. Attaching the
+// first caller's signal turned that caller's abort into a `refused` answer for every
+// other waiter, and they expired a perfectly good session.
+export function renewAccessToken(signal?: AbortSignal): Promise<RenewalOutcome> {
+  const shared = sharedRenewal();
+  if (signal === undefined) return shared;
+  if (signal.aborted) return Promise.reject(new DOMException('Aborted', 'AbortError'));
+  return new Promise<RenewalOutcome>((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    void shared.then(outcome => {
+      signal.removeEventListener('abort', onAbort);
+      resolve(outcome);
+    });
+  });
 }
 
 // The renewal failed. The bearer is dropped, but the session is NOT closed: `status`
@@ -389,7 +438,7 @@ export function expireSession(): void {
   idToken = '';
   refreshToken = '';
   accessExpiresAtMs = 0;
-  persistRefreshToken('');
+  forgetPersistedRefreshToken();
   setExpired(true);
 }
 
@@ -588,7 +637,10 @@ function connectSession(
   accessToken = token;
   idToken = returnedIDToken;
   refreshToken = newRefreshToken;
-  persistRefreshToken(newRefreshToken);
+  // A renewal still in flight belongs to the instance this one replaces: the new
+  // session must never wait on it (it would only answer `stale`).
+  renewalInFlight = null;
+  forgetPersistedRefreshToken();
   accessExpiresAtMs = expiresAtFor(token, lifetimeMs);
   // The instance changed before any consumer is told about it, so a subscriber
   // that reads the generation from its own callback already sees the new one.
@@ -628,7 +680,8 @@ export function resetSession(reason: SessionState['reason'] = null): void {
   idToken = '';
   refreshToken = '';
   accessExpiresAtMs = 0;
-  persistRefreshToken('');
+  renewalInFlight = null;
+  forgetPersistedRefreshToken();
   if (hadInstance) adoptGeneration();
   publish({ status: 'signed-out', roles: null, reason });
   setExpired(false);

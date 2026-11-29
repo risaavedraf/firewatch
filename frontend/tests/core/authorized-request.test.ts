@@ -11,7 +11,10 @@
 //      become a token-endpoint storm;
 //   5. a request that carried no bearer, and a `401` for a bearer the session no
 //      longer holds, are never renewed;
-//   6. an aborted caller is an abort, never an expiry.
+//   6. an aborted caller is an abort, never an expiry — not even for the other
+//      callers sharing the renewal it started;
+//   7. a renewal with no judgeable answer (5xx, network, timeout) is transient:
+//      the session is not expired.
 import { clientID, gatewayOrigin, issuer, pkceTransactionKey } from '../../src/config';
 import { authorizedRequest } from '../../src/core/authorized-request';
 import {
@@ -344,4 +347,78 @@ test('an aborted caller is an abort, never an expiry (S5.3)', async () => {
   await expect(pending).rejects.toThrow();
   expect(isSessionExpired()).toBe(false);
   expect(getAccessToken()).not.toBe('');
+});
+
+// Review 2026-11-29, finding 1: the shared renewal used to carry the signal of the
+// request that started it, so aborting that request (the reader left the view)
+// aborted the exchange, which answered `refused` to every other waiter, and those
+// expired a session that was perfectly valid.
+test('aborting the caller that started a shared renewal does not expire the session for the others (rule 6)', async () => {
+  setup();
+  await connect(bearer(Math.floor(Date.now() / 1000) + 30));
+  const renewed = bearer(undefined, 'next');
+  const first = new AbortController();
+  const second = new AbortController();
+  const left = authorizedRequest({ url: ZONES_URL, signal: first.signal });
+  const stayed = authorizedRequest({ url: BATCHES_URL, signal: second.signal });
+  await flush();
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(1);
+
+  first.abort();
+  await expect(left).rejects.toThrow(/Abort/);
+  // The exchange was not aborted with it: it still answers, for the request that stayed.
+  fetchStub.answer(TOKEN_URL, { access_token: renewed, refresh_token: 'refresh-token-2' });
+  await flush();
+  fetchStub.answer(BATCHES_URL, { items: [] });
+
+  const result = await stayed;
+  expect(result.state).toBe('answered');
+  if (result.state !== 'answered') throw new Error('expected an answer');
+  expect(result.answer.token).toBe(renewed);
+  expect(isSessionExpired()).toBe(false);
+  expect(getAccessToken()).toBe(renewed);
+});
+
+// Review 2026-11-29, finding 2: a 5xx from the identity provider (for example while
+// it restarts during a deploy) is not a refusal of the refresh token.
+test('a 5xx from the token endpoint after a 401 is a transient failure, not an expiry (rule 7)', async () => {
+  setup();
+  await connect();
+  const pending = authorizedRequest({ url: ZONES_URL });
+  await flush();
+  fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
+  await flush();
+  fetchStub.answer(TOKEN_URL, { error: 'temporarily_unavailable' }, 503);
+
+  await expect(pending).rejects.toThrow(TypeError);
+  expect(isSessionExpired()).toBe(false);
+  expect(getSessionSnapshot().status).toBe('signed-in');
+  // The next request tries again, and a good answer continues the same session.
+  const retry = authorizedRequest({ url: ZONES_URL });
+  await flush();
+  fetchStub.answer(ZONES_URL, { code: 'unauthorized' }, 401);
+  await flush();
+  expect(fetchStub.callsFor(TOKEN_URL)).toHaveLength(2);
+  fetchStub.answer(TOKEN_URL, { access_token: bearer(undefined, 'next'), refresh_token: 'refresh-token-2' });
+  await flush();
+  fetchStub.answer(ZONES_URL, { type: 'FeatureCollection', features: [] });
+  const answered = await retry;
+  expect(answered.state).toBe('answered');
+  expect(isSessionExpired()).toBe(false);
+});
+
+test('a 5xx during the proactive renewal still sends the request with the bearer it has (rule 7)', async () => {
+  setup();
+  const soon = bearer(Math.floor(Date.now() / 1000) + 30);
+  await connect(soon);
+  const pending = authorizedRequest({ url: ZONES_URL });
+  await flush();
+  fetchStub.answer(TOKEN_URL, { error: 'server_error' }, 502);
+  await flush();
+  expect(fetchStub.callsFor(ZONES_URL)).toHaveLength(1);
+  expect(authorization(fetchStub.callsFor(ZONES_URL)[0])).toBe(`Bearer ${soon}`);
+  fetchStub.answer(ZONES_URL, { type: 'FeatureCollection', features: [] });
+  const result = await pending;
+  expect(result.state).toBe('answered');
+  expect(isSessionExpired()).toBe(false);
 });
