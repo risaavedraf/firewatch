@@ -64,11 +64,15 @@ func testSource() stubSource {
 }
 
 // newTestRunner builds a runner with an injected clock and identifier generator,
-// so a run is byte-for-byte reproducible and a test never sleeps. The zones
-// default to the demo zone and can be overridden per test.
+// so a run is byte-for-byte reproducible and a test never sleeps. The zones are a
+// catalogue commune, so the runner publishes exactly them (a configured list that
+// names a commune is honoured verbatim; see catalogue.go), and a test that is
+// about ordering, partial failure or freshness does not have to reason about the
+// catalogue. A test that is about the coverage itself configures the inherited
+// demo row instead and lives in runner_coverage_test.go.
 func newTestRunner(publisher Publisher, zones ...string) (*Runner, *time.Time) {
 	if len(zones) == 0 {
-		zones = []string{"valparaiso-demo"}
+		zones = []string{"05101"}
 	}
 	instant := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	clock := instant
@@ -122,8 +126,8 @@ func TestRunnerRunsEveryZoneAndRecordsFreshness(t *testing.T) {
 // T3: a zone that fails does not abort the rest, and its reason is recorded so
 // the freshness panel can explain an incomplete cycle.
 func TestRunnerRecordsAFailedZoneWithoutAbortingTheRest(t *testing.T) {
-	publisher := &stubPublisher{fail: map[string]error{"zona-b": errors.New("provider refused")}}
-	runner, _ := newTestRunner(publisher, "zona-a", "zona-b", "zona-c")
+	publisher := &stubPublisher{fail: map[string]error{"05109": errors.New("provider refused")}}
+	runner, _ := newTestRunner(publisher, "05101", "05109", "05201")
 
 	result := runner.RunOnce(context.Background())
 	if result.Complete {
@@ -171,7 +175,7 @@ func TestRunnerDrivesTheRealPublisherOverTheFixture(t *testing.T) {
 	}
 	instant := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	runner := New(source.NewFixtureProvider(), publisher, Options{
-		Zones:    []string{"valparaiso-demo"},
+		Zones:    []string{"05101"},
 		Interval: 15 * time.Minute,
 		Now:      func() time.Time { return instant },
 	})
@@ -182,7 +186,7 @@ func TestRunnerDrivesTheRealPublisherOverTheFixture(t *testing.T) {
 	if writer.assessment.ModelVersion != classify.AcademicRuleV1ID || writer.assessment.RiskLevel != string(classify.LevelAlto) {
 		t.Fatalf("persisted assessment = %+v", writer.assessment)
 	}
-	if writer.request.ZoneID != "valparaiso-demo" {
+	if writer.request.ZoneID != "05101" {
 		t.Fatalf("request zone = %q", writer.request.ZoneID)
 	}
 }
@@ -202,7 +206,7 @@ func TestAutomaticCyclePublicationNeverReportsAJobCompletion(t *testing.T) {
 	}
 	instant := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	runner := New(source.NewFixtureProvider(), publisher, Options{
-		Zones:    []string{"valparaiso-demo", "zona-b"},
+		Zones:    []string{"05101", "05109"},
 		Interval: 15 * time.Minute,
 		Now:      func() time.Time { return instant },
 	})
@@ -277,7 +281,7 @@ func TestRunnerWithNoZonesIsAnEmptyCompleteRun(t *testing.T) {
 // carried an actor would claim an identity the automatic cycle never had.
 func TestScheduledRunPublishesThroughTheScheduledSeamAndNamesNoActor(t *testing.T) {
 	publisher := &stubPublisher{}
-	runner, _ := newTestRunner(publisher, "zona-a", "zona-b")
+	runner, _ := newTestRunner(publisher, "05101", "05109")
 
 	result := runner.RunOnce(context.Background())
 	if !result.Complete {
@@ -301,7 +305,7 @@ func TestManualRunPublishesTheVerifiedActorThroughTheManualSeam(t *testing.T) {
 	}
 	instant := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	runner := New(source.NewFixtureProvider(), publisher, Options{
-		Zones:    []string{"valparaiso-demo", "zona-b"},
+		Zones:    []string{"05101", "05109"},
 		Interval: 15 * time.Minute,
 		Now:      func() time.Time { return instant },
 	})

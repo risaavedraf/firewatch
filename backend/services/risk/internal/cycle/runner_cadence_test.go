@@ -381,7 +381,7 @@ func collectMeasuredWaits(
 	publishing := &timedPublisher{cadencePublisher: publisher, clock: clock, perCycle: perCycle}
 	seam := newCadenceSeam()
 	runner := New(testSource(), publishing, Options{
-		Zones:    []string{"valparaiso-demo"},
+		Zones:    []string{"05101"},
 		Schedule: schedule,
 		After:    seam.after,
 		Now:      clock.now,
