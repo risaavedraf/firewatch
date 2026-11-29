@@ -67,7 +67,7 @@
   max-width: 78ch;
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 0.6875rem;
+  font-size: 0.8125rem;
   line-height: 1.6;
 }
 
@@ -89,7 +89,7 @@
   border-radius: 5px;
   background: var(--soft);
   color: var(--ink);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 700;
   line-height: 1.3;
   /* A chip wraps rather than widening the page. Its label fits one line at the
@@ -229,7 +229,7 @@
 .ops-note {
   margin: 10px 0 0;
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   line-height: 1.6;
 }
 
@@ -264,7 +264,7 @@
   border-radius: 50%;
   background: var(--soft);
   color: var(--accent);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
 }
@@ -272,7 +272,7 @@
 .ops-step strong {
   display: block;
   color: var(--ink);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.45;
 }
@@ -280,7 +280,7 @@
 .ops-step p {
   margin: 2px 0 0;
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.55;
 }
 
@@ -308,14 +308,14 @@
 
 .ops-states strong {
   color: var(--ink);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   font-weight: 700;
   line-height: 1.45;
 }
 
 .ops-states span {
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   line-height: 1.55;
 }
 

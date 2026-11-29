@@ -131,7 +131,7 @@
 }
 
 .product-nav__chevron {
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1;
   transition: transform 0.15s;
 }
@@ -184,7 +184,7 @@
 .product-nav__panel-title {
   margin: 0 0 10px;
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 1.4px;
   text-transform: uppercase;
@@ -199,7 +199,7 @@
 .product-nav__group-title {
   margin: 0 0 4px;
   color: var(--muted);
-  font-size: 0.5625rem;
+  font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 1.4px;
   text-transform: uppercase;
@@ -245,7 +245,7 @@
   padding-top: 8px;
   border-top: 1px solid var(--line);
   color: var(--muted);
-  font-size: 0.625rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
 }
 
