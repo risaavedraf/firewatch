@@ -133,7 +133,7 @@ test('the session card follows the session and the logout control stays single a
   fetchStub.answer(READY_URL, null, 204);
 
   expect(screen.getByText('Sin conexión')).toBeInTheDocument();
-  expect(screen.getByText('Token requerido para consultar')).toBeInTheDocument();
+  expect(screen.getByText('Inicia sesión para consultar')).toBeInTheDocument();
   // Exactly one control, and it is hidden — never a duplicate for a second layout.
   expect(document.querySelectorAll('#logout')).toHaveLength(1);
   expect(document.getElementById('logout')).toHaveAttribute('hidden');
@@ -340,7 +340,7 @@ test('the shell header carries the brand, the territory and the single sign-out 
 
   // The session state and the one sign-out control live here too, not in a menu.
   expect(header.querySelector('#session-state')).toHaveTextContent('Sin conexión');
-  expect(header.querySelector('#session-detail')).toHaveTextContent('Token requerido para consultar');
+  expect(header.querySelector('#session-detail')).toHaveTextContent('Inicia sesión para consultar');
   expect(document.querySelectorAll('#logout')).toHaveLength(1);
   expect(header.querySelectorAll('#logout')).toHaveLength(1);
   expect(document.getElementById('logout')?.closest('.product-nav')).toBeNull();

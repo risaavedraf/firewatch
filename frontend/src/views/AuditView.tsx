@@ -51,7 +51,7 @@ const IDLE_STATE: RegisterState = {
 const LOADING_STATE: RegisterState = {
   phase: 'loading',
   badge: 'CONSULTANDO',
-  message: 'Consultando el registro de actividad en /v1/audit…',
+  message: 'Consultando el registro de actividad…',
   entries: [],
   showTable: false,
 };
@@ -92,7 +92,7 @@ function registerFromOutcome(outcome: Outcome<AuditEntry[]>): RegisterState {
       phase: 'read',
       badge: 'LEÍDO',
       message:
-        'Registro real devuelto por /v1/audit. Es una consulta GET que la matriz de permisos ratificada concede a viewer, analista y admin, y no acepta parámetros: el servicio acota la respuesta por sí mismo. Cada fila muestra su identificador de evento, el actor verificado y el detalle cuando existen.',
+        'Registro real devuelto por el servicio. La matriz de permisos ratificada concede esta consulta a viewer, analista y admin, y no acepta parámetros: el servicio acota la respuesta por sí mismo. Cada fila muestra su identificador de evento, el actor verificado y el detalle cuando existen.',
       entries,
       showTable: true,
     };
@@ -101,12 +101,11 @@ function registerFromOutcome(outcome: Outcome<AuditEntry[]>): RegisterState {
   // A denied permission is a stated outcome, never a hidden panel: the 403 body
   // itself names the reason and the request.
   if (failure.kind === 'forbidden') {
-    const code = nonempty(failure.reason) ? ` · ${failure.reason}` : '';
     const request = failure.requestId !== undefined ? ` · request_id ${failure.requestId}` : '';
     return {
       phase: 'denied',
       badge: 'SIN PERMISO',
-      message: `La API denegó el permiso para consultar el registro de actividad (HTTP 403${code}${request}). Consultar el registro es una lectura GET que la matriz de permisos ratificada concede a viewer, analista y admin: un 403 significa que el token no declara ninguno de esos roles. Solicita acceso a un administrador; la página no oculta ni simula los eventos.`,
+      message: `La API denegó el permiso para consultar el registro de actividad${request}. La matriz de permisos ratificada concede esta consulta a viewer, analista y admin: una negativa significa que tu sesión no declara ninguno de esos roles. Solicita acceso a un administrador; la página no oculta ni simula los eventos.`,
       entries: [],
       showTable: false,
     };
@@ -174,8 +173,8 @@ function AuditRegister({ session }: { session: SessionState }) {
           titleId="audit-title"
           lede={
             <>
-              Los datos que <code>/v1/audit</code> entrega hoy, con la identidad verificada del actor y el detalle
-              cuando el servicio los capturó. La vista no pagina, no filtra y no ordena.
+              Los datos que el servicio entrega hoy, con la identidad verificada del actor y el detalle cuando el servicio
+              los capturó. La vista no pagina, no filtra y no ordena.
             </>
           }
         >
@@ -202,7 +201,7 @@ function AuditRegister({ session }: { session: SessionState }) {
         </p>
         <TableWrap label="Eventos del registro de actividad" id="audit-table" hidden={!state.showTable}>
           <table>
-            <caption className="sr-only">Registro de actividad devuelto por /v1/audit</caption>
+            <caption className="sr-only">Registro de actividad devuelto por el servicio</caption>
             <thead>
               <tr>
                 <th scope="col">Evento (event_id)</th>
@@ -210,7 +209,7 @@ function AuditRegister({ session }: { session: SessionState }) {
                 <th scope="col">Acción</th>
                 <th scope="col">Tipo</th>
                 <th scope="col">Detalle</th>
-                <th scope="col">Trabajo (job_id)</th>
+                <th scope="col">Solicitud de análisis (job_id)</th>
                 <th scope="col">Traza (trace_id)</th>
                 <th scope="col">Ocurrido (occurred_at)</th>
               </tr>
@@ -255,10 +254,10 @@ function AuditRegister({ session }: { session: SessionState }) {
         items={[
           {
             label: 'Leído',
-            detail: 'Eventos devueltos por /v1/audit, con los identificadores que el servicio entrega.',
+            detail: 'Eventos devueltos por el servicio, con los identificadores que entrega.',
           },
           {
-            label: 'Sin permiso · 403',
+            label: 'Sin permiso',
             detail: 'Motivo y request_id visibles; la vista no se oculta y no se simulan eventos.',
           },
           {
@@ -270,7 +269,7 @@ function AuditRegister({ session }: { session: SessionState }) {
             detail: 'El servicio devolvió cero eventos; es una lectura real y no un error.',
           },
         ]}
-        note="Un 403 se muestra como sin permiso, con el motivo y el request_id; un registro vacío no se convierte en una caída."
+        note="Una negativa se muestra como sin permiso, con el motivo y el request_id; un registro vacío no se convierte en una caída."
       />
       </article>
     </section>

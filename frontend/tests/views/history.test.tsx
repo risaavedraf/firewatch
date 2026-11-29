@@ -381,7 +381,7 @@ test('a 403 read is stated as a denied permission, never as missing data', async
   fetchStub.answer(HISTORY_URL, { code: 'forbidden' }, 403);
   await waitFor(() => expect(state()).toHaveTextContent(/permiso/i));
 
-  expect(state().textContent).toContain('403');
+  expect(state().textContent).not.toMatch(/\b403\b/);
   expect(state().textContent).not.toMatch(/vac[ií]o/i);
   expect(tbody().children).toHaveLength(0);
   expect(count()).toBe('—');
@@ -500,7 +500,7 @@ test('the export is an accessible control that states its scope and reads nothin
   expect(button).not.toHaveAttribute('aria-busy');
   expect(button).toHaveAttribute('aria-describedby', 'history-csv-note');
   const note = document.getElementById('history-csv-note') as HTMLElement;
-  expect(note).toHaveTextContent(/history\.csv/);
+  expect(note).toHaveTextContent(/tal como lo devuelve el servicio/);
   expect(note).toHaveTextContent(/sin aplicar la búsqueda ni el filtro de estado/i);
   expect(note).toHaveTextContent(/no se recodifica/i);
   expect(csvStatus()).toHaveTextContent('Listo para descargar el historial de la zona 05102.');
@@ -665,7 +665,8 @@ test('a denied export is stated as a permission denial and saves nothing', async
   csv.answer('{"code":"forbidden"}', { status: 403, contentType: 'application/json' });
 
   await waitFor(() => expect(csvStatus()).toHaveTextContent(/permiso/i));
-  expect(csvStatus()).toHaveTextContent('403');
+  expect(csvStatus()).toHaveTextContent(/permiso/i);
+  expect(csvStatus()).not.toHaveTextContent('403');
   expect(csvStatus()).toHaveTextContent(/no se descargó ningún archivo/i);
   expect(download.createObjectURL).not.toHaveBeenCalled();
   expect(download.names).toHaveLength(0);
@@ -714,7 +715,7 @@ test('a 401 during the export expires the session and downloads nothing (S5.7)',
 
   // The export's own state names the refusal and no bytes are saved; the rows of
   // the table are still the ones the session already had.
-  await waitFor(() => expect(csvStatus()).toHaveTextContent(/rechazó el token \(401\)/i));
+  await waitFor(() => expect(csvStatus()).toHaveTextContent(/sesión expiró/i));
   expect(csvStatus()).toHaveTextContent(/no se descargó ningún archivo/i);
   expect(download.createObjectURL).not.toHaveBeenCalled();
   expect(download.names).toHaveLength(0);
@@ -1552,7 +1553,7 @@ test('the export block names the served document instead of previewing one (T5)'
   expect(block, 'the export block is missing').not.toBeNull();
   if (block === null) return;
   expect(block.querySelector('#history-export-title')?.textContent).toBe('Descarga del historial de la zona');
-  expect(block).toHaveTextContent('/v1/risk/history.csv');
+  expect(block).toHaveTextContent('Archivo CSV del servidor para la zona seleccionada');
   expect(block).toHaveTextContent('risk-history-05102.csv');
   expect(block).toHaveTextContent(`La zona ${ZONE}, sin la búsqueda ni el filtro de estado de la tabla`);
   // The board's copy about absence applies to the real document: a zone with no

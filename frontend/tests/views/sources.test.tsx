@@ -334,7 +334,7 @@ test('a forbidden provenance read is stated as denied permission, not as unavail
   await waitFor(() => expect(text('sources-badge')).toBe('NO DISPONIBLE'));
 
   expect(text('sources-status')).toMatch(/permiso/i);
-  expect(text('sources-status')).toContain('403');
+  expect(text('sources-status')).not.toContain('403');
 });
 
 test('a service is verified only when its own snapshot earns it, and the gateway is excluded', async () => {

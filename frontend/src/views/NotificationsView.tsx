@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
-import { idleCopy, rejectedSessionCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { PanelHeading } from '../components/ui';
 import type { Failure } from '../core/api';
@@ -15,7 +15,7 @@ import {
   type RiskAlertState,
 } from '../core/notifications';
 import { levelLabel } from '../domain';
-import { getSessionSnapshot, type SessionState } from '../core/session';
+import { isSessionExpired, subscribeSessionExpiry, type SessionState } from '../core/session';
 import '../styles/decision-workspace.css';
 
 // PM-08 S1/S2/S3 — the notification centre.
@@ -158,9 +158,9 @@ function failureMessage(failure: Failure): string {
   const code = failure.reason !== '' ? ` · ${failure.reason}` : '';
   switch (failure.kind) {
     case 'unauthorized':
-      return rejectedSessionCopy();
+      return SESSION_EXPIRED;
     case 'forbidden':
-      return `La API denegó el permiso para consultar las alertas (HTTP 403${code}${request}). Solicita acceso a un administrador.`;
+      return `La API denegó el permiso para consultar las alertas${request}. Solicita acceso a un administrador.`;
     case 'malformed':
       if (failure.status === 400) {
         return `La API rechazó la página solicitada (HTTP 400${code}${request}). Vuelve a la primera página.`;
@@ -183,11 +183,11 @@ function markFailureMessage(failure: Failure): string {
   const code = failure.reason !== '' ? ` · ${failure.reason}` : '';
   switch (failure.kind) {
     case 'unauthorized':
-      // The envelope the service served on the 401 is kept: a rejected token is a
-      // stated refusal with its own code and request id, not a generic logout.
-      return `La API rechazó el token al registrar la marca (HTTP 401${code}${request}). ${rejectedSessionCopy()} La marca no se registró en esta sesión.`;
+      // The refusal is stated as what the operator can act on: the session ended.
+      // No status code and no word about what was refused (S10.1).
+      return `${SESSION_EXPIRED} La marca no se registró: la fila conserva la que ya tenía.`;
     case 'forbidden':
-      return `La API denegó el permiso para registrar tu marca personal (HTTP 403${code}${request}). Solo un administrador puede marcar sus propias alertas; la fila no se muestra como marcada.`;
+      return `La API denegó el permiso para registrar tu marca personal${request}. Solo un administrador puede marcar sus propias alertas; la fila no se muestra como marcada.`;
     case 'missing':
       return `La API no encontró la alerta (HTTP 404${code}${request}); la marca no se registró y la fila conserva la que ya tenía.`;
     case 'malformed':
@@ -210,10 +210,8 @@ function markFailureMessage(failure: Failure): string {
   }
 }
 
-function markReadFailureMessage(failure: Failure): string {
-  const request = failure.requestId !== undefined ? ` · request_id ${failure.requestId}` : '';
-  const code = failure.reason !== '' ? ` · ${failure.reason}` : '';
-  return `La API rechazó el token al leer tu marca personal (HTTP 401${code}${request}). ${rejectedSessionCopy()} La marca no se pudo leer en esta sesión.`;
+function markReadFailureMessage(): string {
+  return `${SESSION_EXPIRED} La marca personal no se pudo leer en esta sesión.`;
 }
 
 function markAppliedMessage(requested: AlertStateMark, served: RiskAlertState): string {
@@ -512,18 +510,20 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
     // A 401 on one row's read is the session's refusal, not that row's mark. It is
     // forwarded per row because the remount that follows tears this effect down
     // before the aggregate answer would be handled.
-    const reportRefusal = (failure: Failure): void => {
+    const reportRefusal = (): void => {
       if (marksKeyRef.current !== key) return;
-      // The transport lowers the session only when the rejected bearer is still the
-      // session's; a still-signed-in session means this 401 is a superseded token's
-      // and must not become this page's notice.
-      if (getSessionSnapshot().status === 'signed-in') return;
-      onRefusedMarkRef.current(markReadFailureMessage(failure));
+      // The transport expires the session only when the refused credential is the
+      // one the page is still holding. The status cannot answer this any more: an
+      // expiry keeps `signed-in` on purpose (S5.8), so asking it silenced every
+      // refusal. A live session means a superseded request's answer and must not
+      // become this page's notice.
+      if (!isSessionExpired()) return;
+      onRefusedMarkRef.current(markReadFailureMessage());
     };
     void Promise.all(
       items.map(async alert => {
         const outcome = await readRiskAlertState(alert.id, controller.signal);
-        if (!outcome.ok && outcome.failure.kind === 'unauthorized') reportRefusal(outcome.failure);
+        if (!outcome.ok && outcome.failure.kind === 'unauthorized') reportRefusal();
         return [alert.id, outcome] as const;
       }),
     ).then(results => {
@@ -687,11 +687,10 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
       // write: a stale settle must not report a refusal for the page on screen, nor
       // move focus that belongs to it.
       if (marksKeyRef.current !== key) return;
-      if (!outcome.ok && outcome.failure.kind === 'unauthorized' && getSessionSnapshot().status !== 'signed-in') {
-        // The transport already lowered the session, so this register is about to
-        // be remounted signed out. The view keeps the refusal — with its code and
-        // request id — where it stays mounted.
-        onRefusedMark(message);
+      if (!outcome.ok && outcome.failure.kind === 'unauthorized' && isSessionExpired()) {
+        // The transport expired the session instead of closing it, so the view —
+        // which stays mounted — keeps the refusal where the operator can read it.
+        onRefusedMark(markFailureMessage(outcome.failure));
       }
       pendingFocus.current = { key, buttonId: markButtonId(alertId, mark), cellId: markCellId(alertId), ordinal };
       setFocusTick(value => value + 1);
@@ -726,18 +725,19 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
     <section className="view" id="notifications" data-view="notifications" aria-labelledby="notifications-title">
       <div className="intro-row decision-head">
         <div>
-          <p className="eyebrow">PM-08 · CENTRO DE NOTIFICACIONES</p>
-          <h2 id="notifications-title">Notificaciones</h2>
+          <p className="eyebrow">ALERTAS DEL TERRITORIO</p>
+          <h2 id="notifications-title">Alertas del territorio</h2>
           <p className="subheading">
-            Alertas registradas por cambio de nivel, con su fecha y su sector. Esta página no crea alertas ni envía
-            avisos: registra tu marca personal de lectura —sin leer, leída o revisada— sobre las alertas que el
-            servicio ya guardó, y esa marca es tuya, no una entrega ni un aviso.
+            Alertas de cambio de nivel que el servicio registra, con su fecha y su sector. Las recibe quien abre esta
+            página con su sesión, y nadie más: hoy la página es un registro y no un canal de entrega. No hay correo, ni
+            mensaje, ni aviso automático, y aquí no se entrega nada. Lo único que puedes hacer es dejar tu marca
+            personal de lectura —sin leer, leída o revisada— sobre las alertas que el servicio ya guardó.
           </p>
         </div>
         {/* The page's two true scope chips: it reads with the caller's own mark,
             and it sends nothing. */}
         <div className="decision-head__chips">
-          <span className="neutral-tag">MARCA PERSONAL</span>
+          <span className="neutral-tag">REGISTRO, NO UN CANAL</span>
           <span className="neutral-tag">SIN ENVÍO DE AVISOS</span>
         </div>
       </div>
@@ -747,13 +747,13 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
           eyebrow="ALERTAS REGISTRADAS"
           title="Cambios de nivel"
           titleId="notifications-panel-title"
-          badge={<span className="neutral-tag">/v1/risk/alerts</span>}
+          badge={<span className="neutral-tag">REGISTRO DEL SERVICIO</span>}
         />
         <div className="notification-body">
           <p className="panel-note">
             Filas devueltas por el servicio; el orden y la página los decide la consulta, no una preferencia guardada. La
-            columna «Procedencia» reproduce el indicador sintético del lote de origen, y «Marca personal» muestra la
-            marca que el servicio devuelve para tu usuario en cada alerta: no se guarda en el navegador.
+            columna «Procedencia» reproduce el indicador sintético de la evaluación de origen, y «Marca personal» muestra
+            la marca que el servicio devuelve para tu usuario en cada alerta: no se guarda en el navegador.
           </p>
           <div className="filter-bar notification-controls">
             <label className="filter-label" htmlFor="notifications-order">
@@ -814,7 +814,7 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
 
           {showAlerts ? (
             <p className="panel-note" id="notifications-mark-scope">
-              {`El filtro por marca se aplica solo a las ${page.items.length} alertas cargadas en la página ${pageNumber}: el contrato de /v1/risk/alerts no ofrece filtrar por marca en el registro completo, así que este filtro no dice nada sobre el resto.`}
+              {`El filtro por marca se aplica solo a las ${page.items.length} alertas cargadas en la página ${pageNumber}: el servicio no ofrece filtrar por marca en el registro completo, así que este filtro no dice nada sobre el resto.`}
               {filteredView && tally.failed > 0
                 ? ` ${tally.failed} ${tally.failed === 1 ? 'alerta de esta página no se clasifica' : 'alertas de esta página no se clasifican'} porque su marca no se pudo leer.`
                 : ''}
@@ -878,7 +878,7 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
               </span>
               <p className="eyebrow">{emptyIsLaterPage ? 'PÁGINA VACÍA' : 'SIN DATOS · ESTADO REAL'}</p>
               <h3 id="notifications-empty-title">
-                {emptyIsLaterPage ? 'Esta página no tiene alertas' : 'Sin notificaciones'}
+                {emptyIsLaterPage ? 'Esta página no tiene alertas' : 'Sin alertas registradas'}
               </h3>
               <p className="notification-empty-copy">
                 {emptyIsLaterPage
@@ -890,8 +890,8 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
                   <li>Usa «Anterior» para volver a la página que tenía filas.</li>
                 ) : (
                   <li>
-                    Qué llenaría la lista: cada alerta por cambio de nivel que el servicio registre en{' '}
-                    <code>/v1/risk/alerts</code>, con su sector, su umbral y su fecha.
+                    Qué llenaría la lista: cada alerta por cambio de nivel que el servicio registre, con su sector, su
+                    umbral y su fecha.
                   </li>
                 )}
                 <li>
@@ -981,14 +981,13 @@ function NotificationRegister({ session, refusedNotice, onRefusedMark }: Notific
 
 export function NotificationsView() {
   const session = useSessionState();
-  // A 401 on a mark lowers the session, so the register is remounted signed out
-  // and its own row state goes with it. The refusal is kept here, where the view
-  // stays mounted, so the contract's code and request id are still rendered inline.
-  const [refusedMark, setRefusedMark] = useState<{ status: SessionState['status']; text: string }>({
-    status: 'signed-out',
-    text: '',
-  });
-  const refusedNotice = refusedMark.status === session.status ? refusedMark.text : '';
+  // Expiry travels on its own channel (S5.8): the session keeps `signed-in` while it
+  // is expired, so a refusal must be filed by that fact and not by the status.
+  const expired = useSyncExternalStore(subscribeSessionExpiry, isSessionExpired, isSessionExpired);
+  // An expired session keeps the register mounted with its rows, so the refusal is
+  // kept here, beside the page, and cleared when the operator signs in again.
+  const [refusedMark, setRefusedMark] = useState<{ expired: boolean; text: string }>({ expired: false, text: '' });
+  const refusedNotice = refusedMark.expired === expired ? refusedMark.text : '';
   // A new session remounts the register, so the cursor history, order and loaded
   // rows cannot leak from the previous session into the next one.
   return (
@@ -996,7 +995,7 @@ export function NotificationsView() {
       key={session.status === 'signed-in' ? 'open' : 'closed'}
       session={session}
       refusedNotice={refusedNotice}
-      onRefusedMark={text => setRefusedMark({ status: 'signed-out', text })}
+      onRefusedMark={text => setRefusedMark({ expired: true, text })}
     />
   );
 }

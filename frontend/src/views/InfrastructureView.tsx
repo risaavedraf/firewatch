@@ -106,7 +106,7 @@ const relatedLinks = RELATED_LINKS.flatMap(link => {
 
 function failureMessage(failure: Failure): string {
   if (failure.kind === 'forbidden') {
-    return 'La API denegó el permiso para consultar la infraestructura (403). Solicita acceso a un administrador.';
+    return 'La API denegó el permiso para consultar la infraestructura. Solicita acceso a un administrador.';
   }
   if (failure.kind === 'unauthorized') {
     // S5.4 — the expired flow states the outcome, never the internal refusal.
@@ -130,7 +130,7 @@ function statusFor(state: InfrastructureState, sessionReason: string): string {
     case 'ready': {
       const zones = state.catalogue.zones.length;
       const elements = infrastructureElementCount(state.catalogue);
-      return `Catálogo sintético recibido: ${zones} zonas y ${elements} elementos. Origen declarado: synthetic_fixture.`;
+      return `Catálogo de demostración recibido: ${zones} zonas y ${elements} elementos. Origen declarado: datos de demostración.`;
     }
   }
 }
@@ -323,12 +323,12 @@ export function InfrastructureView() {
         <div className="infrastructure-synthetic" id="infrastructure-synthetic" role="note">
           <strong>DATOS SINTÉTICOS DE DEMOSTRACIÓN</strong>
           <span>
-            Este catálogo es un fixture ficticio: no es el catálogo real del mandante, no contiene ubicaciones reales de
+            Este catálogo son datos de demostración: no es el catálogo real del mandante, no contiene ubicaciones reales de
             infraestructura y no designa zonas críticas. La interfaz lo declara para que ninguna cifra se lea como un
             hallazgo operativo.
           </span>
           <span id="infrastructure-source">
-            Origen declarado: <code>synthetic_fixture</code> · tabla ponderada de cinco categorías.
+            Origen declarado: datos de demostración (catálogo sintético) · tabla ponderada de cinco categorías.
           </span>
         </div>
 

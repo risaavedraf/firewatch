@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { idleCopy, rejectedSessionCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import {
   getHistoryFilters,
   getSelectedZone,
@@ -72,9 +72,9 @@ const EXPORT_NO_FILE = ' No se descargó ningún archivo.';
 function exportFailureMessage(failure: Failure): string {
   switch (failure.kind) {
     case 'unauthorized':
-      return `${rejectedSessionCopy()}${EXPORT_NO_FILE}`;
+      return `${SESSION_EXPIRED}${EXPORT_NO_FILE}`;
     case 'forbidden':
-      return `La API denegó el permiso para exportar el historial (403).${EXPORT_NO_FILE}`;
+      return `La API denegó el permiso para exportar el historial.${EXPORT_NO_FILE}`;
     case 'malformed':
       return `La API no devolvió una exportación CSV legible.${EXPORT_NO_FILE}`;
     case 'missing':
@@ -190,7 +190,7 @@ function HistoryExport({ zone, signedIn }: { zone: string; signedIn: boolean }) 
       <DataList
         compact
         items={[
-          { label: 'Ruta', value: <code>/v1/risk/history.csv</code> },
+          { label: 'Origen', value: 'Archivo CSV del servidor para la zona seleccionada' },
           {
             label: 'Alcance',
             value: `${zone === '' ? 'La zona seleccionada' : `La zona ${zone}`}, sin la búsqueda ni el filtro de estado de la tabla`,
@@ -228,7 +228,7 @@ function HistoryExport({ zone, signedIn }: { zone: string; signedIn: boolean }) 
         </p>
       </div>
       <p id="history-csv-note" className="panel-note">
-        Descarga el historial de la zona seleccionada tal como lo devuelve <code>/v1/risk/history.csv</code>: las filas
+        Descarga el historial de la zona seleccionada tal como lo devuelve el servicio: las filas
         que la API devuelve para la zona, sin aplicar la búsqueda ni el filtro de estado de la tabla. El archivo no se
         recodifica; cada fila declara su zona, su fecha de publicación y si el dato es sintético.
       </p>
@@ -257,9 +257,9 @@ function failureMessage(failure: Failure): string {
   }
   switch (failure.kind) {
     case 'unauthorized':
-      return rejectedSessionCopy();
+      return SESSION_EXPIRED;
     case 'forbidden':
-      return 'La API denegó el permiso para consultar el historial (403). Solicita acceso a un administrador.';
+      return 'La API denegó el permiso para consultar el historial. Solicita acceso a un administrador.';
     case 'malformed':
       return 'La API devolvió un historial ilegible; no se muestran filas.';
     case 'missing':
@@ -357,9 +357,9 @@ function seriesFailureMessage(failure: Failure): string {
   }
   switch (failure.kind) {
     case 'unauthorized':
-      return rejectedSessionCopy();
+      return SESSION_EXPIRED;
     case 'forbidden':
-      return 'La API denegó el permiso para consultar la serie (403). Solicita acceso a un administrador.';
+      return 'La API denegó el permiso para consultar la serie. Solicita acceso a un administrador.';
     case 'malformed':
       return 'La API devolvió una serie ilegible; no se muestran intervalos.';
     case 'missing':
@@ -602,11 +602,11 @@ export function HistoryView() {
         <p className="panel-note">
           {scope === 'zone' ? (
             <>
-              Registros devueltos por <code>/v1/risk/history</code>; sin agregar métricas calculadas.
+              Registros devueltos por el servicio; sin agregar métricas calculadas.
             </>
           ) : (
             <>
-              Serie devuelta por <code>/v1/risk/history/series</code>: el último lote publicado por intervalo, sin
+              Serie devuelta por el servicio: el último lote publicado por intervalo, sin
               relleno de huecos. Un intervalo sin publicación no aparece y ningún nivel se interpola entre intervalos.
             </>
           )}

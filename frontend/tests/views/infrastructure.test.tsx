@@ -304,7 +304,8 @@ test('shows a prominent Spanish synthetic-data label, the declared origin and th
 
   expect(text('infrastructure-synthetic')).toMatch(/datos sintéticos de demostración/i);
   expect(text('infrastructure-synthetic')).toMatch(/no es el catálogo real/i);
-  expect(text('infrastructure-source')).toContain('synthetic_fixture');
+  expect(text('infrastructure-source')).toMatch(/datos de demostración/i);
+  expect(text('infrastructure-source')).not.toMatch(/synthetic_fixture/i);
   expect(text('infrastructure-formula')).toMatch(/tabla ratificada/i);
   expect(text('infrastructure-formula')).toMatch(/0\.70/);
   expect(text('infrastructure-formula')).toMatch(/0\.30/);

@@ -199,7 +199,12 @@ test('the view reads the alerts once and renders the approved labels with real d
   expect(document.querySelector('article.notification-panel')).toHaveAttribute('aria-busy', 'true');
   expect(document.getElementById('notifications-table')).toBeNull();
 
-  expect(document.getElementById('notifications-title')).toHaveTextContent('Notificaciones');
+  expect(document.getElementById('notifications-title')).toHaveTextContent('Alertas del territorio');
+  // S10.1 — nothing the page renders names a route, a status code, a token or an
+  // internal vocabulary word.
+  expect(document.body.textContent ?? '').not.toMatch(
+    /\/v1\/|\b202\b|\b401\b|\b403\b|token|payload|fixture|gateway|keycloak|scheduler|evaluation_trigger/i,
+  );
   expect(document.getElementById('notifications-order')).toHaveValue('desc');
   expect(document.querySelector('option[value="desc"]')).toHaveTextContent('Más recientes primero');
   expect(document.querySelector('option[value="asc"]')).toHaveTextContent('Más antiguas primero');
@@ -256,7 +261,7 @@ test('an empty collection is its own state: "Sin notificaciones", no table and n
   await waitFor(() => expect(fetchStub.callsFor(`${ALERTS_URL}?order=desc`)).toHaveLength(1));
   await answerAlerts(`${ALERTS_URL}?order=desc`, { items: [], next_cursor: null });
 
-  expect(document.getElementById('notifications-empty-title')).toHaveTextContent('Sin notificaciones');
+  expect(document.getElementById('notifications-empty-title')).toHaveTextContent('Sin alertas registradas');
   expect(document.getElementById('notifications-table')).toBeNull();
   expect(document.querySelectorAll('#notifications-rows tr')).toHaveLength(0);
   expect(document.querySelector('button#notifications-prev')).toBeNull();
@@ -485,7 +490,7 @@ test('the real empty state keeps the board card and explains what would fill it'
   });
 
   const title = document.getElementById('notifications-empty-title');
-  expect(title?.textContent).toBe('Sin notificaciones');
+  expect(title?.textContent).toBe('Sin alertas registradas');
   const card = document.querySelector('#notifications .notification-empty');
   expect(card).not.toBeNull();
   expect(card?.querySelector('.notification-empty-mark')).not.toBeNull();
@@ -745,8 +750,8 @@ test('a denied mark (403) is stated inline as a permission denial and never draw
 
   const feedback = markFeedback('alert-1');
   expect(feedback).toMatch(/permiso/i);
-  expect(feedback).toContain('HTTP 403');
-  expect(feedback).toContain('forbidden');
+  expect(feedback).not.toContain('HTTP 403');
+  expect(feedback).not.toContain('forbidden');
   expect(feedback).toContain('req-403');
   expect(feedback).toMatch(/no se muestra como marcada/i);
   // The stored row is untouched and the control is offered again.
@@ -866,7 +871,8 @@ test('the corrected copy states the personal mark, still creates nothing and sen
 
   const chips = document.querySelector('#notifications .decision-head__chips')?.textContent ?? '';
   expect(chips).toContain('SIN ENVÍO DE AVISOS');
-  expect(chips).toContain('MARCA PERSONAL');
+  expect(chips).toContain('REGISTRO, NO UN CANAL');
+  expect(chips).not.toContain('MARCA PERSONAL');
   expect(chips).not.toContain('SOLO LECTURA');
 
   // The executive panel is outside this task: its count keeps the unfiltered
@@ -1022,6 +1028,11 @@ test('a 401 on the mark expires the session and claims no stored mark (S5.7)', a
   expect(document.getElementById('notifications-rows')).not.toBeNull();
   // The refusal is never reported as a stored mark.
   expect(document.getElementById('notifications-mark-status')?.textContent ?? '').not.toMatch(/marca registrada/i);
+  // T7 — the refusal is explained, not swallowed: the expiry channel is what tells
+  // this page the session ended, because the status stays `signed-in` on purpose.
+  const refusal = document.getElementById('notifications-mark-status')?.textContent ?? '';
+  expect(refusal).toMatch(/sesión expiró/i);
+  expect(refusal).not.toMatch(/\b401\b|token/i);
 
   // The reset that ends the session is explicit, and it restarts the register.
   act(() => {

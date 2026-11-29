@@ -134,7 +134,7 @@ test('the audit panel carries the durable event columns and no longer declares t
     'Acción',
     'Tipo',
     'Detalle',
-    'Trabajo (job_id)',
+    'Solicitud de análisis (job_id)',
     'Traza (trace_id)',
     'Ocurrido (occurred_at)',
   ]);
@@ -219,7 +219,8 @@ test('the panel reads the parameterless GET endpoint once and renders the durabl
   expect(text('audit-count')).toBe('3');
   expect(badgeText()).toBe('LEÍDO');
   expect(document.getElementById('audit-table')?.hasAttribute('hidden')).toBe(false);
-  expect(text('audit-status')).toMatch(/Registro real devuelto por \/v1\/audit/);
+  expect(text('audit-status')).toMatch(/Registro real devuelto por el servicio/);
+  expect(text('audit-status')).not.toMatch(/\/v1\/|\bGET\b/);
   // The read states the ratified policy instead of repeating the retired
   // administrators-only claim.
   expect(text('audit-status')).toMatch(/viewer, analista y admin/i);
@@ -243,13 +244,14 @@ test('a 403 renders an explicit reason instead of hiding the panel: it names the
 
   const status = text('audit-status');
   expect(badgeText()).toBe('SIN PERMISO');
-  expect(status).toMatch(/403/);
+  expect(status).toMatch(/permiso/i);
+  expect(status).not.toMatch(/\b403\b/);
   // The ratified D-C matrix grants this read to viewer, analista and admin, so the
   // refusal now states that a token declaring one of them never sees it.
   expect(status).toMatch(/viewer, analista y admin/i);
   expect(status).toMatch(/matriz de permisos ratificada/i);
   expect(status).toMatch(/administrador/i);
-  expect(status).toMatch(/forbidden/);
+  expect(status).not.toMatch(/forbidden/);
   expect(status).toMatch(/req-9/);
   expect(document.querySelectorAll('#audit-rows tr')).toHaveLength(0);
   expect(document.getElementById('audit-table')?.hasAttribute('hidden')).toBe(true);
@@ -459,7 +461,8 @@ test('the register keeps its head inside the panel and states its four answers (
   expect(states).not.toBeNull();
   expect(states?.querySelectorAll('li')).toHaveLength(4);
   expect(states).toHaveTextContent(/Leído/);
-  expect(states).toHaveTextContent(/Sin permiso · 403/);
+  expect(states).toHaveTextContent(/Sin permiso/);
+  expect(states).not.toHaveTextContent(/403/);
   expect(states).toHaveTextContent(/No disponible/);
   expect(states).toHaveTextContent(/Vacío/);
   // The register is still one table with one named scroll region.

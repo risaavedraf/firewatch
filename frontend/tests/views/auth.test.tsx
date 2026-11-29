@@ -63,12 +63,17 @@ test('a session replaces the sign-in screen with the workspace, and its end brin
   expect(document.querySelector('.app-shell')).not.toBeNull();
   expect(document.querySelector('[data-view="overview"]')).not.toBeNull();
 
-  // A 401 for the bearer the page held: the screen comes back and names it.
+  // The end of the established session brings the entrance back. The `rejected`
+  // reason has no writer and the screen no longer has a branch for it (T7), so
+  // this flow is the plain end of the session and the screen states no refusal.
   await act(async () => {
-    resetSession('rejected');
+    resetSession();
   });
   expect(document.querySelector('[data-view="auth"]')).not.toBeNull();
-  expect(document.getElementById('auth-status')).toHaveTextContent(/rechazó el token \(401\)/);
+  // The refusal has one sentence in the whole product (S10.1): the outcome the
+  // operator can act on, with no status code and no internal vocabulary.
+  expect(document.getElementById('auth-status')).toHaveTextContent('');
+  expect(document.getElementById('auth-status')).not.toHaveTextContent(/401|token|rechaz/i);
 });
 
 test('the screen renders no credential field: the password is only ever typed in the account service', () => {
@@ -222,7 +227,9 @@ test('the entrance states its real state and the contract it cannot change (T7)'
   expect(states).not.toBeNull();
   expect(states).toHaveTextContent('Sin sesión');
   expect(states).toHaveTextContent(/Regresando del acceso/);
-  expect(states).toHaveTextContent(/Sesión rechazada/);
+  // The rejected reason lost its writer and its branch, so the screen no longer
+  // lists an outcome it cannot render (T7).
+  expect(states).not.toHaveTextContent(/Sesión rechazada/);
   expect(states).toHaveTextContent(/Cancelado/);
   expect(states).toHaveTextContent(/no se muestra: la página nunca recibe la credencial/i);
 

@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
-import { rejectedSessionCopy } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { googleLoginEnabled } from '../config';
 import {
@@ -75,7 +74,6 @@ function statusCopy(session: SessionState, launched: Launch | null): string {
     // provider and is exchanging the code for a session.
     return 'Completando el inicio de sesión…';
   }
-  if (session.reason === 'rejected') return rejectedSessionCopy();
   if (session.reason === 'login-failed') {
     return 'No se completó el acceso: el servicio de cuentas no devolvió una sesión válida o el intento se canceló. Puedes intentarlo de nuevo.';
   }
@@ -87,7 +85,6 @@ function statusCopy(session: SessionState, launched: Launch | null): string {
 // label reports the round trip this component observed and nothing else.
 function entranceState(session: SessionState): string {
   if (session.status === 'signing-in') return 'Regresando del acceso';
-  if (session.reason === 'rejected') return 'Sesión rechazada';
   if (session.reason === 'login-failed') return 'Acceso no completado';
   return 'Sin sesión';
 }
@@ -380,10 +377,6 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
                 <li>
                   <strong>Regresando del acceso</strong>{' '}
                   <span>· «Completando el inicio de sesión…» mientras se confirma la cuenta.</span>
-                </li>
-                <li>
-                  <strong>Sesión rechazada</strong>{' '}
-                  <span>· vuelve a la entrada con el motivo y pide entrar de nuevo.</span>
                 </li>
                 <li>
                   <strong>Cancelado</strong> <span>· el intento no se completó; puedes intentarlo de nuevo.</span>
