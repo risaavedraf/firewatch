@@ -34,7 +34,7 @@ import {
   useZoneLevels,
   useJobProgress,
 } from '../app/store';
-import { idleCopy } from '../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import { MapPanel, type MapLoadState, type ZoneLevelLookup } from '../components/map/MapPanel';
 import { zoneLabel } from '../components/map/projection';
 import { ExecutivePanel } from '../components/executive/ExecutivePanel';
@@ -64,7 +64,7 @@ import {
   type Outcome,
 } from '../core/api';
 import { timing } from '../config';
-import type { SessionState } from '../core/session';
+import { isSessionExpired, type SessionState } from '../core/session';
 import {
   batchProvenance,
   computeFactorBars,
@@ -191,8 +191,12 @@ function explainFailureMessage(failure: Failure): string {
   return failureMessage(failure, 'consultar el asistente');
 }
 
-type CatalogueState = { kind: 'ready'; collection: ZoneCollection } | { kind: 'error' };
-type CataloguePhase = 'idle' | 'loading' | 'ready' | 'error' | 'cleared';
+// `expired`: the catalogue read was refused because the session expired. It is a
+// state of its own so the map states the expiry instead of "consulting" forever:
+// before the session could expire in place, a refusal closed the session and
+// unmounted this view, so the refusal was simply ignored here.
+type CatalogueState = { kind: 'ready'; collection: ZoneCollection } | { kind: 'error' } | { kind: 'expired' };
+type CataloguePhase = 'idle' | 'loading' | 'ready' | 'error' | 'cleared' | 'expired';
 
 type BatchState =
   | { kind: 'idle' }
@@ -390,7 +394,11 @@ function batchFrom(zone: string, result: Outcome<RiskBatch | null>): BatchState 
   }
   if (failure.status !== undefined) {
     const outcome = latestOutcome(failure.status);
-    if (outcome === 'unauthorized') return { kind: 'loading' };
+    // A refusal is never "still loading": an expired session says so, any other
+    // refusal is stated like a failure of the read.
+    if (outcome === 'unauthorized') {
+      return { kind: 'failed', message: isSessionExpired() ? SESSION_EXPIRED : failureMessage(failure, 'consultar el lote') };
+    }
     if (outcome === 'forbidden') return { kind: 'failed', message: failureMessage(failure, 'consultar el lote') };
     if (outcome === 'no-published-batch') {
       rememberZoneLevel(zone, null);
@@ -653,8 +661,8 @@ export function OverviewView() {
       const result = await zones(controller.signal);
       if (!active) return;
       if (!result.ok) {
-        if (result.failure.reason === 'superseded' || result.failure.kind === 'unauthorized') return;
-        setCatalogue({ kind: 'error' });
+        if (result.failure.reason === 'superseded') return;
+        setCatalogue({ kind: result.failure.kind === 'unauthorized' && isSessionExpired() ? 'expired' : 'error' });
         return;
       }
       setCatalogue({ kind: 'ready', collection: result.data });
@@ -853,12 +861,20 @@ export function OverviewView() {
   const zoneCountText =
     cataloguePhase === 'ready'
       ? String(features.length)
-      : cataloguePhase === 'error' || cataloguePhase === 'cleared'
+      : cataloguePhase === 'error' || cataloguePhase === 'cleared' || cataloguePhase === 'expired'
         ? 'No informado'
         : '—';
   const mapCollection = catalogue !== null && catalogue.kind === 'ready' ? catalogue.collection : null;
   const mapState: MapLoadState =
-    cataloguePhase === 'ready' ? 'ready' : cataloguePhase === 'loading' ? 'loading' : cataloguePhase === 'error' ? 'error' : 'idle';
+    cataloguePhase === 'ready'
+      ? 'ready'
+      : cataloguePhase === 'loading'
+        ? 'loading'
+        : cataloguePhase === 'error'
+          ? 'error'
+          : cataloguePhase === 'expired'
+            ? 'expired'
+            : 'idle';
 
   const currentBatch: BatchState =
     selectedZone === ''

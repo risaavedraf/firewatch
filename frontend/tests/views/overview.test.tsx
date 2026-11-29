@@ -776,6 +776,10 @@ test('a 401 whose renewal fails expires the session without closing the workstat
   expect(screen.getByRole('heading', { name: 'Vista territorial de las comunas' })).toBeInTheDocument();
   expect(textOf('map-empty')).not.toMatch(/\b401\b/);
   expect(textOf('map-empty')).not.toMatch(/rechazó el token/i);
+  // Review 2026-11-29, finding A: the refused catalogue used to be ignored, so the
+  // map said "Consultando el catálogo…" forever. It states the expiry instead.
+  expect(textOf('map-empty')).toBe('Tu sesión expiró. Vuelve a entrar.');
+  expect(textOf('zone-count')).toBe('No informado');
   expect(textOf('risk-status')).not.toMatch(/\b401\b/);
   expect(textOf('risk-status')).not.toMatch(/rechazó el token/i);
 
