@@ -69,6 +69,7 @@ import { factorLabel, readerDateTime } from '../domain/reader-copy';
 import {
   batchProvenance,
   computeFactorBars,
+  environmentByZone,
   environmentDistribution,
   evaluateActiveModel,
   evaluateValidity,
@@ -920,6 +921,23 @@ export function OverviewView() {
   const sectorRows = layer.kind === 'ready' ? sectorCoverageRows(layer.catalogue) : [];
   const layerStatus = vegetationStatus(layerView, session, signedIn, sessionClosed);
   const layerBadge = layer.kind === 'ready' ? LAND_COVER_BADGE : 'SIN CONSULTAR';
+  // PM-12 — the map leg of the layer: the class each commune is declared with, and
+  // why the map cannot paint it yet. The same read feeds the table, so the map and the
+  // table can never describe two different layers.
+  const vegetationClasses = useMemo(
+    () => environmentByZone(layer.kind === 'ready' ? layer.catalogue : null),
+    [layer],
+  );
+  const vegetationUnavailable =
+    layerView.kind === 'ready'
+      ? vegetationClasses.size > 0
+        ? null
+        : 'La capa de vegetación no describe ninguna comuna, así que el mapa no la muestra.'
+      : layerView.kind === 'loading'
+        ? 'La capa de vegetación se está consultando; el mapa la mostrará cuando llegue.'
+        : layerView.kind === 'failed'
+          ? 'No fue posible leer la capa de vegetación, así que el mapa no la muestra.'
+          : 'La capa de vegetación se muestra al iniciar sesión.';
   const priorityPlaced = zonePriority.kind === 'ranked';
 
   // T2 — la estación de trabajo. Cada frase es un hecho que esta vista ya leyó: la
@@ -1254,6 +1272,8 @@ export function OverviewView() {
             onSelect={selectZone}
             sessionReason={session.reason}
             jobProgress={jobProgress}
+            environments={vegetationClasses}
+            vegetationUnavailable={vegetationUnavailable}
           />
         </section>
 

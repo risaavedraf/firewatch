@@ -28,13 +28,20 @@
 // `#map-empty`, `#map-insets` and the honest empty states. This panel still fetches
 // nothing and decides nothing: it only hands the served catalogue down.
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import { PanelHeading } from '../ui';
 import { idleCopy, SESSION_EXPIRED } from '../../app/sessionCopy';
 import type { SessionState } from '../../core/session';
 import { mapProgressState, type JobProgress } from '../../domain/job-progress';
-import type { RiskLevel, ZoneCollection } from '../../types/api';
+import {
+  ENVIRONMENT_CLASS_LABELS,
+  ENVIRONMENT_CLASS_SLUGS,
+  VEGETATION_MAP_ATTRIBUTION,
+  VEGETATION_MAP_NOTE,
+  type MapColorMode,
+} from '../../domain/vegetation';
+import { ENVIRONMENT_CLASSES, type EnvironmentClass, type RiskLevel, type ZoneCollection } from '../../types/api';
 import { AerialMap3D } from './AerialMap3D';
 import { buildMapLayout, countVertices, DETACHED_LONGITUDE, geometryBounds, zoneLabel, type MapFrame } from './projection';
 
@@ -65,6 +72,10 @@ export interface MapPanelProps {
   // panel does not read the store either; a `processing` batch and an absent one
   // are different facts, and only the caller can state which one holds.
   jobProgress: JobProgress;
+  // PM-12 — the vegetation layer as the map paints it: the class each commune is
+  // declared with, and why the layer cannot be shown when it cannot.
+  environments?: ReadonlyMap<string, EnvironmentClass>;
+  vegetationUnavailable?: string | null;
 }
 
 const LEGEND_LABEL = 'Leyenda de niveles de riesgo';
@@ -118,8 +129,22 @@ function emptyMessageFor(loadState: MapLoadState, hasZones: boolean, idleMessage
   return idleMessage;
 }
 
-export function MapPanel({ collection, loadState, selectedCode, zoneLevels, onSelect, sessionReason, jobProgress }: MapPanelProps) {
+export function MapPanel({
+  collection,
+  loadState,
+  selectedCode,
+  zoneLevels,
+  onSelect,
+  sessionReason,
+  jobProgress,
+  environments,
+  vegetationUnavailable = null,
+}: MapPanelProps) {
   const layout = useMemo(() => buildMapLayout(collection), [collection]);
+  // The reader's choice of colouring. The map only paints vegetation while the layer
+  // is available, so the legend follows the same effective mode.
+  const [colorMode, setColorMode] = useState<MapColorMode>('riesgo');
+  const vegetationMode = colorMode === 'vegetacion' && vegetationUnavailable === null && environments !== undefined;
   const features = collection?.features ?? [];
   const hasZones = features.length > 0;
   // A pending batch is its own state. `none` means the jobs view has nothing to
@@ -228,6 +253,10 @@ export function MapPanel({ collection, loadState, selectedCode, zoneLevels, onSe
             onSelect={onSelect}
             emptyMessage={emptyMessage}
             showEmpty={showEmpty}
+            colorMode={colorMode}
+            environments={environments}
+            onColorModeChange={environments === undefined ? undefined : setColorMode}
+            vegetationUnavailable={vegetationUnavailable}
           />
         </div>
       </div>
@@ -238,20 +267,49 @@ export function MapPanel({ collection, loadState, selectedCode, zoneLevels, onSe
         continente.
       </p>
 
-      <ul className="map-legend" aria-label={LEGEND_LABEL}>
-        {LEGEND_STATES.map(state => (
-          <li key={state.swatch}>
-            <span className={`legend-swatch ${state.swatch}`} aria-hidden="true" />
-            <span>{state.label}</span>
-          </li>
-        ))}
-      </ul>
-      <p className="map-legend-note">
-        Cada comuna con un lote publicado conserva su color según el último lote de esa zona, aunque no esté
-        seleccionada; el relieve topográfico oscuro significa que esa comuna no tiene lote publicado. El contorno aqua
-        indica la selección. El color requiere un lote con campos de clasificación válidos; geografía real no significa
-        riesgo observado.
-      </p>
+      {environments !== undefined && vegetationUnavailable !== null ? (
+        <p className="panel-note" id="map-vegetation-status">
+          {vegetationUnavailable}
+        </p>
+      ) : null}
+
+      {vegetationMode ? (
+        <>
+          <ul className="map-legend" id="map-vegetation-legend" aria-label="Leyenda de la capa de vegetación">
+            {ENVIRONMENT_CLASSES.map(environmentClass => (
+              <li key={environmentClass}>
+                <span className={`legend-swatch swatch-${ENVIRONMENT_CLASS_SLUGS[environmentClass]}`} aria-hidden="true" />
+                <span>{ENVIRONMENT_CLASS_LABELS[environmentClass]}</span>
+              </li>
+            ))}
+            <li>
+              <span className="legend-swatch swatch-neutral" aria-hidden="true" />
+              <span>Sin clase declarada</span>
+            </li>
+          </ul>
+          <p className="map-legend-note" id="map-vegetation-note">
+            {VEGETATION_MAP_ATTRIBUTION}. {VEGETATION_MAP_NOTE} Mientras esta capa está activa, el color de cada comuna
+            es su clase de entorno y no su nivel de riesgo; desactívala para volver a los niveles.
+          </p>
+        </>
+      ) : (
+        <>
+        <ul className="map-legend" aria-label={LEGEND_LABEL}>
+          {LEGEND_STATES.map(state => (
+            <li key={state.swatch}>
+              <span className={`legend-swatch ${state.swatch}`} aria-hidden="true" />
+              <span>{state.label}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="map-legend-note">
+          Cada comuna con un lote publicado conserva su color según el último lote de esa zona, aunque no esté
+          seleccionada; el relieve topográfico oscuro significa que esa comuna no tiene lote publicado. El contorno aqua
+          indica la selección. El color requiere un lote con campos de clasificación válidos; geografía real no significa
+          riesgo observado.
+        </p>
+        </>
+      )}
 
       <div className="map-source">
         <p>
