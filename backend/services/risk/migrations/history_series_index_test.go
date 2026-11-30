@@ -62,9 +62,9 @@ func TestRiskHistorySeriesIndexIsAdditiveAndTimeLed(t *testing.T) {
 
 // TestRiskHistorySeriesIndexClaimsTheNextFreeLedgerVersion pins the history
 // migration at 18, followed by the personal alert-state migration at 19, PM-06's
-// evaluation actor at 20 and V1-P-05's source reviews at 21. The prevention
-// service's reservations remain unchanged, and the next free integer the ledger
-// names is 22.
+// evaluation actor at 20, V1-P-05's source reviews at 21 and the synthetic
+// demonstration artifact at 22. The prevention service's reservations remain
+// unchanged, and the next free integer the ledger names is 23.
 func TestRiskHistorySeriesIndexClaimsTheNextFreeLedgerVersion(t *testing.T) {
 	owned := map[int]bool{}
 	highest := 0
@@ -77,8 +77,8 @@ func TestRiskHistorySeriesIndexClaimsTheNextFreeLedgerVersion(t *testing.T) {
 	if !owned[18] {
 		t.Error("risk does not register version 18; the time-led index would never be created")
 	}
-	if highest != 21 {
-		t.Errorf("risk's highest registered version is %d, want 21; the ledger claim and this migration disagree", highest)
+	if highest != 22 {
+		t.Errorf("risk's highest registered version is %d, want 22; the ledger claim and this migration disagree", highest)
 	}
 	for _, reservedBySibling := range []int{9, 11, 14, 15, 16} {
 		if owned[reservedBySibling] {

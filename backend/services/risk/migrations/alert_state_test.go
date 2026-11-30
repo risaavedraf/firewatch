@@ -77,8 +77,11 @@ func TestRiskAlertStateMigrationIsGuardedAndAppendOnly(t *testing.T) {
 // 11 and 14-16, so 19 was the next free integer across the integrated tree when
 // this migration was claimed. 20 was already the ledger's next determination
 // afterwards and PM-06 took it, so 19 must stay 19 and nothing may be inserted
-// below it. The cross-service collision guard separately reads prevention's
-// registry; this test pins the claim itself so a renumber cannot happen silently.
+// below it. 21 was claimed by V1-P-05's source reviews and 22 by the synthetic
+// demonstration artifact, each one moving the next free integer up and neither one
+// touching a number below it. The cross-service collision guard separately reads
+// prevention's registry; this test pins the claim itself so a renumber cannot
+// happen silently.
 func TestRiskAlertStateClaimsTheNextFreeLedgerVersion(t *testing.T) {
 	owns := false
 	for _, migration := range All() {
@@ -107,7 +110,10 @@ func TestRiskAlertStateClaimsTheNextFreeLedgerVersion(t *testing.T) {
 	if name, claimed := afterwards[21]; !claimed || name != "source_quality_reviews" {
 		t.Errorf("version 21 is registered as %q (present=%t), want source_quality_reviews", name, claimed)
 	}
-	if len(afterwards) != 2 {
-		t.Errorf("versions claimed after 19 are %v, want only 20 and 21; a new claim must update this test and the ledger together", afterwards)
+	if name, claimed := afterwards[22]; !claimed || name != "synthetic_demonstration_artifact" {
+		t.Errorf("version 22 is registered as %q (present=%t), want synthetic_demonstration_artifact", name, claimed)
+	}
+	if len(afterwards) != 3 {
+		t.Errorf("versions claimed after 19 are %v, want only 20, 21 and 22; a new claim must update this test and the ledger together", afterwards)
 	}
 }

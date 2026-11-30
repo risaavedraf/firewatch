@@ -13,9 +13,10 @@ import (
 // It is a deterministic answer, not a storage failure.
 var ErrModelNotFound = errors.New("model version not found")
 
-// ErrModelNotActivatable means the row exists but the schema forbids it from ever
-// being active: a placeholder that no classifier produced. Activating it would
-// claim a behaviour nobody can reproduce.
+// ErrModelNotActivatable means the row exists but a declaration, not a storage
+// failure, forbids it from ever being active: a placeholder that no classifier
+// produced, or a row whose own stored metrics says it must not be activated.
+// Activating either would claim a behaviour nobody can reproduce.
 var ErrModelNotActivatable = errors.New("model version cannot be activated")
 
 // ErrNoActiveModel means the registry holds no active row. It is a deterministic
@@ -42,6 +43,49 @@ type ModelVersion struct {
 // activates a version. It is the record of a decision, and it is the only signal
 // that distinguishes an operator's activation from the row a migration seeds.
 const activationMetricsKey = "activation"
+
+// mustNotBeActivatedKey is the metrics member with which an artifact declares, in
+// its own stored bytes, that it must never be active. The training manifests write
+// it as a JSON boolean; nothing read it before, so the declaration had no
+// mechanism behind it and an activation would have claimed it anyway.
+const mustNotBeActivatedKey = "must_not_be_activated"
+
+// declaredNotActivatable reports whether the row's stored metrics forbids its own
+// activation.
+//
+// The rule is deliberately narrow. The flag counts only as a member of a metrics
+// object: metrics that are absent or are not a JSON object carry no members, so
+// they declare nothing and the row keeps activating exactly as it did before.
+// Inside an object, a JSON boolean true refuses, while false and an explicit null
+// mean "no prohibition" -- JSON null unmarshals into the boolean's zero value,
+// which is how a row that carries null keeps today's behaviour. A value of any
+// other type (the string "true", a number, an object) is a declaration this
+// service cannot read, and it is refused: the only safe reading of an unreadable
+// "must never be activated" is the reading that leaves the row inactive.
+//
+// must_not_be_registered is deliberately NOT enforced here. The artifacts declare
+// it too, but this service has no registration endpoint: rows reach the models
+// table through the migrations and the migration owner, never through this API.
+// Gating a route that does not exist would be a guard nothing can trip, so that
+// prohibition is left with the writer that actually registers a row.
+func declaredNotActivatable(metrics []byte) bool {
+	if len(metrics) == 0 {
+		return false
+	}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(metrics, &members); err != nil {
+		return false
+	}
+	declared, present := members[mustNotBeActivatedKey]
+	if !present {
+		return false
+	}
+	var prohibited bool
+	if err := json.Unmarshal(declared, &prohibited); err == nil {
+		return prohibited
+	}
+	return true
+}
 
 // ExplicitlyActivated reports whether this row records an operator's activation.
 //
@@ -141,8 +185,10 @@ func (s Store) ListModels(ctx context.Context) ([]ModelVersion, error) {
 // never observes two active versions or none. approved_at is set only when it was
 // null, so re-activating a version does not rewrite the date it was first
 // approved, and metrics records the activation without discarding the model's
-// existing metrics. A placeholder is refused before any write, and a missing row
-// is a deterministic not-found rather than an error.
+// existing metrics. A placeholder, or a row whose stored metrics declares
+// must_not_be_activated, is refused before any write, and a missing row is a
+// deterministic not-found rather than an error: all three leave stored data
+// untouched.
 //
 // The activation record written here -- the "activation" object in metrics -- is
 // what makes this row authoritative for inference: the publication path resolves
@@ -156,14 +202,37 @@ func (s Store) ActivateModel(ctx context.Context, version string) (ModelVersion,
 	}
 	defer tx.Rollback(ctx)
 
+	model, err := activateModelTx(ctx, tx, version)
+	if err != nil {
+		return ModelVersion{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ModelVersion{}, err
+	}
+	return model, nil
+}
+
+// activateModelTx is the activation write without the transaction's begin and
+// commit: the gate, both writes and the read-back happen here, so the whole
+// decide-then-write sequence is reachable from a test that supplies its own
+// pgx.Tx. A refusal must return before the first write, and keeping the gate and
+// the writes in one function is what makes that ordering visible and testable.
+func activateModelTx(ctx context.Context, tx pgx.Tx, version string) (ModelVersion, error) {
 	var kind string
-	if err := tx.QueryRow(ctx, `SELECT kind FROM models WHERE version=$1 FOR UPDATE`, version).Scan(&kind); err != nil {
+	var metrics []byte
+	if err := tx.QueryRow(ctx, `SELECT kind, metrics FROM models WHERE version=$1 FOR UPDATE`, version).Scan(&kind, &metrics); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ModelVersion{}, ErrModelNotFound
 		}
 		return ModelVersion{}, err
 	}
 	if kind == "placeholder" {
+		return ModelVersion{}, ErrModelNotActivatable
+	}
+	// The row's own declaration is the second, independent prohibition. It is read
+	// from the metrics the database stores, not from the artifact, so a declaration
+	// that reached the registry cannot be ignored by this write path.
+	if declaredNotActivatable(metrics) {
 		return ModelVersion{}, ErrModelNotActivatable
 	}
 	activatedAt := time.Now().UTC()
@@ -179,9 +248,6 @@ func (s Store) ActivateModel(ctx context.Context, version string) (ModelVersion,
 	}
 	model, err := scanModel(tx.QueryRow(ctx, `SELECT `+modelColumns+` FROM models WHERE version=$1`, version))
 	if err != nil {
-		return ModelVersion{}, err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return ModelVersion{}, err
 	}
 	return model, nil
