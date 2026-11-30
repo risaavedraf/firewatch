@@ -158,11 +158,11 @@ if grep -qE 'window\.sh|expected\.txt|CD_EXPECTED_FILE|exclude pitch-vm-cd' "$wf
 fi
 # Canonical identity is pinned as literals in both privileged entry points, so a
 # fork, a rename or another GitHub host must edit the file under review.
-[ "$(count "github.repository == 'risaavedraf/firewatch-dev'" "$wf")" -eq 2 ] ||
+[ "$(count "github.repository == 'risaavedraf/firewatch'" "$wf")" -eq 2 ] ||
 	fail "both jobs must pin the canonical repository"
 [ "$(count "github.server_url == 'https://github.com'" "$wf")" -eq 2 ] ||
 	fail "both jobs must pin the canonical GitHub host"
-[ "$(count 'CD_REPOSITORY: risaavedraf/firewatch-dev' "$wf")" -eq 2 ] ||
+[ "$(count 'CD_REPOSITORY: risaavedraf/firewatch' "$wf")" -eq 2 ] ||
 	fail "both jobs must query the pinned repository, not the event's"
 grep -q '^      CD_CANONICAL_HOST: github.com$' "$wf" ||
 	fail "the canonical host must be a pinned literal"
@@ -297,8 +297,9 @@ if grep -qE 'git (pull|push|reset|clean|rebase|stash)|checkout -- |--force' "$wf
 fi
 grep -q 'deploy_dir=\$HOME/firewatch-cd/checkout' "$wf" ||
 	fail "the deploy checkout must be the dedicated \$HOME/firewatch-cd/checkout"
-# The canonical repository slug contains `firewatch-dev`; what must never appear is
-# the operator's working checkout path.
+# The operator's working checkout on the VM is still the directory `~/firewatch-dev`
+# (a path, not the repository: the repository is `risaavedraf/firewatch` since its
+# rename). That path must never appear in the workflow.
 if grep -qE 'HOME/firewatch-dev|~/firewatch-dev|firewatch-dev/backend' "$wf"; then
 	fail "the workflow must never name the operator's working checkout"
 fi
@@ -358,7 +359,7 @@ for phrase in 'PITCH_CD_ENABLE_MANUAL' 'PITCH_CD_ENABLE_AUTO' 'PITCH_CD_SSH_KEY'
 	'pitch-main-ci.yml' 'workflow_call' 'aggregate' 'dos veces' \
 	'alias' 'espejo' 'GIT_SSL_NO_VERIFY' 'certificado público' \
 	'nombre de archivo' '@refs/heads/main' 'calificada por' 'HTTP 404' \
-	'smoke de preactivación' 'risaavedraf/firewatch-dev' \
+	'smoke de preactivación' 'risaavedraf/firewatch' \
 	'URL completa' 'git config --get remote.origin.url' 'url.*.insteadOf' \
 	'http.sslVerify' 'comprobación de configuración' 'python3' \
 	'política del' 'solo se ejecuta' 'creación posterior' \
