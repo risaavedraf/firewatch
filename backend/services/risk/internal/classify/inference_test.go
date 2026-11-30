@@ -877,6 +877,193 @@ func TestMLFixtureV1DescribesAnUntrainedArtifact(t *testing.T) {
 	}
 }
 
+// syntheticArtifactModelDocument is the model document GET /v1/model answers when
+// the inference service has loaded the generated synthetic artifact: the seven
+// features backend/training/out/synthetic-model/artifact.json declares, in ITS
+// declared order, with its declared units and its own min/max guards.
+//
+// It is a stand-in for that artifact rather than a copy of it: the artifact is
+// git-ignored and regenerated from its declared seed, so what a test can pin is
+// the shape it declares - the only part this package reads.
+const syntheticArtifactModelDocument = `{
+  "format": "firewatch-model/v1",
+  "version": "synthetic-provenance-rehearsal-v1",
+  "kind": "logistic",
+  "data_hash": "5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f",
+  "features": [
+    {"name": "temp_max", "unit": "degC", "min": 5.7, "max": 36.3},
+    {"name": "temp_min", "unit": "degC", "min": -4.7, "max": 22.9},
+    {"name": "humidity_rel", "unit": "%", "min": 35.7, "max": 100.0},
+    {"name": "wind_speed", "unit": "m/s", "min": 0.28, "max": 9.82},
+    {"name": "wind_dir", "unit": "deg", "min": 0.0, "max": 360.0},
+    {"name": "precip_sum", "unit": "mm", "min": 0.0, "max": 40.86},
+    {"name": "radiation_sol", "unit": "W/m2", "min": 0.0, "max": 480.0}
+  ]
+}`
+
+// TestSyntheticProvenanceRehearsalV1DescribesTheGeneratedSyntheticArtifact is the
+// provenance guard of the second inference-backed version: its identifier is the
+// artifact's own version string, its parameter description says what the artifact
+// is and equally what it is NOT - trained on observed fires, or a model of record -
+// and its fingerprint is pinned to a frozen literal, so describing a different
+// artifact is a new version instead of an edit.
+func TestSyntheticProvenanceRehearsalV1DescribesTheGeneratedSyntheticArtifact(t *testing.T) {
+	// The identifier is the artifact's own version string. A registry row, a stored
+	// level and the artifact file have to say the same thing, or the audit trail
+	// names an artifact that never existed.
+	if SyntheticProvenanceRehearsalV1ID != "synthetic-provenance-rehearsal-v1" {
+		t.Fatalf("the version constant is %q, want the artifact's own version string", SyntheticProvenanceRehearsalV1ID)
+	}
+	params := SyntheticProvenanceRehearsalV1Params()
+	for field, want := range map[string]string{
+		"artifact_format":    "firewatch-model/v1",
+		"artifact_kind":      "logistic",
+		"artifact_version":   SyntheticProvenanceRehearsalV1ID,
+		"artifact_data_hash": "5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f",
+		// The artifact's feature list in ITS declared order, which is the order the
+		// request vector is built in.
+		"artifact_features": "temp_max,temp_min,humidity_rel,wind_speed,wind_dir,precip_sum,radiation_sol",
+		// Where the artifact is mounted in the cluster: the inference container's
+		// read-only artifact path, the one FIREWATCH_MODEL_PATH names.
+		"artifact_path": "/models/logistic.json",
+	} {
+		if got := params[field]; got != want {
+			t.Fatalf("the description records %s = %q, want %q", field, got, want)
+		}
+	}
+	// The honest answers. The artifact was fitted on a panel generated from a seed,
+	// no number it produces has been compared with an observed fire, and it is
+	// served only as a declared demonstration.
+	if got := params["trained_on_observed_fires"]; got != "false" {
+		t.Fatalf("the description claims observed fires: %q", got)
+	}
+	if got := params["demonstration_only"]; got != "true" {
+		t.Fatalf("the description does not declare the demonstration condition: %q", got)
+	}
+	if got := params["validated_against_observed_fires"]; got != "false" {
+		t.Fatalf("the description claims a validation nobody performed: %q", got)
+	}
+	if role := params["role"]; !strings.Contains(role, "demonstration") || !strings.Contains(role, "model of record") {
+		t.Fatalf("the description does not state the artifact's role: %q", role)
+	}
+	// The pin. Every value above is part of it, so changing one breaks this test
+	// and the correct response is a new version, never an edit of this one.
+	if got := ParamsHash(params); got != SyntheticProvenanceRehearsalV1ParamsHash {
+		t.Fatalf("the frozen fingerprint %q does not describe the current synthetic artifact description (%q)", SyntheticProvenanceRehearsalV1ParamsHash, got)
+	}
+	// Startup resolves the address requirement from this list: without it a
+	// MODEL_ID naming this version would be reported as one nobody registered.
+	if !ServedByInference(SyntheticProvenanceRehearsalV1ID) {
+		t.Fatalf("%q is not reported as a version this binary executes over the inference service", SyntheticProvenanceRehearsalV1ID)
+	}
+}
+
+// TestSyntheticProvenanceRehearsalV1ResolvesThroughTheRegistry covers the resolver
+// contract: the version this binary serves over HTTP is registerable, selectable by
+// name, and constructs against the artifact's declared feature list in ITS order. It
+// is registered beside the fixture - the registry lists every version this binary can
+// execute - and a version nobody registered still fails closed.
+func TestSyntheticProvenanceRehearsalV1ResolvesThroughTheRegistry(t *testing.T) {
+	server := serveModelDocument(t, syntheticArtifactModelDocument)
+	classifier, err := NewSyntheticProvenanceRehearsalV1(context.Background(), server.URL, time.Second)
+	if err != nil {
+		t.Fatalf("configure the synthetic classifier: %v", err)
+	}
+	if classifier.ID() != SyntheticProvenanceRehearsalV1ID || classifier.Kind() != KindTrained {
+		t.Fatalf("the synthetic classifier reports %q (kind %q), want %q as a trained-model path", classifier.ID(), classifier.Kind(), SyntheticProvenanceRehearsalV1ID)
+	}
+	// The vector is the artifact's declared list, in its declared order.
+	if got := strings.Join(inputNames(classifier), ","); got != "temp_max,temp_min,humidity_rel,wind_speed,wind_dir,precip_sum,radiation_sol" {
+		t.Fatalf("the resolved plan is %q, want the artifact's declared order", got)
+	}
+	if got := classifier.endpoint; got != server.URL+predictionPath {
+		t.Fatalf("endpoint = %q, want the documented scoring route", got)
+	}
+	fingerprint, err := classifier.PolicyFingerprint()
+	if err != nil {
+		t.Fatalf("the synthetic classifier cannot report its policy: %v", err)
+	}
+	if fingerprint != SyntheticProvenanceRehearsalV1ParamsHash {
+		t.Fatalf("the classifier reports %q, want the frozen %q", fingerprint, SyntheticProvenanceRehearsalV1ParamsHash)
+	}
+
+	// Both inference-backed versions coexist: registering one must never replace the
+	// other, because an activation may move between them in either direction.
+	fixture, err := NewMLFixtureV1(context.Background(), server.URL, time.Second)
+	if err != nil {
+		t.Fatalf("configure the fixture classifier: %v", err)
+	}
+	registry := NewRegistry()
+	if err := registry.Register(fixture); err != nil {
+		t.Fatalf("register the fixture classifier: %v", err)
+	}
+	if err := registry.Register(classifier); err != nil {
+		t.Fatalf("register the synthetic classifier: %v", err)
+	}
+	for _, version := range []string{MLFixtureV1ID, SyntheticProvenanceRehearsalV1ID} {
+		selected, err := registry.Select(version)
+		if err != nil {
+			t.Fatalf("the registry does not serve %q: %v", version, err)
+		}
+		if selected.ID() != version {
+			t.Fatalf("the registry resolved %q to %q", version, selected.ID())
+		}
+	}
+	if _, err := registry.Select("synthetic-provenance-rehearsal-v9"); !errors.Is(err, ErrUnknownClassifier) {
+		t.Fatalf("a version nobody registered resolved to %v, want it to fail closed", err)
+	}
+}
+
+// TestSyntheticProvenanceRehearsalV1RefusesAnArtifactItCannotServe is the other
+// half of the mirroring: the new version is refused by exactly the refusals the
+// fixture's path applies. A duplicate feature has no single position in the vector,
+// an empty list sends nothing, a unit that contradicts the mapping sends one unit
+// where the artifact reads another - inside its own min/max guard, so nothing
+// downstream could catch it - and a body that is not a model document is not one.
+func TestSyntheticProvenanceRehearsalV1RefusesAnArtifactItCannotServe(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		document string
+		want     []string
+	}{
+		{
+			name:     "duplicate feature",
+			document: `{"features":[{"name":"temp_max","unit":"degC"},{"name":"temp_max","unit":"degC"}]}`,
+			want:     []string{"temp_max", "more than once"},
+		},
+		{
+			name:     "empty feature list",
+			document: `{"features":[]}`,
+			want:     []string{"empty feature list"},
+		},
+		{
+			name:     "unit that contradicts the mapping",
+			document: `{"features":[{"name":"wind_speed","unit":"km/h","min":0,"max":144}]}`,
+			want:     []string{"wind_speed", `"km/h"`, `"m/s"`},
+		},
+		{
+			name:     "not a model document",
+			document: `<html>model down</html>`,
+			want:     []string{"not the documented model document"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := serveModelDocument(t, tc.document)
+			classifier, err := NewSyntheticProvenanceRehearsalV1(context.Background(), server.URL, time.Second)
+			if err == nil {
+				t.Fatalf("the artifact was accepted and produced %v", inputNames(classifier))
+			}
+			// The refusal names the inference service, the version it refuses to serve
+			// and the problem: an operator reading a stopped container needs all three.
+			for _, fragment := range append([]string{"the inference service", SyntheticProvenanceRehearsalV1ID}, tc.want...) {
+				if !strings.Contains(err.Error(), fragment) {
+					t.Fatalf("the startup error does not name %q: %v", fragment, err)
+				}
+			}
+		})
+	}
+}
+
 // assertNoFallbackAssessment refuses any assessment that came with an error, at
 // the interface level rather than per test: an empty level is not canonical, so
 // Assessment.Validate rejects it and the publication path cannot persist it.

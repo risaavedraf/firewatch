@@ -375,6 +375,12 @@ func classifierRegistry(ctx context.Context, getenv func(string) string, rootCAs
 	// it unconditionally would either require INFERENCE_URL from every rule
 	// deployment or ship a classifier that fails per prediction, and the whole
 	// point of failing at startup is that neither is acceptable.
+	//
+	// Both inference-backed versions are registered under that same condition: the
+	// fixture and the generated synthetic artifact are two artifacts this binary can
+	// execute, and the registry states what it CAN run, not what it is running. Which
+	// one stamps a stored level is decided by MODEL_ID here and by an activation in
+	// the registry, so registering one never selects it and never replaces the other.
 	baseURL := getenv(inferenceURLEnv)
 	if baseURL == "" && classify.ServedByInference(selected) {
 		return nil, "", nil, fmt.Errorf("%s is required: MODEL_ID selects %q, which is executed by the inference service and cannot be served from this binary", inferenceURLEnv, selected)
@@ -389,6 +395,17 @@ func classifierRegistry(ctx context.Context, getenv func(string) string, rootCAs
 			return nil, "", nil, fmt.Errorf("configure the inference classifier (check %s and that the inference service is up with its model document): %w", inferenceURLEnv, err)
 		}
 		if err := classifiers.Register(fixture); err != nil {
+			return nil, "", nil, fmt.Errorf("register classifier: %w", err)
+		}
+		// The demonstration artifact is registered beside the fixture, not instead of
+		// it. Its construction reads the same model document from the same service, so
+		// a service that cannot describe its artifact stops startup here too - by
+		// name, naming this version - rather than at its first prediction.
+		synthetic, err := classify.NewSyntheticProvenanceRehearsalV1WithRootCAs(ctx, baseURL, timeout, rootCAs)
+		if err != nil {
+			return nil, "", nil, fmt.Errorf("configure the inference classifier for the synthetic artifact (check %s and that the inference service is up with the model document of the artifact it loaded): %w", inferenceURLEnv, err)
+		}
+		if err := classifiers.Register(synthetic); err != nil {
 			return nil, "", nil, fmt.Errorf("register classifier: %w", err)
 		}
 	}

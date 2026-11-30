@@ -351,6 +351,92 @@ func TestClassifierRegistrySelection(t *testing.T) {
 	}
 }
 
+// TestClassifierRegistryRegistersTheGeneratedSyntheticArtifact covers the second
+// inference-backed version at the seam startup uses: it is registered beside the
+// fixture under the same INFERENCE_URL condition, it is selected only by name, the
+// default selection does not move, and the two failure modes the fixture already had
+// are unchanged for it.
+//
+// The stand-in serves the fixture's document because startup only reads the declared
+// feature list to fix the request vector; which artifact the inference service has
+// actually loaded is a deployment fact, and which version is stamped on a stored
+// level is the selected version with the frozen params fingerprint behind it.
+func TestClassifierRegistryRegistersTheGeneratedSyntheticArtifact(t *testing.T) {
+	server := serveModelDocument(t, fixtureModelDocument)
+
+	// An address alone must not move the publication path: with no MODEL_ID the
+	// service still runs the academic rule, with both inference versions registered
+	// and ready for an activation.
+	classifiers, selected, active, err := classifierRegistry(context.Background(), classifierEnvironment(map[string]string{inferenceURLEnv: server.URL}), nil)
+	if err != nil {
+		t.Fatalf("startup with an inference address and no MODEL_ID failed: %v", err)
+	}
+	if selected != classify.AcademicRuleV1ID || active.ID() != classify.AcademicRuleV1ID {
+		t.Fatalf("the default selection became %q (active %q), want %q", selected, active.ID(), classify.AcademicRuleV1ID)
+	}
+	for _, version := range []string{classify.MLFixtureV1ID, classify.SyntheticProvenanceRehearsalV1ID} {
+		registered, err := classifiers.Select(version)
+		if err != nil {
+			t.Fatalf("the registry does not carry %q: %v", version, err)
+		}
+		if registered.Kind() != classify.KindTrained {
+			t.Fatalf("%q is registered as kind %q, want a trained-model path", version, registered.Kind())
+		}
+	}
+
+	// Selecting it by name resolves to it, not to the fixture registered beside it,
+	// and the fixture stays selectable: an activation may move between them.
+	classifiers, selected, active, err = classifierRegistry(context.Background(), classifierEnvironment(map[string]string{
+		"MODEL_ID":          classify.SyntheticProvenanceRehearsalV1ID,
+		inferenceURLEnv:     server.URL,
+		"INFERENCE_TIMEOUT": "2s",
+	}), nil)
+	if err != nil {
+		t.Fatalf("selecting the synthetic version failed: %v", err)
+	}
+	if selected != classify.SyntheticProvenanceRehearsalV1ID || active.ID() != classify.SyntheticProvenanceRehearsalV1ID || active.Kind() != classify.KindTrained {
+		t.Fatalf("selected %q (kind %q), want %q as a trained-model path", active.ID(), active.Kind(), classify.SyntheticProvenanceRehearsalV1ID)
+	}
+	if _, err := classifiers.Select(classify.MLFixtureV1ID); err != nil {
+		t.Fatalf("registering the synthetic version dropped the fixture beside it: %v", err)
+	}
+
+	// The failure modes are unchanged. Naming an inference-served version without an
+	// address must still refuse startup by name, and a version this binary cannot
+	// execute must still fail closed.
+	for _, tc := range []struct {
+		name string
+		env  map[string]string
+		want []string
+	}{
+		{
+			name: "synthetic version without an address",
+			env:  map[string]string{"MODEL_ID": classify.SyntheticProvenanceRehearsalV1ID},
+			want: []string{inferenceURLEnv, classify.SyntheticProvenanceRehearsalV1ID},
+		},
+		{
+			name: "unresolvable version",
+			env:  map[string]string{"MODEL_ID": "synthetic-provenance-rehearsal-v9", inferenceURLEnv: server.URL},
+			want: []string{"unknown classifier"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			classifiers, selected, active, err := classifierRegistry(context.Background(), classifierEnvironment(tc.env), nil)
+			if err == nil {
+				t.Fatalf("startup accepted MODEL_ID %q and selected %q", tc.env["MODEL_ID"], selected)
+			}
+			if classifiers != nil || selected != "" || active != nil {
+				t.Fatalf("a failed startup returned a usable registry: %+v", classifiers)
+			}
+			for _, fragment := range tc.want {
+				if !strings.Contains(err.Error(), fragment) {
+					t.Fatalf("the startup error does not name %q: %v", fragment, err)
+				}
+			}
+		})
+	}
+}
+
 // TestInferenceTimeoutConfiguration pins the prediction bound: unset uses the
 // documented default, a positive duration is accepted, and anything else is a
 // configuration error rather than a silent fallback.
