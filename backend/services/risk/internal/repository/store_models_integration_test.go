@@ -622,13 +622,38 @@ func TestActivateModelAppendsTheActivationRecordToNonObjectMetricsInTheDatabase(
 	if err := json.Unmarshal(elements[0], &kept); err != nil || kept != marker {
 		t.Fatalf("the first stored element is %s, want the marker %q this test wrote", elements[0], marker)
 	}
+	// The instant is one level below the element, not on it: the write appends
+	// jsonb_build_object('activation', jsonb_build_object('at', $2)), so the element
+	// is {"activation":{"at":...}} and the path is [1].activation.at. Reading
+	// [1].at finds nothing, which is what a real database reported.
 	record := map[string]json.RawMessage{}
 	if err := json.Unmarshal(elements[1], &record); err != nil {
 		t.Fatalf("the appended element is not the activation object: %s", elements[1])
 	}
+	// The write appends exactly one member, "activation". Asserting the whole member
+	// set means a future write that appends a different member fails here instead of
+	// passing because the test only reads the key it already expects.
+	for name := range record {
+		if name != "activation" {
+			t.Fatalf("the appended element %s carries the member %q, want the single member \"activation\" the activation write appends", elements[1], name)
+		}
+	}
+	activation, ok := record["activation"]
+	if !ok {
+		t.Fatalf("the appended element %s has no \"activation\" member, want the object jsonb_build_object('activation', jsonb_build_object('at', $2)) appends", elements[1])
+	}
+	var activationRecord map[string]json.RawMessage
+	if err := json.Unmarshal(activation, &activationRecord); err != nil {
+		t.Fatalf("the \"activation\" member of the appended element is not an object: %s", elements[1])
+	}
+	for name := range activationRecord {
+		if name != "at" {
+			t.Fatalf("the appended activation object %s carries %q below \"activation\", want only \"at\"", elements[1], name)
+		}
+	}
 	var recordedAt string
-	if err := json.Unmarshal(record["at"], &recordedAt); err != nil {
-		t.Fatalf("the appended activation object has no readable instant: %s", elements[1])
+	if err := json.Unmarshal(activationRecord["at"], &recordedAt); err != nil {
+		t.Fatalf("the appended activation object %s has no readable instant at [1].activation.at: %v", elements[1], err)
 	}
 	if _, err := time.Parse(time.RFC3339Nano, recordedAt); err != nil {
 		t.Fatalf("the appended activation object records %q, which is not an RFC 3339 instant: %v", recordedAt, err)
