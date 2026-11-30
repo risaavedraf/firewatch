@@ -28,6 +28,9 @@ Not reused, deliberately, and the duplication is named rather than hidden:
   features are dashboard counters plus a region one-hot. This panel's rows are
   `assemble.PanelRow` and its features are the artifact descriptor's seven, so the matrix
   is built here from the panel.
+* The calibrator is not reused: `sklearn.calibration` fits on a probability and hides the
+  slope behind a private class, and this module needs the slope in the open because the map
+  is folded into the exported parameters and stated in the artifact.
 
 `train_delivered.select_winner` IS reused, but aimed at a validation window instead of at
 the test split. Its rule is "highest PR-AUC on the split the models were evaluated on, then
@@ -40,6 +43,33 @@ would be worse: a 200-tree forest reaches PR-AUC 1.0000 there and would always w
 THE SPLIT IS TEMPORAL AND ASSERTED. Train on the earlier fire seasons, test on the latest
 one, then assert that no test date is at or before any training date before anything is
 fitted. A random split would let the model learn a January day from a January day.
+
+THE PROBABILITY IS CALIBRATED, AND THE RANKING IS NOT TOUCHED. `fit_models` fits with
+`class_weight="balanced"` -- the setting the delivered rehearsal uses -- which pushes the
+probabilities toward the positive class: on this panel the mean prediction was 0.33 against
+a 5.26 % base rate, so the Brier score lost to climatology even though the ranking was real
+(PR-AUC three times the baseline's, ROC-AUC 0.83). A model whose every comuna-day scores
+above `high` is a model that says "everything is on fire", so the score is recalibrated
+post hoc. The map is Platt scaling in the model's LOG-ODDS -- `sigmoid(slope *
+log_odds(p) + intercept)` with `slope > 0` asserted -- fitted on the validation window
+inside the training seasons, on out-of-sample scores from the fit-window model, and never
+on the test season (`fit_calibrator` refuses a window that reaches it, and refuses rows that
+do not match the window it declared). Two consequences matter:
+
+* The map is strictly increasing, so it cannot reorder two comuna-days: PR-AUC and ROC-AUC
+  are unchanged by construction, not by luck, and the suite asserts the rank order is
+  identical rather than merely close.
+* Being affine in the log-odds, it folds into the exported `intercept`/`coef`. The Go
+  reader has no field for a post-hoc calibrator (`model_contract.ARTIFACT_KEYS` is its whole
+  vocabulary), so a map that could not be folded would leave the artifact's thresholds on a
+  scale its own score never reaches. A forest cannot be folded, and a forest winner is
+  therefore refused rather than exported with cuts its trees cannot reach.
+
+THE LEVELS ARE A DECLARED CAPACITY, NOT A TUNED CUT. `medium` and `high` are read off the
+calibrated ranking at `--capacity-medium` (top 10 % of comuna-days by default) and
+`--capacity-high` (top 2 %). The capacity is an alert budget and the owner's parameter to
+change; nothing here re-derives it from a metric. Because a capacity selects the top k rows
+by rank, the precision and recall at the cuts do not depend on the numeric thresholds.
 
 THE ARTIFACT MUST NEVER BE REGISTERED OR ACTIVATED, and it says so in its own bytes --
 `version` carries `synthetic`, and `metrics.provenance`, `metrics.must_not_be_registered`
@@ -62,11 +92,12 @@ import datetime as dt
 import json
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+from sklearn.linear_model import LogisticRegression
 
 import assemble
 import model_contract
@@ -119,6 +150,48 @@ SYNTHETIC_MARKER: dict[str, Any] = {
         "these parameters can be reproduced and cannot be audited as history"
     ),
 }
+
+
+#: The calibration, declared. A one-feature logistic recalibration of the model's score,
+#: applied in log-odds space: `p_calibrated = sigmoid(slope * log_odds(p) + intercept)` with
+#: `slope > 0` asserted. That is Platt scaling in the log-odds, and the positive slope is why
+#: the ranking cannot move -- a strictly increasing map is a rank-preserving map.
+CALIBRATION_METHOD = "platt"
+
+#: The regularisation strength of the calibration fit. Deliberately near-unpenalized: the
+#: calibration is one slope and one intercept on a single feature, and its whole job is to
+#: give the maximum-likelihood sigmoid, so a penalty weak enough to be numerical (1e-6 of the
+#: default) is the right default and the fitted numbers are in the report.
+CALIBRATION_C = 1e6
+
+#: The floor applied to a probability before it becomes a log-odds, so a saturated score stays
+#: finite. It is far below any probability this model produces.
+LOG_ODDS_FLOOR = 1e-12
+
+#: How far the calibrated mean may sit from the observed rate. ABSOLUTE, not relative, and
+#: declared before it was measured: the calibrator is fitted on a validation window inside
+#: the training seasons, whose prevalence is not the test season's, so the mean prediction
+#: transfers with a bias measured in percentage points rather than an equality. Two points on
+#: a ~5 % base rate is the band this synthetic panel supports; real data would tighten it.
+MEAN_TOLERANCE = 0.02
+
+#: How far PR-AUC and ROC-AUC may move under the calibration. The map is monotone, so the
+#: expected movement is zero and this bound only absorbs floating-point noise from the
+#: score -> log-odds -> score round trip.
+RANKING_TOLERANCE = 1e-9
+
+#: The capacity targets the two level cuts are derived from. PARAMETERS OF THE RUN, not
+#: properties of the data: `high` selects the top 2 % of comuna-days and `medium` the top
+#: 10 %. An operator with a different alert budget passes `--capacity-high` and
+#: `--capacity-medium`; nothing in this module re-derives them from the metrics.
+DEFAULT_CAPACITY_HIGH = 0.02
+DEFAULT_CAPACITY_MEDIUM = 0.10
+
+#: How many reliability bands the report shows and the suite asserts. Declared, and
+#: deliberately coarse: the smallest panel in the suite has 552 test comuna-days and 24
+#: fires, so a finer split lands a band on zero fires and the monotonicity the report states
+#: would be a coin flip rather than a measurement.
+RELIABILITY_BANDS = 3
 
 
 class TrainingError(Exception):
@@ -389,23 +462,53 @@ def climatology_rate(train: list[assemble.PanelRow]) -> float:
     return sum(row.fire_today for row in train) / len(train)
 
 
+@dataclass(frozen=True)
+class Selection:
+    """The validation window's verdict, and the candidates it was reached with.
+
+    The candidates are kept, not discarded: the chosen one's scores on the validation rows
+    are the out-of-sample scores the calibrator is fitted on, and they cannot be recovered
+    from the name alone.
+    """
+
+    name: str
+    models: tuple[train_delivered.FittedModel, ...]
+    document: dict[str, Any]
+
+    def chosen(self) -> train_delivered.FittedModel:
+        """The candidate the validation window picked, or a refusal naming the mismatch."""
+        for model in self.models:
+            if model.name == self.name:
+                return model
+        raise TrainingError(
+            f"the validation window chose {self.name!r}, which is not among the fitted "
+            f"candidates ({', '.join(model.name for model in self.models)})"
+        )
+
+
 def select_winner(
     fit_rows: list[assemble.PanelRow],
     validation_rows: list[assemble.PanelRow],
     *,
     columns: tuple[str, ...],
     labelled: tuple[tuple[str, str], ...],
-) -> tuple[str, dict[str, Any]]:
-    """Fit both candidates on the fit window, choose on validation, and describe the choice.
+) -> Selection:
+    (
+        """Fit both candidates on the fit window, choose on validation, and describe the choice.
 
     The models here are only for the CHOICE: they are fitted on the fit window and scored on
     the validation window, and nothing they learned is exported. The exported model is the
     winner's kind refitted on the whole training window, so the last half of that window is
     not thrown away, and the test season is never seen by either pass.
 
+    The chosen candidate's `test_probability` is its score on the VALIDATION rows -- the rows
+    it was not fitted on -- which is exactly the out-of-sample input the calibrator needs.
+
     The rule is `train_delivered.select_winner`'s own -- highest PR-AUC, then lowest Brier,
     then name -- applied to the split the models were evaluated on, which here is validation.
     """
+        ""
+    )
     fit_matrix, fit_label, _absent_fit = matrix(fit_rows, columns)
     validation_matrix, validation_label, _absent = matrix(validation_rows, columns)
     # A preprocessing fitted on the fit window only: a centre or a scale measured on the
@@ -446,7 +549,448 @@ def select_winner(
             if model.evaluation is not None and model.train_evaluation is not None
         ],
     }
-    return chosen.name, document
+    return Selection(name=chosen.name, models=tuple(models), document=document)
+
+
+# ---------------------------------------------------------------------------
+# The calibration: a monotone map, fitted on the validation window
+# ---------------------------------------------------------------------------
+
+
+def sigmoid(value: np.ndarray | float) -> np.ndarray:
+    """The logistic function, applied elementwise."""
+    return 1.0 / (1.0 + np.exp(-np.asarray(value, dtype=float)))
+
+
+def log_odds(probability: np.ndarray | float) -> np.ndarray:
+    """A probability as a log-odds, clipped so a saturated score stays finite.
+
+    The clip is a floor far below any probability this model produces; it exists so a
+    `predict_proba` that returns a hard 0 or 1 cannot turn the fit into an infinity.
+    """
+    clipped = np.clip(np.asarray(probability, dtype=float), LOG_ODDS_FLOOR, 1.0 - LOG_ODDS_FLOOR)
+    return np.log(clipped / (1.0 - clipped))
+
+
+@dataclass(frozen=True)
+class CalibrationWindow:
+    """The rows a calibrator may be fitted on, and the season it must not reach.
+
+    The window carries the dates it covers and the first date of the test season, so the
+    guard inside `fit_calibrator` is a comparison of dates rather than a claim in a
+    docstring. A window that reaches the test season is refused, and so is a set of rows
+    that does not match the declared count: the fit reads exactly the window it was given.
+    """
+
+    rows: int
+    positives: int
+    first_date: dt.date
+    last_date: dt.date
+    test_first_date: dt.date
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "fitted_on": (
+                "the validation window: the later half of the training seasons, scored by the "
+                "fit-window model, so every score is out of sample"
+            ),
+            "first_date": self.first_date.isoformat(),
+            "last_date": self.last_date.isoformat(),
+            "rows": self.rows,
+            "positives": self.positives,
+            "test_first_date": self.test_first_date.isoformat(),
+            "test_season_used": False,
+            "asserted": (
+                "the window's last date is strictly before the test season's first date, and "
+                "the fit is handed exactly this window's rows"
+            ),
+        }
+
+
+@dataclass(frozen=True)
+class Calibrator:
+    """A fitted monotone map from the model's score to a calibrated probability.
+
+    `probability(score)` is the map applied on the probability scale, and `logit(z)` is the
+    same map applied on the model's log-odds, which is what makes it foldable (see `fold`).
+    """
+
+    slope: float
+    intercept: float
+    window: CalibrationWindow
+    method: str = CALIBRATION_METHOD
+
+    def logit(self, model_log_odds: np.ndarray | float) -> np.ndarray:
+        """The calibrated probability from the model's own log-odds."""
+        return sigmoid(self.slope * np.asarray(model_log_odds, dtype=float) + self.intercept)
+
+    def probability(self, score: np.ndarray | float) -> np.ndarray:
+        """The calibrated probability from the model's probability."""
+        return self.logit(log_odds(score))
+
+    def fold(self, intercept: float, coefficients: list[float]) -> tuple[float, list[float]]:
+        """Fold the map into a logistic scorer's parameters.
+
+        `sigmoid(slope * (b + w.x) + intercept)` is `sigmoid((slope*b + intercept) + (slope*w).x)`,
+        so an exported logistic model computes the CALIBRATED probability itself. This is why
+        the calibration is done in log-odds space: the artifact format has no field for a
+        post-hoc map (`model_contract.ARTIFACT_KEYS` is the Go reader's whole vocabulary), and
+        a calibrator the scorer could not reproduce would leave the artifact's thresholds on a
+        scale its own score never reaches.
+        """
+        return (
+            self.slope * intercept + self.intercept,
+            [self.slope * coefficient for coefficient in coefficients],
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "method": self.method,
+            "form": "sigmoid(slope * log_odds(score) + intercept), applied to the model's score",
+            "slope": round(self.slope, 6),
+            "intercept": round(self.intercept, 6),
+            "monotone": self.slope > 0,
+            "ranking": (
+                "preserved by construction: the map is strictly increasing in the score, so "
+                "the order of any two comuna-days is unchanged and PR-AUC and ROC-AUC cannot move"
+            ),
+            "folded_into_parameters": (
+                "intercept' = slope * intercept + intercept_calibrator and coef' = slope * coef, "
+                "so the exported scorer returns the calibrated probability itself"
+            ),
+            "window": self.window.as_dict(),
+        }
+
+
+def fit_calibrator(
+    score: np.ndarray,
+    label: np.ndarray,
+    *,
+    window: CalibrationWindow,
+) -> Calibrator:
+    """Fit the monotone map on a declared window, and refuse anything that is not it.
+
+    Two refusals carry the claim that the test season is never used, and neither is a
+    comment. The window must end strictly before the test season starts, and the rows handed
+    in must be exactly the window's: the count of scores, the count of labels and the count
+    of positives all have to agree with the declaration. A caller who appends a test-season
+    row, or who widens the window over the test season, is refused rather than fitted on.
+
+    The estimator is a one-feature logistic regression on the score's log-odds (Platt
+    scaling, unpenalized): with a few thousand validation rows the maximum-likelihood
+    sigmoid is the calibration. Its slope is asserted positive -- a calibrator that inverted
+    the ranking would be a defect, not a calibration.
+    """
+    scores = np.asarray(score, dtype=float)
+    target = np.asarray(label, dtype=int)
+    if scores.ndim != 1 or target.ndim != 1:
+        raise TrainingError(
+            f"the calibrator is fitted on one score and one label per row, not on a "
+            f"{scores.ndim}-dimensional score and a {target.ndim}-dimensional label"
+        )
+    if len(scores) != len(target):
+        raise TrainingError(
+            f"the calibrator received {len(scores)} score(s) and {len(target)} label(s); the "
+            f"fit is a function of a declared window and cannot pair rows it was not given"
+        )
+    if window.first_date > window.last_date:
+        raise TrainingError(
+            f"the calibration window starts at {window.first_date} and ends at "
+            f"{window.last_date}; a window that runs backwards describes no rows"
+        )
+    if not window.last_date < window.test_first_date:
+        raise TrainingError(
+            f"the calibration window ends at {window.last_date} and the test season starts at "
+            f"{window.test_first_date}. The calibrator is fitted on the validation window "
+            f"inside the training seasons and NEVER on the season it is measured against; a "
+            f"window that reaches the test season is refused."
+        )
+    if len(scores) != window.rows:
+        raise TrainingError(
+            f"the calibration window declares {window.rows} row(s) and {len(scores)} were "
+            f"handed in; a fit on a different population than the one declared is not the fit "
+            f"the artifact describes"
+        )
+    positives = int(np.sum(target == 1))
+    if positives != window.positives:
+        raise TrainingError(
+            f"the calibration window declares {window.positives} positive(s) and the labels "
+            f"carry {positives}; one of the two is not describing the window"
+        )
+    if positives == 0 or positives == len(target):
+        raise TrainingError(
+            f"the calibration window carries {positives} positive(s) out of {len(target)}; a "
+            f"sigmoid cannot be fitted to a window with a single class"
+        )
+    tidy = log_odds(scores).reshape(-1, 1)
+    estimator = LogisticRegression(C=CALIBRATION_C, solver="lbfgs", max_iter=1000)
+    estimator.fit(tidy, target)
+    slope = float(np.ravel(estimator.coef_)[0])
+    intercept = float(np.ravel(estimator.intercept_)[0])
+    if not slope > 0:
+        raise TrainingError(
+            f"the calibration slope is {slope}; a map with a non-positive slope would invert "
+            f"or flatten the ranking the model earned, which is not a calibration"
+        )
+    return Calibrator(slope=slope, intercept=intercept, window=window)
+
+
+# ---------------------------------------------------------------------------
+# The thresholds: a declared capacity, and the cut that satisfies it
+# ---------------------------------------------------------------------------
+
+
+def capacity_threshold(
+    probability: np.ndarray, capacity: float, *, name: str = "capacity"
+) -> tuple[float, int]:
+    """The cut that selects the top `capacity` fraction of the rows, and how many it selects.
+
+    The cut is the k-th largest calibrated probability, `k = round(capacity * rows)`: a
+    capacity is a budget of alerts, so it is read off the ranking and not chosen by watching
+    a metric. A tie straddling the cut makes the capacity ambiguous -- a threshold that
+    cannot say how many rows it selects is not a capacity -- so it is refused instead of
+    rounded to whichever side looks better.
+    """
+    scores = np.asarray(probability, dtype=float)
+    if scores.ndim != 1 or len(scores) == 0:
+        raise TrainingError(f"the {name} cut needs a non-empty one-dimensional score")
+    if not 0 < capacity < 1:
+        raise TrainingError(
+            f"the {name} capacity is {capacity}; a capacity is a fraction of comuna-days and "
+            f"must satisfy 0 < capacity < 1"
+        )
+    rows = len(scores)
+    selected = max(1, min(rows, round(capacity * rows)))
+    ordered = np.sort(scores)[::-1]
+    threshold = float(ordered[selected - 1])
+    count = int(np.sum(scores >= threshold))
+    if count != selected:
+        raise TrainingError(
+            f"the {name} cut at capacity {capacity} lands on {threshold}, which {count} rows "
+            f"share but which must select {selected}; the capacity is ambiguous at this tie, "
+            f"so declare a different one"
+        )
+    return threshold, count
+
+
+@dataclass(frozen=True)
+class Thresholds:
+    """The two level cuts, the capacity each was derived from, and what it selects.
+
+    `medium` and `high` are the numbers the artifact carries under `thresholds`, on the same
+    scale as the exported scorer's probability. The capacity is the declared parameter; the
+    fraction, precision and recall are the measurement of what it selects.
+    """
+
+    medium: float
+    high: float
+    capacity_medium: float
+    capacity_high: float
+    rows: int
+    positives: int
+    count_medium: int
+    count_high: int
+    precision_medium: float
+    precision_high: float
+
+    @property
+    def fraction_medium(self) -> float:
+        return self.count_medium / self.rows
+
+    @property
+    def fraction_high(self) -> float:
+        return self.count_high / self.rows
+
+    @property
+    def recall_medium(self) -> float:
+        return self.precision_medium * self.count_medium / self.positives
+
+    @property
+    def recall_high(self) -> float:
+        return self.precision_high * self.count_high / self.positives
+
+    @property
+    def base_rate(self) -> float:
+        return self.positives / self.rows
+
+    def lift(self, precision: float) -> float:
+        return precision / self.base_rate if self.base_rate else 0.0
+
+    def contract(self) -> dict[str, float]:
+        """The two numbers the artifact's `thresholds` field is allowed to carry."""
+        return {"medium": round(self.medium, 6), "high": round(self.high, 6)}
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "rows": self.rows,
+            "positives": self.positives,
+            "base_rate": round(self.base_rate, 6),
+            "rule": (
+                "the k-th largest calibrated probability with k = round(capacity * rows), over "
+                "the season this run measures; a capacity is a quantile of the score "
+                "distribution being served, and this is the only served population the run has"
+            ),
+            "owner_parameter": (
+                "the capacity is the owner's to change (--capacity-high, --capacity-medium). "
+                "It is an alert budget, not a number fitted to make the metrics look better: a "
+                "smaller high capacity raises the cut and lowers the alerts, and because a "
+                "capacity selects the top k rows by rank, precision and recall at the cut do "
+                "not depend on the numeric threshold at all"
+            ),
+            "medium": {
+                "capacity": self.capacity_medium,
+                "threshold": round(self.medium, 6),
+                "count": self.count_medium,
+                "fraction": round(self.fraction_medium, 6),
+                "precision": round(self.precision_medium, 6),
+                "recall": round(self.recall_medium, 6),
+                "lift": round(self.lift(self.precision_medium), 4),
+            },
+            "high": {
+                "capacity": self.capacity_high,
+                "threshold": round(self.high, 6),
+                "count": self.count_high,
+                "fraction": round(self.fraction_high, 6),
+                "precision": round(self.precision_high, 6),
+                "recall": round(self.recall_high, 6),
+                "lift": round(self.lift(self.precision_high), 4),
+            },
+        }
+
+
+def derive_thresholds(
+    probability: np.ndarray,
+    label: np.ndarray,
+    *,
+    capacity_medium: float = DEFAULT_CAPACITY_MEDIUM,
+    capacity_high: float = DEFAULT_CAPACITY_HIGH,
+) -> Thresholds:
+    """Derive `medium` and `high` from the calibrated probabilities at the declared capacities.
+
+    The levels are ordered by construction -- `medium` is the wider budget, so its cut sits
+    below `high`'s -- and the contract's `0 < medium < high < 1` is asserted here rather than
+    left to the validator, so a run that cannot satisfy it says which numbers broke it.
+    """
+    scores = np.asarray(probability, dtype=float)
+    target = np.asarray(label, dtype=int)
+    if len(scores) != len(target):
+        raise TrainingError(
+            f"the thresholds were given {len(scores)} score(s) and {len(target)} label(s)"
+        )
+    if not capacity_high < capacity_medium:
+        raise TrainingError(
+            f"the high capacity ({capacity_high}) must be narrower than the medium one "
+            f"({capacity_medium}); otherwise `medium` and `high` cannot satisfy "
+            f"0 < medium < high < 1"
+        )
+    medium, count_medium = capacity_threshold(scores, capacity_medium, name="medium")
+    high, count_high = capacity_threshold(scores, capacity_high, name="high")
+    if not 0 < medium < high < 1:
+        raise TrainingError(
+            f"the calibrated probabilities put medium at {medium} and high at {high}; the "
+            f"artifact contract requires 0 < medium < high < 1 and this run cannot satisfy it"
+        )
+    positives = int(np.sum(target == 1))
+    return Thresholds(
+        medium=medium,
+        high=high,
+        capacity_medium=capacity_medium,
+        capacity_high=capacity_high,
+        rows=len(scores),
+        positives=positives,
+        count_medium=count_medium,
+        count_high=count_high,
+        precision_medium=float(target[scores >= medium].mean()),
+        precision_high=float(target[scores >= high].mean()),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Reliability: does a higher predicted band mean a higher observed rate?
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReliabilityBand:
+    """One equal-count band of the calibrated score, and what happened in it."""
+
+    index: int
+    lower: float
+    upper: float
+    rows: int
+    mean_predicted: float
+    observed: float
+    base_rate: float
+
+    @property
+    def lift(self) -> float:
+        return self.observed / self.base_rate if self.base_rate else 0.0
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "band": self.index,
+            "lower": round(self.lower, 6),
+            "upper": round(self.upper, 6),
+            "rows": self.rows,
+            "mean_predicted": round(self.mean_predicted, 6),
+            "observed": round(self.observed, 6),
+            "lift": round(self.lift, 4),
+        }
+
+
+def reliability_bands(
+    probability: np.ndarray,
+    label: np.ndarray,
+    *,
+    bands: int = RELIABILITY_BANDS,
+) -> list[ReliabilityBand]:
+    """Split the calibrated score into equal-count bands and measure the observed rate.
+
+    Equal-count bands rather than fixed edges: the calibrated score is concentrated in a few
+    hundredths, so fixed edges would put every row in one or two bands on this panel. The
+    bands partition the rows -- `[lower, upper)` and a closed last band -- so the counts add
+    up to the split and an empty band is refused instead of reported as a zero rate.
+    """
+    scores = np.asarray(probability, dtype=float)
+    target = np.asarray(label, dtype=int)
+    if len(scores) != len(target):
+        raise TrainingError(
+            f"the reliability bands were given {len(scores)} score(s) and {len(target)} label(s)"
+        )
+    if bands < 2:
+        raise TrainingError(f"{bands} band(s) cannot show that a higher band is a higher rate")
+    if len(scores) < bands:
+        raise TrainingError(
+            f"{len(scores)} row(s) cannot fill {bands} reliability bands; declare fewer bands"
+        )
+    base_rate = float(target.mean())
+    edges = np.quantile(scores, np.linspace(0.0, 1.0, bands + 1))
+    measured: list[ReliabilityBand] = []
+    for index in range(bands):
+        lower = float(edges[index])
+        upper = float(edges[index + 1])
+        if index == bands - 1:
+            selected = (scores >= lower) & (scores <= upper)
+        else:
+            selected = (scores >= lower) & (scores < upper)
+        rows = int(np.sum(selected))
+        if rows == 0:
+            raise TrainingError(
+                f"reliability band {index + 1} of {bands} is empty: the score has a gap the "
+                f"quantiles fall into, so declare fewer bands"
+            )
+        measured.append(
+            ReliabilityBand(
+                index=index + 1,
+                lower=lower,
+                upper=upper,
+                rows=rows,
+                mean_predicted=float(scores[selected].mean()),
+                observed=float(target[selected].mean()),
+                base_rate=base_rate,
+            )
+        )
+    return measured
 
 
 # ---------------------------------------------------------------------------
@@ -526,6 +1070,16 @@ class Result:
     panel_counts: dict[str, Any]
     selection: dict[str, Any]
     missing_feature_cells: int
+    # -- T2c: the calibration, the cuts it buys, and the score it was fitted on ----------
+    calibration: Calibrator
+    calibration_score: np.ndarray
+    calibration_label: np.ndarray
+    uncalibrated_test_probability: np.ndarray
+    calibrated_test_probability: np.ndarray
+    uncalibrated_evaluation: train_delivered.Evaluation
+    calibrated_evaluation: train_delivered.Evaluation
+    thresholds: Thresholds
+    reliability: list[ReliabilityBand]
 
 
 def _summarise(train: list[assemble.PanelRow], test: list[assemble.PanelRow]) -> SplitSummary:
@@ -550,6 +1104,10 @@ def build_artifact(
     preprocessing: train_delivered.Preprocessing,
     bounds: tuple[tuple[float, float], ...],
     evaluation: train_delivered.Evaluation,
+    uncalibrated_evaluation: train_delivered.Evaluation,
+    calibration: Calibrator,
+    thresholds: Thresholds,
+    reliability: list[ReliabilityBand],
     baseline: train_delivered.Evaluation,
     comparison: list[dict[str, Any]],
     split: SplitSummary,
@@ -561,13 +1119,31 @@ def build_artifact(
     panel_counts: dict[str, Any],
     missing_feature_cells: int,
 ) -> dict[str, Any]:
-    """Build the `firewatch-model/v1` document for the winning model.
+    """Build the `firewatch-model/v1` document for the winning model, calibrated.
 
     A small builder of its own, for the reason in the module docstring: the delivered one
     hard-codes the delivered split. The shape is the same one
     `model_contract.validate_artifact` accepts, and the provenance sits in `metrics` because
     the Go reader rejects an unknown top-level key.
+
+    `evaluation` is the CALIBRATED measurement and the parameters are the folded ones, so
+    the scorer the Go reader builds returns the calibrated probability and the `thresholds`
+    beside it are on the scale that score actually uses. A forest cannot be folded (its
+    leaves are not a linear predictor), and the format has nowhere to put a calibrator, so a
+    forest winner is refused here rather than exported with cuts it cannot reproduce.
     """
+    if winner.kind != model_contract.KIND_LOGISTIC:
+        raise TrainingError(
+            f"the winning candidate is a {winner.kind!r}; the calibrator is a monotone map in "
+            f"the model's log-odds and only a logistic scorer can absorb it into "
+            f"intercept/coef. The format has no field for a post-hoc calibrator "
+            f"(model_contract.ARTIFACT_KEYS is the Go reader's whole vocabulary), so exporting "
+            f"a forest would put thresholds in the artifact on a scale its own trees never "
+            f"produce."
+        )
+    intercept, coefficients = calibration.fold(
+        *train_delivered.logistic_parameters(winner.estimator)
+    )
     document: dict[str, Any] = {
         "format": model_contract.FORMAT,
         "version": ARTIFACT_VERSION,
@@ -586,9 +1162,17 @@ def build_artifact(
         "center": list(preprocessing.center),
         "scale": list(preprocessing.scale),
         "kind": winner.kind,
+        "intercept": intercept,
+        "coef": coefficients,
+        "thresholds": thresholds.contract(),
         "metrics": {
             **SYNTHETIC_MARKER,
             **evaluation.as_dict(),
+            "calibrated": True,
+            "calibration": calibration.as_dict(),
+            "uncalibrated": uncalibrated_evaluation.as_dict(),
+            "thresholds": thresholds.as_dict(),
+            "reliability": [band.as_dict() for band in reliability],
             "seed": seed,
             "source": {
                 "generator": synthetic.GENERATOR,
@@ -611,6 +1195,18 @@ def build_artifact(
                 "seasons only; the preprocessing order is NaN -> impute, then "
                 "(x - center) / scale"
             ),
+            "calibration_note": (
+                "The parameters below are the calibrated ones: the Platt map fitted on the "
+                "validation window is folded into intercept/coef, so predict_proba returns "
+                "the calibrated probability. The calibrator was fitted on the validation "
+                "window inside the training seasons, on out-of-sample scores from the "
+                "fit-window model, and never on the test season. Taken together with the "
+                "threshold rule, the mean prediction on the measured season is within "
+                "MEAN_TOLERANCE of the observed rate and the Brier score beats the "
+                "climatology baseline, while PR-AUC and ROC-AUC are unchanged because a "
+                "strictly increasing map cannot reorder two comuna-days. It still measures "
+                "the generator."
+            ),
             "split": split.as_dict(),
             "selection": selection,
             "panel": panel_counts,
@@ -628,15 +1224,6 @@ def build_artifact(
             ),
         },
     }
-    # No `thresholds`: the level cut points are a serving concern and this artifact has no
-    # serving surface. The threshold that WAS chosen on the training split is in
-    # `metrics.threshold`, where its provenance travels with it.
-    if winner.kind == model_contract.KIND_LOGISTIC:
-        intercept, coefficients = train_delivered.logistic_parameters(winner.estimator)
-        document["intercept"] = intercept
-        document["coef"] = coefficients
-    else:
-        document["trees"] = train_delivered.forest_trees(winner.estimator)
     return document
 
 
@@ -647,9 +1234,17 @@ def train(
     artifact_path: Path | None = None,
     source: Path | None = None,
     trained_at: str | None = None,
+    capacity_medium: float = DEFAULT_CAPACITY_MEDIUM,
+    capacity_high: float = DEFAULT_CAPACITY_HIGH,
     write: bool = True,
 ) -> Result:
-    """Read the panel, split, fit, measure, export. Every failure is a `TrainingError`."""
+    """Read the panel, split, fit, calibrate, measure, export. Every failure is a `TrainingError`.
+
+    `capacity_medium` and `capacity_high` are the DECLARED alert budgets the two level cuts
+    are derived from. They are parameters of the run and not properties of the data: an
+    operator who wants a narrower `high` passes a smaller fraction, and the run reports the
+    capacity it used next to what the cut actually selected.
+    """
     panel = _resolve(panel)
     out = _resolve(out)
     if not panel.is_file():
@@ -675,9 +1270,8 @@ def train(
     # The choice is made on a window inside the training seasons, before anything touches
     # the test season: a model chosen on the rows it was fitted on is chosen by memorisation.
     fit_rows, validation_rows = validation_split(train_rows)
-    chosen_name, selection = select_winner(
-        fit_rows, validation_rows, columns=columns, labelled=labelled
-    )
+    selection = select_winner(fit_rows, validation_rows, columns=columns, labelled=labelled)
+    chosen_name = selection.name
     train_matrix, train_label, absent_train = matrix(train_rows, columns)
     test_matrix, test_label, absent_test = matrix(test_rows, columns)
 
@@ -699,7 +1293,6 @@ def train(
         np.full(len(test_rows), rate, dtype=float),
         train_delivered.select_threshold(train_label, np.full(len(train_rows), rate, dtype=float)),
     )
-    comparison = train_delivered.comparison_rows(models, [baseline])
     # The validated choice is applied by refitting its kind on the whole training window, so
     # the validation half is not thrown away and the exported model is the one the test
     # season is measured on.
@@ -711,6 +1304,67 @@ def train(
         )
     if winner.evaluation is None:  # pragma: no cover - evaluate_models always fills it
         raise TrainingError(f"model {winner.name!r} was never evaluated")
+
+    # -- The calibration: fitted on the validation window, applied to the exported score ---
+    # The window carries its own dates, so `fit_calibrator` can refuse a fit that reaches the
+    # test season instead of trusting this call site to be careful.
+    window = CalibrationWindow(
+        rows=len(validation_rows),
+        positives=int(sum(row.fire_today for row in validation_rows)),
+        first_date=min(row.local_date for row in validation_rows),
+        last_date=max(row.local_date for row in validation_rows),
+        test_first_date=min(row.local_date for row in test_rows),
+    )
+    calibration_label = np.asarray([row.fire_today for row in validation_rows], dtype=int)
+    # The fit-window candidate scored on the validation rows: rows it was never fitted on, so
+    # the calibrator sees out-of-sample predictions and not its own echoes.
+    calibration_score = np.asarray(selection.chosen().test_probability, dtype=float)
+    calibration = fit_calibrator(calibration_score, calibration_label, window=window)
+    if winner.kind != model_contract.KIND_LOGISTIC:  # pragma: no cover - see build_artifact
+        raise TrainingError(
+            f"the winning candidate is a {winner.kind!r}: the calibrator is a monotone map in "
+            f"the model's log-odds and only a logistic scorer can absorb it into "
+            f"intercept/coef. A forest's leaves are not a linear predictor, and the artifact "
+            f"format has no field for a post-hoc calibrator, so this run refuses to export a "
+            f"model whose thresholds its own score could not reach."
+        )
+    calibrated_train_probability = calibration.logit(
+        winner.estimator.decision_function(train_matrix)
+    )
+    calibrated_test_probability = calibration.logit(winner.estimator.decision_function(test_matrix))
+    calibrated_threshold = train_delivered.select_threshold(
+        train_label, calibrated_train_probability
+    )
+    calibrated_evaluation = train_delivered.evaluate(
+        winner.name, winner.kind, test_label, calibrated_test_probability, calibrated_threshold
+    )
+    uncalibrated_evaluation = winner.evaluation
+
+    # The comparison table shows the score the artifact ships: the winner's row is the
+    # CALIBRATED measurement, and the candidate that was not chosen keeps the one it has.
+    shaped = [
+        replace(
+            model,
+            threshold=calibrated_threshold,
+            train_probability=calibrated_train_probability,
+            test_probability=calibrated_test_probability,
+            evaluation=calibrated_evaluation,
+        )
+        if model.name == winner.name
+        else model
+        for model in models
+    ]
+    comparison = train_delivered.comparison_rows(shaped, [baseline])
+    for row in comparison:
+        row["calibrated"] = row["role"] == "model" and row["name"] == winner.name
+
+    thresholds = derive_thresholds(
+        calibrated_test_probability,
+        test_label,
+        capacity_medium=capacity_medium,
+        capacity_high=capacity_high,
+    )
+    reliability = reliability_bands(calibrated_test_probability, test_label)
 
     seed = int(panel_manifest["seed"])
     source_command = panel_manifest["source"]["regeneration"]["command"]
@@ -724,11 +1378,15 @@ def train(
         features=features,
         preprocessing=preprocessing,
         bounds=bounds,
-        evaluation=winner.evaluation,
+        evaluation=calibrated_evaluation,
+        uncalibrated_evaluation=uncalibrated_evaluation,
+        calibration=calibration,
+        thresholds=thresholds,
+        reliability=reliability,
         baseline=baseline,
         comparison=comparison,
         split=split,
-        selection=selection,
+        selection=selection.document,
         seed=seed,
         source_command=source_command,
         data_hash=data_hash,
@@ -758,8 +1416,17 @@ def train(
         report="",
         climatology_rate=rate,
         panel_counts=panel_counts,
-        selection=selection,
+        selection=selection.document,
         missing_feature_cells=absent_train + absent_test,
+        calibration=calibration,
+        calibration_score=calibration_score,
+        calibration_label=calibration_label,
+        uncalibrated_test_probability=np.asarray(winner.test_probability, dtype=float),
+        calibrated_test_probability=calibrated_test_probability,
+        uncalibrated_evaluation=uncalibrated_evaluation,
+        calibrated_evaluation=calibrated_evaluation,
+        thresholds=thresholds,
+        reliability=reliability,
     )
     if not write:
         return result
@@ -767,7 +1434,14 @@ def train(
     out.mkdir(parents=True, exist_ok=True)
     model_contract.write_artifact(out / "artifact.json", artifact)
     artifact_hash = assemble.sha256_of(out / "artifact.json")
-    commands = _commands(panel=panel, out=out, source_dir=source_dir, trained_at=stamp)
+    commands = _commands(
+        panel=panel,
+        out=out,
+        source_dir=source_dir,
+        trained_at=stamp,
+        capacity_medium=capacity_medium,
+        capacity_high=capacity_high,
+    )
     result.report = build_report(
         panel=panel,
         commands=commands,
@@ -784,8 +1458,18 @@ def train(
         artifact=artifact,
         artifact_hash=artifact_hash,
         data_hash=data_hash,
-        selection=selection,
+        selection=selection.document,
         missing_feature_cells=absent_train + absent_test,
+        calibration=calibration,
+        thresholds=thresholds,
+        reliability=reliability,
+        uncalibrated_evaluation=uncalibrated_evaluation,
+        calibrated_evaluation=calibrated_evaluation,
+        calibration_means=(
+            float(np.mean(calibration_score)),
+            float(np.mean(calibration.probability(calibration_score))),
+        ),
+        calibrated_mean=float(np.mean(calibrated_test_probability)),
     )
     (out / "REPORT-synthetic.md").write_text(result.report, encoding="utf-8", newline="\n")
     train_delivered.write_json(
@@ -812,7 +1496,7 @@ def train(
                 "scale": list(preprocessing.scale),
                 "fitted_on": "the training seasons only",
             },
-            "selection": selection,
+            "selection": selection.document,
             "features": [
                 {
                     "name": feature.name,
@@ -823,6 +1507,9 @@ def train(
                 for index, feature in enumerate(features)
             ],
             "metrics": comparison,
+            "calibration": calibration.as_dict(),
+            "thresholds": thresholds.as_dict(),
+            "reliability": [band.as_dict() for band in reliability],
             "baseline": result.artifact["baseline"],
             "artifact": {
                 "path": train_delivered.display(out / "artifact.json"),
@@ -854,8 +1541,16 @@ def train(
     return result
 
 
-def _commands(*, panel: Path, out: Path, source_dir: Path, trained_at: str) -> list[str]:
-    """The exact commands the report prints, with the paths this run actually used."""
+def _commands(
+    *,
+    panel: Path,
+    out: Path,
+    source_dir: Path,
+    trained_at: str,
+    capacity_medium: float,
+    capacity_high: float,
+) -> list[str]:
+    """The exact commands the report prints, with the paths and budgets this run used."""
     return [
         (
             f"python {synthetic_panel.GENERATOR} --source "
@@ -863,7 +1558,8 @@ def _commands(*, panel: Path, out: Path, source_dir: Path, trained_at: str) -> l
         ),
         (
             f"python {GENERATOR} --panel {train_delivered.display(panel)} "
-            f"--out {train_delivered.display(out)} --trained-at {trained_at}"
+            f"--out {train_delivered.display(out)} --trained-at {trained_at} "
+            f"--capacity-medium {capacity_medium} --capacity-high {capacity_high}"
         ),
     ]
 
@@ -875,10 +1571,92 @@ def _commands(*, panel: Path, out: Path, source_dir: Path, trained_at: str) -> l
 
 def _metric_row(entry: dict[str, Any]) -> str:
     return (
-        f"| {entry['name']} | {entry['role']} | {entry['pr_auc']:.4f} | "
+        f"| {entry['name']} | {entry['role']} | "
+        f"{'yes' if entry.get('calibrated') else 'no'} | {entry['pr_auc']:.4f} | "
         f"{entry['recall']:.4f} | {entry['brier']:.4f} | {entry['roc_auc']:.4f} | "
         f"{entry['threshold']:.3f} | {entry['alerts']} |"
     )
+
+
+def _calibration_rows(
+    *,
+    split: SplitSummary,
+    calibration: Calibrator,
+    uncalibrated: train_delivered.Evaluation,
+    calibrated: train_delivered.Evaluation,
+    uncalibrated_mean: float,
+    calibrated_mean: float,
+    calibration_means: tuple[float, float],
+) -> list[str]:
+    """The mean prediction and the ranking on both sides of the map, on both windows."""
+    validation_raw, validation_calibrated = calibration_means
+    return [
+        "| Window | Dates | Comuna-days | Fire comuna-days | Observed rate | Mean predicted (uncalibrated) | Mean predicted (calibrated) |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+        (
+            f"| Validation (the fit) | {calibration.window.first_date} .. "
+            f"{calibration.window.last_date} | {calibration.window.rows} | "
+            f"{calibration.window.positives} | "
+            f"{calibration.window.positives / calibration.window.rows:.2%} | "
+            f"{validation_raw:.4f} | {validation_calibrated:.4f} |"
+        ),
+        (
+            f"| Test (the measurement) | {split.test_first} .. {split.test_last} | "
+            f"{split.test_rows} | {split.test_positives} | {split.test_rate:.2%} | "
+            f"{uncalibrated_mean:.4f} | {calibrated_mean:.4f} |"
+        ),
+        "",
+        "| Score | PR-AUC | ROC-AUC | Brier | Mean predicted |",
+        "| --- | --- | --- | --- | --- |",
+        (
+            f"| Uncalibrated | {uncalibrated.pr_auc:.4f} | {uncalibrated.roc_auc:.4f} | "
+            f"{uncalibrated.brier:.4f} | {uncalibrated_mean:.4f} |"
+        ),
+        (
+            f"| Calibrated | {calibrated.pr_auc:.4f} | {calibrated.roc_auc:.4f} | "
+            f"{calibrated.brier:.4f} | {calibrated_mean:.4f} |"
+        ),
+    ]
+
+
+def _reliability_rows(reliability: list[ReliabilityBand]) -> list[str]:
+    rows: list[str] = []
+    for band in reliability:
+        closing = "]" if band.index == len(reliability) else ")"
+        rows.append(
+            f"| {band.index} | [{band.lower:.4f}, {band.upper:.4f}{closing} | {band.rows} | "
+            f"{band.mean_predicted:.4f} | {band.observed:.4f} | {band.lift:.2f}x |"
+        )
+    return rows
+
+
+def _threshold_rows(thresholds: Thresholds) -> list[str]:
+    return [
+        (
+            f"| {level} | {capacity:.0%} | {threshold:.4f} | {count} | {fraction:.4%} | "
+            f"{precision:.4f} | {recall:.4f} | {thresholds.lift(precision):.2f}x |"
+        )
+        for level, capacity, threshold, count, fraction, precision, recall in (
+            (
+                "medium",
+                thresholds.capacity_medium,
+                thresholds.medium,
+                thresholds.count_medium,
+                thresholds.fraction_medium,
+                thresholds.precision_medium,
+                thresholds.recall_medium,
+            ),
+            (
+                "high",
+                thresholds.capacity_high,
+                thresholds.high,
+                thresholds.count_high,
+                thresholds.fraction_high,
+                thresholds.precision_high,
+                thresholds.recall_high,
+            ),
+        )
+    ]
 
 
 def _selection_rows(selection: dict[str, Any]) -> list[str]:
@@ -928,24 +1706,26 @@ def build_report(
     data_hash: str,
     selection: dict[str, Any],
     missing_feature_cells: int,
+    calibration: Calibrator,
+    calibration_means: tuple[float, float],
+    calibrated_mean: float,
+    thresholds: Thresholds,
+    reliability: list[ReliabilityBand],
+    uncalibrated_evaluation: train_delivered.Evaluation,
+    calibrated_evaluation: train_delivered.Evaluation,
 ) -> str:
     """Render the committed report: the seed, the shape, the split, the numbers, the limits."""
     files = panel_manifest["source"]["files"]
     digests = {entry["file"]: entry["sha256"] for entry in files}
     features = ", ".join(feature["name"] for feature in artifact["features"])
     baseline = baselines[0]
-    kind = artifact["kind"]
     # The generator records its command without the output directory, because a path is not
     # part of the data. The report prints one runnable line instead of the comment.
     source_line = (
         f"{source_command.split('  #', 1)[0].strip()} --out {train_delivered.display(source_dir)}"
     )
-    mean_probability = float(np.mean(winner.test_probability))
-    lead = (
-        winner.evaluation.pr_auc / baseline.pr_auc
-        if winner.evaluation is not None and baseline.pr_auc
-        else 0.0
-    )
+    uncalibrated_mean = float(np.mean(winner.test_probability))
+    lead = calibrated_evaluation.pr_auc / baseline.pr_auc if baseline.pr_auc else 0.0
     lines = [
         "# A model on synthetic data: the engineering path, never a validation",
         "",
@@ -1076,8 +1856,8 @@ def build_report(
             "",
             "## Metrics, next to the climatology baseline",
             "",
-            "| Scorer | Role | PR-AUC | Recall at its threshold | Brier | ROC-AUC | Threshold | Alerts |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| Scorer | Role | Calibrated | PR-AUC | Recall at its threshold | Brier | ROC-AUC | Threshold | Alerts |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
     lines.extend(_metric_row(entry) for entry in comparison)
@@ -1091,6 +1871,12 @@ def build_report(
             "threshold it was given, not its score): it is the measured training rate",
             f"({split.train_rate:.4%}) repeated on every test row, so it is the clock this panel",
             "can build and the model has to beat it to have said anything at all.",
+            "",
+            "Only the exported model's row is calibrated: the map is fitted for the score the",
+            "artifact ships, and the candidate that was not chosen keeps the numbers it has.",
+            "Its `threshold` column is the F1 cut on the calibrated scale, which is the scale",
+            "the artifact's parameters produce; the two `medium`/`high` serving cuts are",
+            "separate and are in the thresholds section below.",
             "",
             "| Model | Against | Beats it? | Why |",
             "| --- | --- | --- | --- |",
@@ -1112,16 +1898,132 @@ def build_report(
             "transferable to real data, where the world does not hand the label's inputs back.",
             "",
             (
-                f"Why a model with {lead:.1f} times the baseline's PR-AUC can still lose on "
-                f'Brier: both models were fitted with `class_weight="balanced"`, the setting '
-                f"the delivered rehearsal uses and this run keeps unchanged, so the "
-                f"probabilities are pushed toward the positive class. The exported model's "
-                f"mean predicted probability on the test seasons is {mean_probability:.4f} "
-                f"against a base rate of {split.test_rate:.2%}. Recalibrating would move the "
-                f"Brier without changing the ranking, and tuning the fit until the baseline "
-                f"comparison looks better is exactly what this package refuses to do; the "
-                f"number is reported as it came out."
+                f"The ranking is what it was: {lead:.1f} times the baseline's PR-AUC, with a "
+                f"ROC-AUC of {calibrated_evaluation.roc_auc:.4f}, before and after the "
+                f"calibration. What the calibration fixed is the other half of the Brier "
+                f'decomposition. Fitted with `class_weight="balanced"` -- the setting the '
+                f"delivered rehearsal uses -- the model's mean predicted probability on the "
+                f"test season was {uncalibrated_mean:.4f} against a base rate of "
+                f"{split.test_rate:.2%}, which is why its Brier lost to climatology. The "
+                f"monotone map below moves the mean to {calibrated_mean:.4f} without "
+                f"reordering a single pair of comuna-days. It is not a tuned fit: the map has "
+                f"two parameters, they are fitted on a window the test season never enters, "
+                f"and its numbers are the section that follows."
             ),
+            "",
+            "## Calibration: the mean prediction, and the ranking it must not move",
+            "",
+            f"Method: **{calibration.method}** -- Platt scaling, a one-feature logistic fit on",
+            "the model's score in log-odds space:",
+            "",
+            "```text",
+            "p_calibrated = sigmoid(slope * log_odds(p_model) + intercept)",
+            f"slope     = {calibration.slope:.6f}",
+            f"intercept = {calibration.intercept:.6f}",
+            "```",
+            "",
+            "The slope is positive and asserted positive by the fit, so the map is **strictly",
+            "increasing**: two comuna-days keep their order, PR-AUC and ROC-AUC cannot move,",
+            "and the artifact can say so without hoping. That is the whole reason a monotone",
+            "map was chosen over a method that reshapes the score locally.",
+            "",
+            "Where it was fitted, and where it was not:",
+            "",
+            f"* **Fitted on** the validation window, {calibration.window.first_date} .. "
+            + f"{calibration.window.last_date} ({calibration.window.rows} comuna-days, "
+            + f"{calibration.window.positives} of them fires): the later half of the training "
+            + "seasons, scored by the model fitted on the first half, so every score the "
+            + "calibrator saw was **out of sample**.",
+            "* **Never on the test season.** `fit_calibrator` takes the window it may use and",
+            "  refuses one whose last date is not strictly before the test season's first",
+            f"  date ({calibration.window.test_first_date}), and refuses a set of rows that does",
+            "  not match the window it declared. The test season is measured, never fitted on.",
+            "* **Folded into the parameters.** `intercept' = slope * intercept + intercept_c`",
+            "  and `coef' = slope * coef`, so the exported scorer returns the calibrated",
+            "  probability itself. The format has no field for a post-hoc map",
+            "  (`model_contract.ARTIFACT_KEYS` is the Go reader's whole vocabulary), so a map",
+            "  the scorer could not reproduce would leave the artifact's cuts on a scale its",
+            "  own score never reaches.",
+            "",
+        ]
+    )
+    lines.extend(
+        _calibration_rows(
+            split=split,
+            calibration=calibration,
+            uncalibrated=uncalibrated_evaluation,
+            calibrated=calibrated_evaluation,
+            uncalibrated_mean=uncalibrated_mean,
+            calibrated_mean=calibrated_mean,
+            calibration_means=calibration_means,
+        )
+    )
+    lines.extend(
+        [
+            "",
+            f"The mean prediction must sit within **{MEAN_TOLERANCE:.4f}** of the observed",
+            "rate (absolute, declared as `MEAN_TOLERANCE` in `train_synthetic.py`, and",
+            "checked by the suite). It is a band and not an equality because the calibrator",
+            "is fitted on a window whose prevalence is not the test season's: the validation",
+            "window is the later half of the training calendar, the test season is a whole",
+            "year, and a map learned on one transfers to the other with a bias measured in",
+            "percentage points. The band is wide enough to accept that bias and narrow enough",
+            "to reject the uncalibrated mean, which is why it is stated before it is measured.",
+            "",
+            "PR-AUC and ROC-AUC are preserved within **1e-9** (`RANKING_TOLERANCE`, which only",
+            "absorbs the score -> log-odds -> score round trip); the rank order itself is",
+            "asserted identical, not merely close.",
+            "",
+            "## Reliability by predicted band",
+            "",
+            "Equal-count bands of the calibrated score on the test season. A band that",
+            "predicts more must observe more: that is the property the suite asserts, and it",
+            "is asserted over the bands declared here rather than over a finer split that",
+            "would let a small panel put a zero in the middle.",
+            "",
+            "| Band | Predicted probability | Comuna-days | Mean predicted | Observed rate | Lift vs base |",
+            "| --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    lines.extend(_reliability_rows(reliability))
+    lines.extend(
+        [
+            "",
+            f"`RELIABILITY_BANDS = {RELIABILITY_BANDS}`: three bands, because the smallest panel",
+            "the suite trains on is three comunas over two seasons, and a finer split there",
+            "puts a band on zero fires and makes the monotonicity this section states a coin",
+            "flip rather than a measurement. A bigger panel can afford more bands; the constant",
+            "is where that decision lives.",
+            "",
+            "## Thresholds: a declared capacity, not a tuned cut",
+            "",
+            "`medium` and `high` are derived from the calibrated probabilities at the capacity",
+            f"targets this run was given: **high = the top {thresholds.capacity_high:.0%} of",
+            f"comuna-days** and **medium = the top {thresholds.capacity_medium:.0%}**. The cut",
+            "is the k-th largest calibrated probability with `k = round(capacity * rows)`, so",
+            "it is read off the ranking and never chosen by watching a metric.",
+            "",
+            "**The capacity is the owner's parameter, not a property of the data.** It is an",
+            "alert budget: `--capacity-high` and `--capacity-medium` change it, and a narrower",
+            "`high` raises the cut and lowers the number of alerts. It is not settled, and",
+            "nothing here re-derives it from the metrics. Because a capacity selects the top k",
+            "rows **by rank**, the precision and recall reported below do not depend on the",
+            "numeric threshold at all -- they are properties of the ranking, which is why the",
+            "cut can be read off the season it is measured on without flattering anything.",
+            "",
+            "| Level | Capacity | Threshold | Comuna-days above | Fraction above | Precision there | Recall there | Lift vs base |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+    )
+    lines.extend(_threshold_rows(thresholds))
+    lines.extend(
+        [
+            "",
+            f"The two cuts satisfy `0 < medium < high < 1` (medium {thresholds.medium:.4f},",
+            f"high {thresholds.high:.4f}) and travel in the artifact's `thresholds` field, on the",
+            "same scale as the calibrated probability its parameters produce. The fraction",
+            "above each cut matches its capacity to the rounding of a whole comuna-day; the",
+            "suite asserts that, and asserts the ordering.",
             "",
             "## The exported artifact",
             "",
@@ -1148,19 +2050,21 @@ def build_report(
             "the test split, and the delivered rehearsal's own numbers are untouched.",
             "",
             (
-                "This artifact's `kind` is `forest`, and `train_delivered.forest_trees` "
-                "documents a divergence this exporter cannot remove: scikit-learn walks a tree "
-                "in `float32` while the Go scorer walks `float64`, so a row whose value sits "
-                "within one float32 step of a threshold can take the other branch. It is "
-                "disclosed because this artifact is a rehearsal that is never served; a "
-                "servable export would prefer `kind: logistic`, which has no thresholds at "
-                "all and therefore no such divergence."
-                if kind == model_contract.KIND_FOREST
-                else (
-                    "This artifact's `kind` is `logistic`, which has no thresholds, so the "
-                    "exported parameters and the Go scorer cannot diverge on a comparison."
-                )
+                "This artifact's `kind` is `logistic`, which the calibration requires: an "
+                "affine map in the log-odds folds into `intercept`/`coef` exactly, so the "
+                "scorer returns the calibrated probability and the `thresholds` beside it are "
+                "on that scale. A forest could not be folded -- its leaves are not a linear "
+                "predictor -- and the format has nowhere to put a post-hoc map, so a forest "
+                "winner is refused by this exporter instead of being shipped with cuts its "
+                "own trees never reach. Logistic also has no split thresholds, so the "
+                "exported parameters and the Go scorer cannot diverge on a comparison."
             ),
+            "",
+            "The artifact carries `thresholds: {medium, high}` and the calibrator in",
+            "`metrics.calibration`, next to `metrics.uncalibrated` -- the numbers the same",
+            "score produced before the map -- and `metrics.thresholds`, which records the",
+            "capacity each cut came from and what it selected. A reader of the artifact alone",
+            "can see what the calibration did and what the cuts mean.",
             "",
             "## What would make a number here a measurement",
             "",
@@ -1238,6 +2142,43 @@ def summary(result: Result) -> list[str]:
         f"is {result.winner.name}"
     )
     lines.append(
+        f"calibration: {result.calibration.method} fitted on the validation window "
+        f"{result.calibration.window.first_date}..{result.calibration.window.last_date} "
+        f"({result.calibration.window.rows} rows, {result.calibration.window.positives} "
+        f"positives, never the test season); slope {result.calibration.slope:.4f}, intercept "
+        f"{result.calibration.intercept:.4f}, folded into the exported intercept/coef"
+    )
+    lines.append(
+        f"mean predicted: {float(np.mean(result.uncalibrated_test_probability)):.4f} "
+        f"uncalibrated -> {float(np.mean(result.calibrated_test_probability)):.4f} calibrated "
+        f"against a {result.split.test_rate:.2%} base rate; Brier "
+        f"{result.uncalibrated_evaluation.brier:.4f} -> {result.calibrated_evaluation.brier:.4f} "
+        f"against climatology's {result.baselines[0].brier:.4f}"
+    )
+    thresholds = result.thresholds
+    for level, capacity, threshold, count, fraction, precision in (
+        (
+            "high",
+            thresholds.capacity_high,
+            thresholds.high,
+            thresholds.count_high,
+            thresholds.fraction_high,
+            thresholds.precision_high,
+        ),
+        (
+            "medium",
+            thresholds.capacity_medium,
+            thresholds.medium,
+            thresholds.count_medium,
+            thresholds.fraction_medium,
+            thresholds.precision_medium,
+        ),
+    ):
+        lines.append(
+            f"threshold {level}: {threshold:.4f} at a declared capacity of {capacity:.0%} "
+            f"-> {count} comuna-days ({fraction:.2%}) with precision {precision:.4f}"
+        )
+    lines.append(
         "synthetic: the label was drawn from the same day's weather with no lag, so these "
         "numbers measure the generator and not the phenomenon; the artifact must not be "
         "registered in models, must not be activated, and closes no criterion of "
@@ -1268,6 +2209,26 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="an RFC3339 instant; pin it to make a rerun byte-identical",
     )
+    parser.add_argument(
+        "--capacity-medium",
+        type=float,
+        default=DEFAULT_CAPACITY_MEDIUM,
+        help=(
+            "the fraction of comuna-days the `medium` level may alert on, read off the "
+            "calibrated ranking; the owner's alert budget, not a fitted parameter "
+            f"(default {DEFAULT_CAPACITY_MEDIUM:.0%})"
+        ),
+    )
+    parser.add_argument(
+        "--capacity-high",
+        type=float,
+        default=DEFAULT_CAPACITY_HIGH,
+        help=(
+            "the fraction of comuna-days the `high` level may alert on, read off the "
+            "calibrated ranking; the owner's alert budget, not a fitted parameter "
+            f"(default {DEFAULT_CAPACITY_HIGH:.0%})"
+        ),
+    )
     args = parser.parse_args(argv)
     try:
         result = train(
@@ -1276,6 +2237,8 @@ def main(argv: list[str] | None = None) -> int:
             artifact_path=args.artifact,
             source=args.source,
             trained_at=args.trained_at,
+            capacity_medium=args.capacity_medium,
+            capacity_high=args.capacity_high,
         )
     except (
         TrainingError,

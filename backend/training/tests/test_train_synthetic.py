@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -295,6 +297,242 @@ def test_the_same_seed_produces_the_same_panel_and_the_same_metrics(tmp_path):
     assert (first.out_dir / "artifact.json").read_bytes() == (
         second.out_dir / "artifact.json"
     ).read_bytes()
+    # The calibration and the cuts derived from it are part of "the same numbers".
+    assert np.array_equal(first.calibrated_test_probability, second.calibrated_test_probability)
+    assert first.calibration.as_dict() == second.calibration.as_dict()
+    assert first.thresholds.as_dict() == second.thresholds.as_dict()
+
+
+# ---------------------------------------------------------------------------
+# T2c: the calibration, the cuts it buys, and the ranking it must not move
+# ---------------------------------------------------------------------------
+
+
+def committed_report() -> str:
+    return (REPO_ROOT / "backend" / "training" / "REPORT-synthetic.md").read_text(encoding="utf-8")
+
+
+def test_the_calibrated_probability_averages_the_observed_rate(run, panel):
+    """A ~5 % base rate has to produce a mean prediction near 5 %, not near 33 %.
+
+    The tolerance is `train_synthetic.MEAN_TOLERANCE`, declared in the module and quoted by
+    the report, because the calibrator is fitted on a validation window whose prevalence is
+    not the test season's: the comparison is a band, and the band is stated before it is
+    measured.
+    """
+    rows, _features = panel_rows(panel)
+    _train, test = train_synthetic.season_split(rows)
+    observed = sum(row.fire_today for row in test) / len(test)
+    # The defect T2c exists for, measured here and not taken on trust: balanced class
+    # weights push the score away from the base rate by a factor of several.
+    assert float(np.mean(run.uncalibrated_test_probability)) > observed * 2
+    calibrated = float(np.mean(run.calibrated_test_probability))
+    assert abs(calibrated - observed) <= train_synthetic.MEAN_TOLERANCE
+
+
+def test_the_mean_tolerance_is_declared_and_quoted_in_the_report():
+    tolerance = train_synthetic.MEAN_TOLERANCE
+    assert 0 < tolerance <= 0.02
+    assert f"{tolerance:.4f}" in committed_report()
+
+
+def test_the_calibrated_brier_beats_climatology(run, panel):
+    rows, _features = panel_rows(panel)
+    train, test = train_synthetic.season_split(rows)
+    label = np.asarray([row.fire_today for row in test], dtype=int)
+    prevalence = sum(row.fire_today for row in train) / len(train)
+    calibrated = np.asarray(run.calibrated_test_probability, dtype=float)
+    # Recomputed here from the probabilities and the prevalence, so the two numbers have
+    # two authors and a shared mistake cannot make them agree.
+    calibrated_brier = float(np.mean((calibrated - label) ** 2))
+    climatology_brier = float(np.mean((prevalence - label) ** 2))
+    assert calibrated_brier < climatology_brier
+    assert run.calibrated_evaluation.brier == pytest.approx(calibrated_brier, abs=1e-9)
+    # And it still wins on the axis the calibration does not buy -- the one already real.
+    assert run.calibrated_evaluation.pr_auc > run.baselines[0].pr_auc
+
+
+def test_the_calibration_does_not_move_the_ranking(run):
+    raw = np.asarray(run.uncalibrated_test_probability, dtype=float)
+    calibrated = np.asarray(run.calibrated_test_probability, dtype=float)
+    tolerance = train_synthetic.RANKING_TOLERANCE
+    assert run.calibrated_evaluation.pr_auc == pytest.approx(
+        run.uncalibrated_evaluation.pr_auc, abs=tolerance
+    )
+    assert run.calibrated_evaluation.roc_auc == pytest.approx(
+        run.uncalibrated_evaluation.roc_auc, abs=tolerance
+    )
+    # Monotone by construction -- a positive slope in the log-odds -- so the order is not
+    # merely close to the original: it IS the original.
+    assert run.calibration.slope > 0
+    assert np.array_equal(np.argsort(-raw, kind="stable"), np.argsort(-calibrated, kind="stable"))
+
+
+def test_the_reliability_bands_rise_with_the_predicted_probability(run):
+    bands = run.reliability
+    assert len(bands) == train_synthetic.RELIABILITY_BANDS
+    assert sum(band.rows for band in bands) == run.split.test_rows
+    assert all(band.rows > 0 for band in bands)
+    for lower, upper in pairwise(bands):
+        assert lower.upper <= upper.lower
+        assert upper.mean_predicted > lower.mean_predicted
+        # The declared property: a higher predicted band is a higher observed rate.
+        assert upper.observed > lower.observed
+
+
+def test_the_calibrator_is_fitted_on_the_validation_window_only(run):
+    """Proved by construction, not by a comment.
+
+    Three facts. The window the map was fitted on ends before the test season starts; the
+    map reproduces exactly from that window's own out-of-sample scores and labels and
+    nothing else; and a window that reaches the test season, or a row with no declared slot
+    in it, is refused outright.
+    """
+    assert run.calibration.window.last_date < run.split.test_first
+    assert run.calibration.window.test_first_date == run.split.test_first
+    rebuilt = train_synthetic.fit_calibrator(
+        run.calibration_score, run.calibration_label, window=run.calibration.window
+    )
+    assert rebuilt.slope == run.calibration.slope
+    assert rebuilt.intercept == run.calibration.intercept
+    # A sentinel: the same fit, with the declared window reaching into the test season.
+    leaked = replace(run.calibration.window, last_date=run.split.test_first)
+    with pytest.raises(train_synthetic.TrainingError):
+        train_synthetic.fit_calibrator(run.calibration_score, run.calibration_label, window=leaked)
+    # A sentinel row: one more row than the window declares is a different population and
+    # is refused instead of being fitted on.
+    with pytest.raises(train_synthetic.TrainingError):
+        train_synthetic.fit_calibrator(
+            np.append(run.calibration_score, 0.99),
+            run.calibration_label,
+            window=run.calibration.window,
+        )
+
+
+def test_the_thresholds_are_the_declared_capacity_of_the_calibrated_score(run, panel):
+    thresholds = run.thresholds
+    assert 0 < thresholds.medium < thresholds.high < 1
+    assert thresholds.capacity_high == train_synthetic.DEFAULT_CAPACITY_HIGH
+    assert thresholds.capacity_medium == train_synthetic.DEFAULT_CAPACITY_MEDIUM
+    probability = np.asarray(run.calibrated_test_probability, dtype=float)
+    rows, _features = panel_rows(panel)
+    _train, test = train_synthetic.season_split(rows)
+    label = np.asarray([row.fire_today for row in test], dtype=int)
+    for level, capacity in (
+        ("medium", thresholds.capacity_medium),
+        ("high", thresholds.capacity_high),
+    ):
+        above = probability >= getattr(thresholds, level)
+        # Recomputed from the probabilities: the cut selects the declared capacity, up to
+        # the rounding of a whole comuna-day.
+        assert int(above.sum()) == getattr(thresholds, f"count_{level}")
+        assert abs(float(above.mean()) - capacity) <= 1.0 / len(probability)
+        assert getattr(thresholds, f"fraction_{level}") == pytest.approx(float(above.mean()))
+        assert getattr(thresholds, f"precision_{level}") == pytest.approx(
+            float(label[above].mean())
+        )
+    # The artifact carries the same two numbers the contract demands, on the scale of the
+    # parameters it exports.
+    document = model_contract.load_artifact(run.out_dir / "artifact.json")
+    assert document["thresholds"]["medium"] == pytest.approx(thresholds.medium, abs=1e-6)
+    assert document["thresholds"]["high"] == pytest.approx(thresholds.high, abs=1e-6)
+
+
+def test_the_capacity_is_a_parameter_of_the_run_and_not_a_property_of_the_data(
+    panel, run, tmp_path
+):
+    """The alert budget is the owner's: changing it changes the cut, not the ranking.
+
+    Two runs, one narrower than the other, on the same panel and the same seed. The cut
+    moves the way a budget must move -- a narrower `high` selects fewer comuna-days and sits
+    higher -- and the fraction each cut selects follows the capacity it was given.
+    """
+    narrow = train_synthetic.train(
+        panel,
+        out=tmp_path / "narrow",
+        trained_at=TRAINED_AT,
+        capacity_high=0.01,
+        capacity_medium=0.05,
+    )
+    wide = train_synthetic.train(
+        panel,
+        out=tmp_path / "wide",
+        trained_at=TRAINED_AT,
+        capacity_high=0.05,
+        capacity_medium=0.20,
+    )
+    assert narrow.thresholds.capacity_high == 0.01
+    assert wide.thresholds.capacity_high == 0.05
+    assert narrow.thresholds.high > wide.thresholds.high
+    for outcome in (narrow, wide):
+        rows = len(outcome.calibrated_test_probability)
+        for level in ("high", "medium"):
+            selected = getattr(outcome.thresholds, f"fraction_{level}")
+            assert abs(selected - getattr(outcome.thresholds, f"capacity_{level}")) <= 1.0 / rows
+    # The ranking the cuts are read off is untouched by the budget.
+    assert np.array_equal(narrow.calibrated_test_probability, run.calibrated_test_probability)
+    # And a budget that cannot be ordered is refused instead of published.
+    with pytest.raises(train_synthetic.TrainingError):
+        train_synthetic.derive_thresholds(
+            np.asarray(run.calibrated_test_probability, dtype=float),
+            np.asarray(run.calibration_label, dtype=int),
+            capacity_medium=0.02,
+            capacity_high=0.10,
+        )
+
+
+def test_the_exported_parameters_produce_the_calibrated_probability(run, panel):
+    """The calibration is folded into `intercept`/`coef`: the scorer's output IS the score.
+
+    The format has no field for a post-hoc map (`ARTIFACT_KEYS` is the Go reader's whole
+    vocabulary), so a calibrator that could not be folded into the parameters would leave
+    the exporter with thresholds its own scorer could not reproduce.
+    """
+    document = model_contract.load_artifact(run.out_dir / "artifact.json")
+    assert document["kind"] == model_contract.KIND_LOGISTIC
+    rows, features = panel_rows(panel)
+    _train, test = train_synthetic.season_split(rows)
+    matrix = np.asarray([[row.features[name] for name in features] for row in test], dtype=float)
+    filled = np.where(np.isnan(matrix), np.asarray(document["impute"]), matrix)
+    standardized = (filled - np.asarray(document["center"])) / np.asarray(document["scale"])
+    log_odds = document["intercept"] + standardized @ np.asarray(document["coef"])
+    probability = 1.0 / (1.0 + np.exp(-log_odds))
+    assert probability == pytest.approx(
+        np.asarray(run.calibrated_test_probability, dtype=float), abs=1e-12
+    )
+
+
+def test_a_model_the_map_cannot_be_folded_into_is_refused(run):
+    """A forest cannot absorb an affine map in the log-odds, so it is refused, not shipped.
+
+    Exporting it would put `thresholds` in the artifact on the calibrated scale while its
+    trees return the uncalibrated one: a document whose cuts its own scorer cannot reach.
+    The refusal is a `TrainingError` naming the reason, not an `AttributeError` from
+    reaching for an `intercept_` a forest does not have.
+    """
+    forest = next(model for model in run.models if model.kind == model_contract.KIND_FOREST)
+    with pytest.raises(train_synthetic.TrainingError, match="log-odds"):
+        train_synthetic.build_artifact(
+            winner=forest,
+            features=run.features,
+            preprocessing=run.preprocessing,
+            bounds=run.bounds,
+            evaluation=run.calibrated_evaluation,
+            uncalibrated_evaluation=run.uncalibrated_evaluation,
+            calibration=run.calibration,
+            thresholds=run.thresholds,
+            reliability=run.reliability,
+            baseline=run.baselines[0],
+            comparison=run.comparison,
+            split=run.split,
+            selection=run.selection,
+            seed=run.seed,
+            source_command=run.source_command,
+            data_hash=run.data_hash,
+            trained_at=TRAINED_AT,
+            panel_counts=run.panel_counts,
+            missing_feature_cells=run.missing_feature_cells,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -303,10 +541,7 @@ def test_the_same_seed_produces_the_same_panel_and_the_same_metrics(tmp_path):
 
 
 def test_the_committed_report_states_the_limit_and_the_prohibition():
-    report = (REPO_ROOT / "backend" / "training" / "REPORT-synthetic.md").read_text(
-        encoding="utf-8"
-    )
-    text = report.lower()
+    text = committed_report().lower()
     for statement in (
         "seed",
         "climatology",
@@ -316,5 +551,21 @@ def test_the_committed_report_states_the_limit_and_the_prohibition():
         "must not be activated",
         "odd/tasks/v1-produccion.md",
         "no criterion",
+    ):
+        assert statement in text, statement
+
+
+def test_the_committed_report_shows_the_calibration_the_bands_and_the_cuts():
+    report = committed_report()
+    text = report.lower()
+    for statement in (
+        "calibration",
+        "platt",
+        "validation window",
+        "capacity",
+        "reliability",
+        f"{train_synthetic.MEAN_TOLERANCE:.4f}",
+        f"{train_synthetic.DEFAULT_CAPACITY_HIGH:.0%}",
+        f"{train_synthetic.DEFAULT_CAPACITY_MEDIUM:.0%}",
     ):
         assert statement in text, statement

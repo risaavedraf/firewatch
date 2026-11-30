@@ -38,7 +38,7 @@ python backend/training/synthetic.py --seed 20261001 --start 2016-07-01 --end 20
 python backend/training/synthetic_panel.py --source backend/training/out/synthetic --out backend/training/out/synthetic-panel
 
 # 3. The model: temporal split, two models, the climatology baseline, the artifact.
-python backend/training/train_synthetic.py --panel backend/training/out/synthetic-panel/panel.csv --out backend/training/out/synthetic-model --trained-at 2026-11-29T00:00:00Z
+python backend/training/train_synthetic.py --panel backend/training/out/synthetic-panel/panel.csv --out backend/training/out/synthetic-model --trained-at 2026-11-29T00:00:00Z --capacity-medium 0.1 --capacity-high 0.02
 
 # Tests and lint, from backend/training.
 python -m pytest -q
@@ -110,11 +110,11 @@ test split carries: every validation date is strictly after every fit date.
 
 ## Metrics, next to the climatology baseline
 
-| Scorer | Role | PR-AUC | Recall at its threshold | Brier | ROC-AUC | Threshold | Alerts |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| logistic | model | 0.1617 | 0.6219 | 0.1777 | 0.8251 | 0.672 | 2975 |
-| forest | model | 0.1348 | 0.0068 | 0.0525 | 0.7950 | 0.521 | 32 |
-| climatology | baseline | 0.0526 | 1.0000 | 0.0499 | 0.5000 | 0.001 | 13870 |
+| Scorer | Role | Calibrated | PR-AUC | Recall at its threshold | Brier | ROC-AUC | Threshold | Alerts |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| logistic | model | yes | 0.1617 | 0.6767 | 0.0464 | 0.8251 | 0.077 | 3278 |
+| forest | model | no | 0.1348 | 0.0068 | 0.0525 | 0.7950 | 0.521 | 32 |
+| climatology | baseline | no | 0.0526 | 1.0000 | 0.0499 | 0.5000 | 0.001 | 13870 |
 
 Every threshold was selected on the **training seasons only** (maximum F1 on a
 1000-point grid, ties to the lower threshold) and
@@ -124,27 +124,132 @@ threshold it was given, not its score): it is the measured training rate
 (5.3353%) repeated on every test row, so it is the clock this panel
 can build and the model has to beat it to have said anything at all.
 
+Only the exported model's row is calibrated: the map is fitted for the score the
+artifact ships, and the candidate that was not chosen keeps the numbers it has.
+Its `threshold` column is the F1 cut on the calibrated scale, which is the scale
+the artifact's parameters produce; the two `medium`/`high` serving cuts are
+separate and are in the thresholds section below.
+
 | Model | Against | Beats it? | Why |
 | --- | --- | --- | --- |
-| logistic | climatology | no | Brier 0.1777 does not undercut 0.0499 |
+| logistic | climatology | yes | higher PR-AUC (0.1617 vs 0.0526) and lower Brier (0.0464 vs 0.0499) |
 | forest | climatology | no | Brier 0.0525 does not undercut 0.0499 |
 
 Beating a baseline requires **both** a higher PR-AUC and a lower Brier; a higher
 PR-AUC at a worse Brier is a trade, not a win.
 
-Verdict: no trained model beats the climatology baseline on this panel. That is a statement about the split and the features, not about fire.
+Verdict: logistic beats climatology on both PR-AUC and Brier. The margin is real for this panel and means only that the generator's weather term is recoverable from its own output.
 
 That verdict is about the generator. Even when a model beats climatology here, the
 gap is the generator's own weather term reappearing in the feature vector -- the
 same day's values, with no lag. It is not a forecast skill and it is not
 transferable to real data, where the world does not hand the label's inputs back.
 
-Why a model with 3.1 times the baseline's PR-AUC can still lose on Brier: both models were fitted with `class_weight="balanced"`, the setting the delivered rehearsal uses and this run keeps unchanged, so the probabilities are pushed toward the positive class. The exported model's mean predicted probability on the test seasons is 0.3272 against a base rate of 5.26%. Recalibrating would move the Brier without changing the ranking, and tuning the fit until the baseline comparison looks better is exactly what this package refuses to do; the number is reported as it came out.
+The ranking is what it was: 3.1 times the baseline's PR-AUC, with a ROC-AUC of 0.8251, before and after the calibration. What the calibration fixed is the other half of the Brier decomposition. Fitted with `class_weight="balanced"` -- the setting the delivered rehearsal uses -- the model's mean predicted probability on the test season was 0.3272 against a base rate of 5.26%, which is why its Brier lost to climatology. The monotone map below moves the mean to 0.0426 without reordering a single pair of comuna-days. It is not a tuned fit: the map has two parameters, they are fitted on a window the test season never enters, and its numbers are the section that follows.
+
+## Calibration: the mean prediction, and the ranking it must not move
+
+Method: **platt** -- Platt scaling, a one-feature logistic fit on
+the model's score in log-odds space:
+
+```text
+p_calibrated = sigmoid(slope * log_odds(p_model) + intercept)
+slope     = 0.772201
+intercept = -2.958920
+```
+
+The slope is positive and asserted positive by the fit, so the map is **strictly
+increasing**: two comuna-days keep their order, PR-AUC and ROC-AUC cannot move,
+and the artifact can say so without hoping. That is the whole reason a monotone
+map was chosen over a method that reshapes the score locally.
+
+Where it was fitted, and where it was not:
+
+* **Fitted on** the validation window, 2016-12-30 .. 2017-06-30 (6954 comuna-days, 505 of them fires): the later half of the training seasons, scored by the model fitted on the first half, so every score the calibrator saw was **out of sample**.
+* **Never on the test season.** `fit_calibrator` takes the window it may use and
+  refuses one whose last date is not strictly before the test season's first
+  date (2017-07-01), and refuses a set of rows that does
+  not match the window it declared. The test season is measured, never fitted on.
+* **Folded into the parameters.** `intercept' = slope * intercept + intercept_c`
+  and `coef' = slope * coef`, so the exported scorer returns the calibrated
+  probability itself. The format has no field for a post-hoc map
+  (`model_contract.ARTIFACT_KEYS` is the Go reader's whole vocabulary), so a map
+  the scorer could not reproduce would leave the artifact's cuts on a scale its
+  own score never reaches.
+
+| Window | Dates | Comuna-days | Fire comuna-days | Observed rate | Mean predicted (uncalibrated) | Mean predicted (calibrated) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Validation (the fit) | 2016-12-30 .. 2017-06-30 | 6954 | 505 | 7.26% | 0.4660 | 0.0726 |
+| Test (the measurement) | 2017-07-01 .. 2018-06-30 | 13870 | 730 | 5.26% | 0.3272 | 0.0426 |
+
+| Score | PR-AUC | ROC-AUC | Brier | Mean predicted |
+| --- | --- | --- | --- | --- |
+| Uncalibrated | 0.1617 | 0.8251 | 0.1777 | 0.3272 |
+| Calibrated | 0.1617 | 0.8251 | 0.0464 | 0.0426 |
+
+The mean prediction must sit within **0.0200** of the observed
+rate (absolute, declared as `MEAN_TOLERANCE` in `train_synthetic.py`, and
+checked by the suite). It is a band and not an equality because the calibrator
+is fitted on a window whose prevalence is not the test season's: the validation
+window is the later half of the training calendar, the test season is a whole
+year, and a map learned on one transfers to the other with a bias measured in
+percentage points. The band is wide enough to accept that bias and narrow enough
+to reject the uncalibrated mean, which is why it is stated before it is measured.
+
+PR-AUC and ROC-AUC are preserved within **1e-9** (`RANKING_TOLERANCE`, which only
+absorbs the score -> log-odds -> score round trip); the rank order itself is
+asserted identical, not merely close.
+
+## Reliability by predicted band
+
+Equal-count bands of the calibrated score on the test season. A band that
+predicts more must observe more: that is the property the suite asserts, and it
+is asserted over the bands declared here rather than over a finer split that
+would let a small panel put a zero in the middle.
+
+| Band | Predicted probability | Comuna-days | Mean predicted | Observed rate | Lift vs base |
+| --- | --- | --- | --- | --- | --- |
+| 1 | [0.0006, 0.0076) | 4623 | 0.0040 | 0.0015 | 0.03x |
+| 2 | [0.0076, 0.0501) | 4623 | 0.0218 | 0.0227 | 0.43x |
+| 3 | [0.0501, 0.4079] | 4624 | 0.1021 | 0.1337 | 2.54x |
+
+`RELIABILITY_BANDS = 3`: three bands, because the smallest panel
+the suite trains on is three comunas over two seasons, and a finer split there
+puts a band on zero fires and makes the monotonicity this section states a coin
+flip rather than a measurement. A bigger panel can afford more bands; the constant
+is where that decision lives.
+
+## Thresholds: a declared capacity, not a tuned cut
+
+`medium` and `high` are derived from the calibrated probabilities at the capacity
+targets this run was given: **high = the top 2% of
+comuna-days** and **medium = the top 10%**. The cut
+is the k-th largest calibrated probability with `k = round(capacity * rows)`, so
+it is read off the ranking and never chosen by watching a metric.
+
+**The capacity is the owner's parameter, not a property of the data.** It is an
+alert budget: `--capacity-high` and `--capacity-medium` change it, and a narrower
+`high` raises the cut and lowers the number of alerts. It is not settled, and
+nothing here re-derives it from the metrics. Because a capacity selects the top k
+rows **by rank**, the precision and recall reported below do not depend on the
+numeric threshold at all -- they are properties of the ranking, which is why the
+cut can be read off the season it is measured on without flattering anything.
+
+| Level | Capacity | Threshold | Comuna-days above | Fraction above | Precision there | Recall there | Lift vs base |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| medium | 10% | 0.1158 | 1387 | 10.0000% | 0.1738 | 0.3301 | 3.30x |
+| high | 2% | 0.1671 | 277 | 1.9971% | 0.1913 | 0.0726 | 3.64x |
+
+The two cuts satisfy `0 < medium < high < 1` (medium 0.1158,
+high 0.1671) and travel in the artifact's `thresholds` field, on the
+same scale as the calibrated probability its parameters produce. The fraction
+above each cut matches its capacity to the rounding of a whole comuna-day; the
+suite asserts that, and asserts the ordering.
 
 ## The exported artifact
 
 `synthetic-provenance-rehearsal-v1` (`logistic`), sha256
-`78712aa5df7441eeb65feecb19f860c721941fdedbe21d512bc9f5d9684610d5`, `data_hash` `d7e554de82158a4c25677a36d264f6b798354908fcb4934cfa05f9a7c270d397`, trained at `2026-11-29T00:00:00Z`.
+`3c871f2aa24a4d764c21102c574c585a281f79f95380bfc9ee4fb63cb8fd53d9`, `data_hash` `d7e554de82158a4c25677a36d264f6b798354908fcb4934cfa05f9a7c270d397`, trained at `2026-11-29T00:00:00Z`.
 
 Its synthetic provenance is in **its own bytes**, not only here: `version` carries
 `synthetic`, and `metrics` carries `provenance: synthetic`, `synthetic: true`,
@@ -165,7 +270,13 @@ the test season was measured and never used to choose. The rule is
 `train_delivered.select_winner`'s own, aimed at that validation split instead of at
 the test split, and the delivered rehearsal's own numbers are untouched.
 
-This artifact's `kind` is `logistic`, which has no thresholds, so the exported parameters and the Go scorer cannot diverge on a comparison.
+This artifact's `kind` is `logistic`, which the calibration requires: an affine map in the log-odds folds into `intercept`/`coef` exactly, so the scorer returns the calibrated probability and the `thresholds` beside it are on that scale. A forest could not be folded -- its leaves are not a linear predictor -- and the format has nowhere to put a post-hoc map, so a forest winner is refused by this exporter instead of being shipped with cuts its own trees never reach. Logistic also has no split thresholds, so the exported parameters and the Go scorer cannot diverge on a comparison.
+
+The artifact carries `thresholds: {medium, high}` and the calibrator in
+`metrics.calibration`, next to `metrics.uncalibrated` -- the numbers the same
+score produced before the map -- and `metrics.thresholds`, which records the
+capacity each cut came from and what it selected. A reader of the artifact alone
+can see what the calibration did and what the cuts mean.
 
 ## What would make a number here a measurement
 
