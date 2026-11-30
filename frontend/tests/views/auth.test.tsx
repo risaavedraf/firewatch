@@ -5,6 +5,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { App } from '../../src/App';
+import { routes } from '../../src/app/routes';
 import { issuer, pkceTransactionKey } from '../../src/config';
 import { completeLogin, getSessionSnapshot, resetSession } from '../../src/core/session';
 import { AuthView } from '../../src/views/AuthView';
@@ -44,6 +45,12 @@ async function signIn(): Promise<void> {
 
 function selectedTab(): string | null {
   return document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? null;
+}
+
+// Rendered copy, with the whitespace JSX indentation adds collapsed away. Used to
+// compare whole sentences, not fragments: S6 is a copy-frozen card.
+function textOf(node: Element | null): string {
+  return (node?.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
 test('without a session the app renders the sign-in screen and no workspace view', () => {
@@ -322,6 +329,193 @@ test('no visible string names the identity server (S6.2)', () => {
   expect(rendered).not.toMatch(/keycloak/i);
 });
 
+// ── El pitch ejecutivo, en el panel izquierdo (S1–S4/S7/S9) ─────────────────
+//
+// «hace poco mi compañero implemento una pagina antes de entrar al sistema, así no
+// accede directamente a la app ... podemos usar esta parte de la pagina, que está
+// antes de ingresar al sistema completo, como si fuera una landing page así dejamos
+// todo lo del pitch/presentación en esta especie de landing que tiene el botón de
+// inicio de sesión y ahí entra a la app y funciona normal». The left column is the
+// thread of that pitch — the regional problem, the differentiator and the four
+// places the product works — and the card beside it stays the same sign-in (S6).
+//
+// The figures are the two the user gave, as numerals. Nothing here is a measurement
+// of anything: jsdom has no layout engine, so the panel's fit in a 1280×720 window
+// is a character budget and a browser measurement, never an assertion here.
+test('the panel states the regional problem in two figures, as facts and not as a reading (S1/S5)', () => {
+  render(<AuthView />);
+
+  const problem = document.getElementById('auth-problem');
+  expect(problem, 'the left panel must state the problem the pitch opens with').not.toBeNull();
+
+  const figures = [...problem!.querySelectorAll('.auth-figure')];
+  expect(figures).toHaveLength(2);
+  expect(figures.map(figure => figure.querySelector('.auth-figure-value')?.textContent?.trim())).toEqual([
+    '570',
+    '2.400',
+  ]);
+
+  const copy = textOf(problem);
+  expect(copy).toMatch(/reportes de incendios forestales/i);
+  expect(copy).toMatch(/hectáreas afectadas/i);
+  expect(copy).toMatch(/última temporada/i);
+  expect(copy).toMatch(/Región de Valparaíso/);
+
+  // Numerals, not spelled-out numbers: the panel is read from the back of a room.
+  // The user's phrasing («algo así como dos mil cuatrocientas») survives in meaning,
+  // not as a verbal approximation.
+  expect(copy).not.toMatch(/quinientos|dos mil|algo así como/i);
+
+  // The panel never pretends the figures are live or computed here, and it invents
+  // no attribution this repository cannot verify (S5): the pending source is a code
+  // comment, not a line of UI copy.
+  expect(copy).toMatch(/no las calcula FireWatch/i);
+  expect(copy).not.toMatch(/en vivo|tiempo real|actualizad|%|precisión|exactitud/i);
+  expect(copy).not.toMatch(/CONAF|SENAPRED|https?:|informe|fuente:/i);
+});
+
+test('the panel states the differentiator in one declarative sentence (S2)', () => {
+  render(<AuthView />);
+
+  const thesis = document.getElementById('auth-thesis');
+  expect(thesis, 'the pitch needs the sentence that separates the product from a forecast').not.toBeNull();
+  const copy = textOf(thesis);
+
+  expect(copy).toMatch(/no es predecir el riesgo/i);
+  expect(copy).toMatch(/ejecutar y verificar/i);
+  expect(copy).toMatch(/prevención/i);
+
+  // One sentence, declarative: a single full stop, and no rhetorical question in the
+  // panel the pitch is read from.
+  expect(copy.match(/[.!?]/g) ?? [], `the thesis is one sentence: ${copy}`).toHaveLength(1);
+  expect(copy.endsWith('.')).toBe(true);
+  expect(textOf(document.querySelector('.auth-hero'))).not.toMatch(/[¿?]/);
+});
+
+test('the panel presents the product, never the academic project (S4)', () => {
+  render(<AuthView />);
+
+  const hero = textOf(document.querySelector('.auth-hero'));
+  // Not vacuous: the panel really rendered its pitch before the absence is claimed.
+  expect(hero).toMatch(/FireWatch/);
+  expect(hero).toMatch(/570/);
+
+  // «puerta de presentación» in the frozen disclosure is the architecture sense of
+  // "presentation", not the pitch: it sits outside this panel and S6 forbids
+  // touching it. The panel itself speaks only about the product.
+  expect(hero).not.toMatch(/entregable|rúbrica|evaluaci|EP\s?[123]\b|pitch|presentaci|demo day|equipo|proyecto|semestre|académic/i);
+
+  // The words that only exist in academic-project talk are absent from the whole
+  // page, not just from the panel.
+  const page = textOf(document.body);
+  expect(page).not.toMatch(/entregable|rúbrica|EP\s?[123]\b|pitch|demo day|proyecto de título|semestre|académic/i);
+});
+
+test('the panel is static: it reads nothing and renders with the backend down (S7)', () => {
+  render(<AuthView />);
+
+  const page = document.querySelector('[data-view="auth"]');
+  expect(page).not.toBeNull();
+
+  // No request of any kind: the panel is copy, not a feed.
+  expect(fetchStub.calls).toHaveLength(0);
+
+  // Nothing is fetched from another origin either: no image, no frame, nothing.
+  expect(page!.querySelectorAll('img, iframe, video, object, embed, [src], [href]')).toHaveLength(0);
+  expect(page!.querySelector('[aria-busy="true"]')).toBeNull();
+});
+
+test('the entrance keeps one h1 and a sequential heading order (S9)', () => {
+  render(<AuthView />);
+
+  expect(document.querySelectorAll('h1')).toHaveLength(1);
+
+  const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(node => Number(node.tagName.slice(1)));
+  expect(levels.length, 'the heading order must not be empty').toBeGreaterThan(1);
+  expect(levels[0]).toBe(1);
+  for (let index = 1; index < levels.length; index += 1) {
+    expect(
+      levels[index],
+      `heading order jumped from h${levels[index - 1]} to h${levels[index]}`,
+    ).toBeLessThanOrEqual(levels[index - 1] + 1);
+  }
+});
+
+test('the login card is the same card: same tabs, panels, controls and copy (S6)', () => {
+  render(<AuthView />);
+
+  const card = document.querySelector('.auth-card');
+  expect(card, 'the sign-in card must still be the one action of the entrance').not.toBeNull();
+
+  // The card's own sequence, in order, with nothing inserted: the tabs, the two
+  // panel bodies, the status line and the trust note.
+  expect([...card!.children].map(child => `${child.tagName.toLowerCase()}.${child.className}`)).toEqual([
+    'div.auth-tabs',
+    'div.auth-panel-body',
+    'div.auth-panel-body',
+    'p.auth-status-line',
+    'p.auth-privacy',
+  ]);
+
+  // Same tabs, same order, same accessible name.
+  expect(screen.getByRole('tablist', { name: 'Acceso a FireWatch' })).toBeInTheDocument();
+  expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual([
+    'Iniciar sesión',
+    'Crear cuenta',
+  ]);
+
+  // Same sign-in panel, sentence by sentence. No credential field ever returns.
+  const login = document.getElementById('auth-panel-login');
+  expect(textOf(login)).toContain('Bienvenido de vuelta');
+  expect(textOf(login)).toContain(
+    'Inicia sesión con tu cuenta del centro de monitoreo. Las credenciales se escriben en el servicio de cuentas de la organización, nunca en FireWatch.',
+  );
+  expect(textOf(document.getElementById('login'))).toBe('Continuar con mi cuenta');
+  expect(textOf(login!.querySelector('.auth-switch'))).toBe('¿Aún no tienes cuenta? Crear una cuenta');
+  expect(login!.querySelectorAll('input, textarea, select, form')).toHaveLength(0);
+
+  // Same sign-up panel: the three steps, the button and the switch.
+  const register = document.getElementById('auth-panel-register');
+  expect(textOf(register)).toContain('Crea tu cuenta');
+  expect(textOf(register)).toContain(
+    'El registro se completa en el servicio de cuentas. Al terminar vuelves aquí con la sesión ya iniciada.',
+  );
+  expect(register!.querySelectorAll('.auth-steps li')).toHaveLength(3);
+  expect(textOf(document.getElementById('register'))).toBe('Registrarme');
+  expect(textOf(register!.querySelector('.auth-switch'))).toBe('¿Ya tienes cuenta? Iniciar sesión');
+
+  // Same status line and same trust note.
+  expect(document.getElementById('auth-status')).toHaveAttribute('role', 'status');
+  expect(document.getElementById('auth-status')).toHaveAttribute('aria-live', 'polite');
+  expect(document.getElementById('auth-status')).toHaveTextContent('');
+  expect(textOf(document.querySelector('.auth-privacy'))).toBe(
+    'FireWatch nunca ve tu contraseña: se escribe solo en el servicio de cuentas. La sesión vive en esta pestaña mientras está abierta; no se envían cookies y ninguna credencial se guarda en el navegador.',
+  );
+
+  // The account/disclosure section keeps its summary and stays outside the card.
+  const disclosure = document.querySelector('details.auth-disclosure');
+  expect(textOf(disclosure!.querySelector('summary'))).toBe('Tu cuenta, el contrato y los estados del acceso');
+  for (const id of ['auth-account', 'auth-facts', 'auth-states']) {
+    expect(card!.querySelector(`#${id}`), `#${id} must not move into the card`).toBeNull();
+    expect(disclosure!.querySelector(`#${id}`)).not.toBeNull();
+  }
+
+  // The pitch stayed in the left column: none of its copy entered the card.
+  const cardCopy = textOf(card).toLowerCase();
+  const leaks = [
+    '570',
+    '2.400',
+    'territorio',
+    'acciones preventivas',
+    'observaciones de campo',
+    'historial de lotes',
+    'predecir el riesgo',
+  ];
+  for (const leaked of leaks) {
+    expect(cardCopy, `${leaked} leaked into the login card`).not.toContain(leaked);
+  }
+});
+
 // ── T11 — one viewport, one card, the aerial night palette (S5/S8) ─────────
 //
 // S5 — «es el inicio pero se vé cortado porque es muy grande por lo que hay que
@@ -459,21 +653,45 @@ test('the entrance is one primary card and the reference is a closed disclosure 
   expect(disclosure!.contains(document.getElementById('auth-status')!)).toBe(false);
 });
 
-test('the hero states the scope in three one-line capabilities, not a paragraph wall (S5)', () => {
+test('the panel names exactly four functional anchors in the navigation words, as text only (S3)', async () => {
+  const user = userEvent.setup();
   render(<AuthView />);
 
-  const capabilities = [...document.querySelectorAll('.auth-features li')];
-  expect(capabilities).toHaveLength(3);
+  const anchors = [...document.querySelectorAll('.auth-anchor')];
+  expect(anchors).toHaveLength(4);
 
-  // A character budget, not a measurement: jsdom cannot tell whether a line wraps,
-  // so what is pinned is copy short enough to read as a one-line item at the
-  // desktop widths the entrance is designed for.
-  for (const item of capabilities) {
-    const copy = (item.textContent ?? '').replace(/\s+/g, ' ').trim();
-    expect(copy.length, `a one-line capability outgrew its line: ${copy}`).toBeLessThanOrEqual(72);
+  // The labels are the route labels from `routes.ts`, verbatim and in the order the
+  // product is used: the navigation is the source of truth for these four words.
+  const shipped = (['overview', 'actions', 'observations', 'history'] as const).map(
+    id => routes.find(route => route.id === id)?.label,
+  );
+  expect(shipped).toEqual(['Territorio', 'Acciones preventivas', 'Observaciones de campo', 'Historial de lotes']);
+  expect(anchors.map(anchor => anchor.querySelector('.auth-anchor-label')?.textContent?.trim())).toEqual(shipped);
+
+  // One line each, so the four fit under the figures on a projected window. A
+  // character budget, not a measurement: jsdom has no layout engine.
+  for (const anchor of anchors) {
+    const copy = textOf(anchor);
+    expect(copy.length, `an anchor outgrew its one line: ${copy}`).toBeLessThanOrEqual(72);
   }
 
-  // The scope statement is not the hero's: it stays the honest footnote it is.
+  // Before authentication this view is rendered whatever the hash says, so a link
+  // would promise a view the page cannot deliver: the anchors are labels only.
+  expect(anchors.every(anchor => anchor.tagName === 'LI')).toBe(true);
+  expect(
+    document.querySelectorAll('.auth-anchors a, .auth-anchors button, .auth-anchors [tabindex], .auth-anchors [href]'),
+  ).toHaveLength(0);
+
+  // And a real Tab walk never lands in the list: the panel states four places,
+  // it does not offer four destinations.
+  const reached: Element[] = [];
+  for (let step = 0; step < 8; step += 1) {
+    await user.tab();
+    if (document.activeElement) reached.push(document.activeElement);
+  }
+  expect(reached.some(node => node.closest('.auth-anchors') !== null)).toBe(false);
+
+  // The scope statement is not the pitch's: it stays the honest footnote it is.
   expect(document.getElementById('auth-scope')).toHaveTextContent(/no oficial/);
 });
 
@@ -526,7 +744,14 @@ test('every text pair in the entrance clears WCAG AA on the surface it is painte
     { foreground: '.auth-hero', background: '.auth-hero', minimum: 4.5, what: 'the hero body copy' },
     { foreground: '.auth-kicker', background: '.auth-hero', minimum: 4.5, what: 'the regional eyebrow' },
     { foreground: '.auth-hero h1', background: '.auth-hero', minimum: 4.5, what: 'the headline' },
-    { foreground: '.auth-features li', background: '.auth-features li', minimum: 4.5, what: 'a capability item' },
+    { foreground: '.auth-eyebrow', background: '.auth-hero', minimum: 4.5, what: 'a panel eyebrow' },
+    { foreground: '.auth-figure-value', background: '.auth-hero', minimum: 4.5, what: 'a figure' },
+    { foreground: '.auth-figure-label', background: '.auth-hero', minimum: 4.5, what: 'a figure label' },
+    { foreground: '.auth-problem-note', background: '.auth-hero', minimum: 4.5, what: 'the figures note' },
+    { foreground: '.auth-thesis', background: '.auth-thesis', minimum: 7, what: 'the differentiator' },
+    { foreground: '.auth-anchor-index', background: '.auth-anchor', minimum: 4.5, what: 'an anchor number' },
+    { foreground: '.auth-anchor-label', background: '.auth-anchor', minimum: 4.5, what: 'an anchor label' },
+    { foreground: '.auth-anchor-hint', background: '.auth-anchor', minimum: 4.5, what: 'an anchor hint' },
     { foreground: '.auth-scope', background: '.auth-hero', minimum: 4.5, what: 'the scope statement' },
     { foreground: '.auth-chip', background: '.auth-chip', minimum: 4.5, what: 'a state chip' },
     { foreground: '.auth-disclosure-summary', background: '.auth-disclosure', minimum: 4.5, what: 'the disclosure summary' },

@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FireWatch — Cápsula Técnica Integrada</title>
+<!--
+  Cápsula Técnica Integrada — ITY1102.
+  Un solo archivo, sin build, sin fuentes externas, sin scripts, sin imágenes.
+  Ninguna petición de red: no hay @import, no hay src=, no hay <link href>.
+  Paleta y escala tipográfica copiadas de frontend/src/styles/tokens.css.
+  Presentación: 1280x720. Impresión: @page 1280px 720px, una diapositiva por página.
+  El guion hablado vive en docs/presentaciones/capsula-tecnica.md, no aquí.
+-->
+<style>
+  /* ── Tokens: valores literales de frontend/src/styles/tokens.css ─────────── */
+  :root {
+    color-scheme: dark;
+
+    /* Superficies, de la más oscura a la más clara. */
+    --canvas: #0f1922;
+    --aerial-water: #152934;
+    --paper: #17222b;
+    --soft: #21313f;
+    --surface-raised: #243341;
+
+    /* Texto. */
+    --ink: #f4f1eb;
+    --muted: #b8c8d2;
+
+    /* Líneas, bordes y foco. */
+    --line: #354b5c;
+    --line-soft: #2a3a47;
+    --edge: #647b8a;
+    --edge-strong: #6b8395;
+    --accent: #94dfda;
+    --accent-ink: #0c1b24;
+
+    /* Roles de nivel: el mismo vocabulario que habla el mapa. */
+    --level-low-fill: #72b1a1;
+    --level-medium-fill: #d7b16a;
+    --level-high-fill: #d97962;
+    --level-unknown-fill: #c4cbd1;
+    --level-neutral-fill: #71879a;
+
+    /* Escala tipográfica (S9), a 16 px de raíz. */
+    --text-2xs: 0.75rem;
+    --text-xs: 0.8125rem;
+    --text-sm: 0.9375rem;
+    --text-base: 1rem;
+    --text-md: 1.125rem;
+    --text-lg: 1.5rem;
+    --text-xl: 1.6875rem;
+    --text-2xl: 2rem;
+    --text-3xl: 2.3125rem;
+
+    --radius: 12px;
+    --shadow: 0 12px 28px rgb(0 0 0 / 34%);
+    --font: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; }
+
+  html {
+    background: var(--canvas);
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  body {
+    margin: 0;
+    font-family: var(--font);
+    font-size: var(--text-base);
+    line-height: 1.45;
+    color: var(--ink);
+    background: var(--canvas);
+  }
+
+  /* ── La diapositiva: lienzo fijo 1280x720 ───────────────────────────────── */
+  .slide {
+    position: relative;
+    width: 1280px;
+    height: 720px;
+    padding: 56px 72px 84px;
+    overflow: hidden;
+    background: var(--canvas);
+    display: flex;
+    flex-direction: column;
+    break-inside: avoid;
+  }
+
+  /* Cabecera: número de bloque, título y presupuesto de tiempo. */
+  .head {
+    display: flex;
+    align-items: baseline;
+    gap: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 32px;
+  }
+
+  .num {
+    font-family: var(--mono);
+    font-size: var(--text-sm);
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    flex: none;
+  }
+
+  .head h2 {
+    margin: 0;
+    font-size: var(--text-2xl);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    flex: 1;
+  }
+
+  .time {
+    flex: none;
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 4px 12px;
+  }
+
+  /* Cuerpo: una idea por línea, nunca un párrafo. */
+  .lead {
+    margin: 0 0 26px;
+    font-size: var(--text-lg);
+    line-height: 1.3;
+    color: var(--ink);
+    max-width: 92ch;
+  }
+
+  .lead em { font-style: normal; color: var(--accent); }
+
+  .points {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    max-width: 96ch;
+  }
+
+  .points li {
+    position: relative;
+    padding-left: 22px;
+    font-size: var(--text-md);
+    line-height: 1.4;
+    color: var(--muted);
+  }
+
+  .points li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.62em;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--accent);
+    opacity: 0.75;
+  }
+
+  .points li strong { color: var(--ink); font-weight: 600; }
+  .points li code { color: var(--accent); }
+
+  code, .mono {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    color: var(--accent);
+  }
+
+  /* ── Diagramas: cajas y flechas dibujadas con CSS, sin imágenes ─────────── */
+  .figure {
+    margin-top: auto;
+    border: 1px dashed var(--edge);
+    border-radius: var(--radius);
+    background: var(--paper);
+    padding: 18px 22px;
+    min-height: 132px;
+  }
+
+  .figure .cap {
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    margin-bottom: 14px;
+  }
+
+  .flow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .node {
+    border: 1px solid var(--edge-strong);
+    border-radius: 8px;
+    background: var(--soft);
+    padding: 9px 14px;
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--ink);
+    white-space: nowrap;
+  }
+
+  .node.svc { border-color: var(--accent); color: var(--accent); }
+  .node.data { border-color: var(--level-neutral-fill); }
+  .node.edge { background: var(--surface-raised); }
+
+  .arrow {
+    color: var(--edge-strong);
+    font-family: var(--mono);
+    font-size: var(--text-base);
+    flex: none;
+  }
+
+  .placeholder {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-size: var(--text-sm);
+    color: var(--muted);
+  }
+
+  .placeholder .box {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    color: var(--accent);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 6px 10px;
+    background: var(--canvas);
+    flex: none;
+  }
+
+  /* Filas de dos o tres columnas para evidencia en vivo. */
+  .grid3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+
+  .cell {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--canvas);
+    padding: 11px 13px;
+  }
+
+  .cell .k {
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    color: var(--muted);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    display: block;
+    margin-bottom: 5px;
+  }
+
+  .cell .v { font-size: var(--text-sm); color: var(--ink); }
+
+  /* ── Pie: la ruta que se está mostrando ─────────────────────────────────── */
+  .foot {
+    position: absolute;
+    left: 72px;
+    right: 72px;
+    bottom: 26px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 20px;
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    color: var(--muted);
+    border-top: 1px solid var(--line-soft);
+    padding-top: 10px;
+  }
+
+  .foot .brand { color: var(--edge-strong); letter-spacing: 0.1em; text-transform: uppercase; }
+  .foot .ev { color: var(--accent); }
+
+  /* ══ Portada ════════════════════════════════════════════════════════════ */
+  .cover {
+    justify-content: center;
+    padding-left: 96px;
+    background:
+      radial-gradient(900px 520px at 88% 12%, #1c3340 0%, transparent 62%),
+      var(--canvas);
+  }
+
+  .cover .kicker {
+    font-family: var(--mono);
+    font-size: var(--text-xs);
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 26px;
+  }
+
+  .cover h1 {
+    margin: 0;
+    font-size: var(--text-3xl);
+    line-height: 1.12;
+    letter-spacing: -0.015em;
+    font-weight: 600;
+    max-width: 20ch;
+  }
+
+  .cover .sub {
+    margin: 22px 0 0;
+    font-size: var(--text-lg);
+    color: var(--muted);
+    max-width: 44ch;
+  }
+
+  .cover .meta {
+    margin-top: 44px;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .pill {
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 6px 14px;
+  }
+
+  .pill.on { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+
+  .cover .scale {
+    position: absolute;
+    right: 96px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-end;
+  }
+
+  .cover .scale span {
+    display: block;
+    height: 8px;
+    border-radius: 2px;
+    opacity: 0.85;
+  }
+
+  /* ══ La tabla de cierre (tres columnas del §6) ═════════════════════════ */
+  .closing { padding-bottom: 56px; }
+
+  table.close {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-xs);
+    line-height: 1.35;
+    table-layout: fixed;
+  }
+
+  table.close th {
+    text-align: left;
+    font-family: var(--mono);
+    font-size: var(--text-2xs);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    padding: 0 12px 8px 0;
+    border-bottom: 1px solid var(--edge);
+  }
+
+  table.close th:first-child { width: 26%; }
+  table.close th:nth-child(2) { width: 33%; }
+  table.close th:nth-child(3) { width: 41%; }
+
+  table.close td {
+    padding: 7px 12px 7px 0;
+    border-bottom: 1px solid var(--line-soft);
+    vertical-align: top;
+    color: var(--muted);
+  }
+
+  table.close td:first-child { color: var(--ink); font-weight: 500; }
+  table.close td:last-child { color: var(--level-medium-fill); }
+
+  table.close tr:last-child td { border-bottom: none; }
+
+  .dots {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-left: auto;
+  }
+
+  .dots i {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    display: block;
+  }
+
+  /* ══ Pantalla: una diapositiva por pantalla, sin barra ══════════════════ */
+  @media screen {
+    html {
+      scroll-snap-type: y mandatory;
+      scrollbar-width: none;
+      overflow-x: hidden;
+    }
+    html::-webkit-scrollbar { display: none; }
+
+    .deck {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0 auto;
+    }
+
+    .slide { scroll-snap-align: start; }
+  }
+
+  /* ══ Impresión: 16:9 exacto, una diapositiva por página ════════════════ */
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+
+  @media print {
+    html, body { background: var(--canvas); }
+
+    .deck { display: block; }
+
+    .slide {
+      margin: 0;
+      padding: 56px 72px 84px;
+      break-after: page;
+      page-break-after: always;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .slide:last-child {
+      break-after: auto;
+      page-break-after: auto;
+    }
+
+    .cover { padding-left: 96px; }
+  }
+
+  /* Respeta la preferencia del lector por menos movimiento. */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
+</style>
+</head>
+<body>
+<main class="deck">
+
+  <!-- ═══════════════════════════ PORTADA ═══════════════════════════ -->
+  <section class="slide cover" id="p1" aria-label="Portada">
+    <p class="kicker">ITY1102 · Cápsula Técnica Integrada</p>
+    <h1>FireWatch: riesgo de incendio por comuna</h1>
+    <p class="sub">Un sistema en construcción, con su evidencia real y sus límites dichos en voz alta.</p>
+    <div class="meta">
+      <span class="pill on">9 min 30 s · 12 bloques</span>
+      <span class="pill">Desplegado · Pages + VM</span>
+      <span class="pill">Modelo sintético</span>
+      <span class="pill">01 dic 2026</span>
+    </div>
+    <div class="scale" aria-hidden="true">
+      <span style="width:120px;background:var(--level-low-fill)"></span>
+      <span style="width:92px;background:var(--level-medium-fill)"></span>
+      <span style="width:64px;background:var(--level-high-fill)"></span>
+      <span style="width:40px;background:var(--level-unknown-fill)"></span>
+    </div>
+    <p class="foot"><span class="brand">FireWatch · ITY1102</span><span class="ev">guion: docs/presentaciones/capsula-tecnica.md</span></p>
+  </section>
+
+  <!-- ═════════════ 1 · Arquitectura final ═════════════ -->
+  <section class="slide" id="p2" aria-label="Bloque 1: Arquitectura final">
+    <div class="head">
+      <span class="num">01</span>
+      <h2>Arquitectura final</h2>
+      <span class="time">53 s</span>
+    </div>
+    <p class="lead">Cinco servicios Go, contratos de cable compartidos y <em>ownership</em> de datos por servicio.</p>
+    <ul class="points">
+      <li><strong>gateway · jobs · risk · prevention · inference</strong>, más PostgreSQL con PostGIS, RabbitMQ y Keycloak.</li>
+      <li>Camino asíncrono: outbox transaccional, <em>publisher confirms</em>, inbox con deduplicación, reintento acotado y cola de mensajes muertos.</li>
+      <li>El gateway es solo API: responde <code>404</code> en la raíz. La página es React, en su propio origen.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Esquema — no es captura de herramienta</p>
+      <div class="flow">
+        <span class="node edge">admin</span>
+        <span class="arrow">→</span>
+        <span class="node svc">gateway</span>
+        <span class="arrow">→</span>
+        <span class="node svc">jobs</span>
+        <span class="arrow">→</span>
+        <span class="node data">PostgreSQL</span>
+        <span class="arrow">→</span>
+        <span class="node data">RabbitMQ</span>
+        <span class="arrow">→</span>
+        <span class="node svc">risk</span>
+        <span class="arrow">→</span>
+        <span class="node svc">inference</span>
+        <span class="arrow">→</span>
+        <span class="node edge">viewer</span>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">01 · Arquitectura final</span><span class="ev">backend/docs/architecture.md:5-21 · contracts/events/v1/README.md</span></p>
+  </section>
+
+  <!-- ═════════════ 2 · Infraestructura y AIaaS ═════════════ -->
+  <section class="slide" id="p3" aria-label="Bloque 2: Infraestructura y AIaaS">
+    <div class="head">
+      <span class="num">02</span>
+      <h2>Infraestructura y AIaaS</h2>
+      <span class="time">47 s</span>
+    </div>
+    <p class="lead">Desplegado: la página en el borde de Cloudflare y el backend en un Kubernetes de un nodo en una VM.</p>
+    <ul class="points">
+      <li>Cloudflare Pages sirve la página; el gateway y Keycloak corren en el <code>kind</code> de la VM del pitch, detrás de Caddy con Let's Encrypt.</li>
+      <li>No consumimos un AIaaS de nube: el servicio de inferencia es propio, en Go, y expone <code>/predict</code> y <code>/v1/model</code>.</li>
+      <li>Lo desplegó el CD, no una persona: <em>Pitch VM CD</em> run <code>46493135119</code> cerró con <code>==&gt; done:</code> y <code>answered 204</code> en el borde.</li>
+      <li>Y esto es el entorno del pitch, no producción: el Go/No-Go de producción sigue sin aprobar.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Camino público — sólo /v1, /health y el reino; el resto, 404</p>
+      <div class="grid3">
+        <div class="cell"><span class="k">firewatch-pitch.pages.dev</span><span class="v">página · 200</span></div>
+        <div class="cell"><span class="k">api.34-176-126-138.sslip.io</span><span class="v">gateway · <code>/health/ready</code> 204</span></div>
+        <div class="cell"><span class="k">auth.34-176-126-138.sslip.io</span><span class="v">realm <code>firewatch</code> · OIDC 200</span></div>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">02 · Infraestructura y AIaaS</span><span class="ev">Actions run 46493135119 · deploy/k8s/overlays/pitch/README.md:1-20</span></p>
+  </section>
+
+  <!-- ═════════════ 3 · Modelo IA y datos ═════════════ -->
+  <section class="slide" id="p4" aria-label="Bloque 3: Modelo IA y datos">
+    <div class="head">
+      <span class="num">03</span>
+      <h2>Modelo IA y datos</h2>
+      <span class="time">51 s</span>
+    </div>
+    <p class="lead">El modelo existe, está entrenado y está sirviendo. Los datos son <em>sintéticos</em>: el modelo aprende el generador, no el fenómeno.</p>
+    <ul class="points">
+      <li>Semilla <code>20261001</code>, 2016-07 a 2018-06: <strong>27 740</strong> días-comuna, <strong>1 470</strong> con incendio, 17 columnas.</li>
+      <li>Partición temporal, nunca aleatoria: entrena la temporada 2016, mide la 2017, y el código verifica que no compartan fechas.</li>
+      <li>Dos candidatos —logística y bosque—; se elige la logística y se calibra con Platt.</li>
+      <li>Interpretabilidad en el contrato: <code>POST /v1/risk/explain</code>, determinista, con guardrails de entrada y de salida.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Variable → modelo → resultado</p>
+      <div class="flow">
+        <span class="node data">7 variables</span>
+        <span class="arrow">→</span>
+        <span class="node svc">inference</span>
+        <span class="arrow">→</span>
+        <span class="node edge">nivel + factores</span>
+        <span class="arrow">→</span>
+        <span class="node data">lote publicado</span>
+        <span class="arrow">→</span>
+        <span class="node edge">/v1/risk/explain</span>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">03 · Modelo IA y datos</span><span class="ev">backend/training/REPORT-synthetic.md:62-124 · firewatch-v1.yaml:837</span></p>
+  </section>
+
+  <!-- ═════════════ 4 · Métricas del modelo ═════════════ -->
+  <section class="slide" id="p5" aria-label="Bloque 4: Métricas del modelo">
+    <div class="head">
+      <span class="num">04</span>
+      <h2>Métricas del modelo</h2>
+      <span class="time">48 s</span>
+    </div>
+    <p class="lead">Estos números <em>miden el generador</em>, no el fenómeno.</p>
+    <ul class="points">
+      <li>El informe publica PR-AUC, ROC-AUC, Brier y recall en el umbral. No publica exactitud ni precisión.</li>
+      <li>Regla declarada para ganar: superar la línea base de climatología en PR-AUC <strong>y</strong> en Brier a la vez.</li>
+      <li>La logística gana en las dos: PR-AUC <code>0,1617</code> vs <code>0,0526</code>; Brier <code>0,0464</code> vs <code>0,0499</code>.</li>
+      <li>No se presentan como probabilidades calibradas del fenómeno ni como exactitud del modelo.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Modelo frente a línea base — del informe, no de la memoria</p>
+      <div class="grid3">
+        <div class="cell"><span class="k">PR-AUC</span><span class="v">logística 0,1617 · climatología 0,0526</span></div>
+        <div class="cell"><span class="k">Brier</span><span class="v">logística 0,0464 · climatología 0,0499</span></div>
+        <div class="cell"><span class="k">Calibración</span><span class="v">Platt, sin reordenar pares</span></div>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">04 · Métricas del modelo</span><span class="ev">backend/training/REPORT-synthetic.md:125-140 · :11-16</span></p>
+  </section>
+
+  <!-- ═════════════ 5 · API REST e integración ═════════════ -->
+  <section class="slide" id="p6" aria-label="Bloque 5: API REST e integración">
+    <div class="head">
+      <span class="num">05</span>
+      <h2>API REST e integración</h2>
+      <span class="time">58 s</span>
+    </div>
+    <p class="lead">39 rutas bajo <code>/v1</code> más cuatro del servicio de inferencia, y el contrato es el archivo.</p>
+    <ul class="points">
+      <li>OpenAPI 3 versionado en el repositorio y validado en CI con <code>kin-openapi</code>.</li>
+      <li><code>POST /v1/jobs</code> con <code>Idempotency-Key</code> → <code>202</code> y un <code>job_id</code>: aceptado, todavía no procesado.</li>
+      <li><code>GET /v1/risk/latest?zone_id=…</code> → nivel, factores, versión del modelo y marca de sintético.</li>
+      <li>Los errores también son contrato: <code>401</code>, <code>429</code>, <code>400</code>, <code>503</code>.</li>
+      <li>No hay Swagger UI servido en este repositorio: la interfaz interactiva no existe y lo digo en vez de mostrarla.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Petición y respuesta en vivo</p>
+      <div class="placeholder">
+        <span class="box">POST /v1/jobs → 202</span>
+        <span>→</span>
+        <span class="box">GET /v1/jobs/{id} → estado</span>
+        <span>→</span>
+        <span class="box">GET /v1/risk/latest → nivel</span>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">05 · API REST e integración</span><span class="ev">backend/contracts/openapi/firewatch-v1.yaml:193 · inference-v1.yaml</span></p>
+  </section>
+
+  <!-- ═════════════ 6 · Testing ═════════════ -->
+  <section class="slide" id="p7" aria-label="Bloque 6: Testing">
+    <div class="head">
+      <span class="num">06</span>
+      <h2>Testing</h2>
+      <span class="time">51 s</span>
+    </div>
+    <p class="lead">Cuatro capas que se ejecutan solas, y una que se ejecuta contra el <em>stack real</em>.</p>
+    <ul class="points">
+      <li><strong>189</strong> archivos <code>_test.go</code> en el backend, <strong>70</strong> de prueba en el frontend y <strong>20</strong> módulos en Python.</li>
+      <li>Unitarias e integración con <code>go test -race -count=1 ./…</code>; contrato de handlers contra el OpenAPI y de manifiestos contra <code>kubeconform</code>.</li>
+      <li>Funcionales contra el stack: <code>python scripts/smoke.py --resilience</code> autentica con Keycloak y provoca una caída del broker.</li>
+      <li>Broker con permiso y sin permiso: <code>TestBrokerRefusesPeerExchangePublish</code> y sus pares, opt-in por URL de entorno.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Capas y dónde corren</p>
+      <div class="grid3">
+        <div class="cell"><span class="k">unitaria + integración</span><span class="v">Go, race detector</span></div>
+        <div class="cell"><span class="k">contrato</span><span class="v">OpenAPI · kubeconform</span></div>
+        <div class="cell"><span class="k">funcional</span><span class="v">smoke contra el stack</span></div>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">06 · Testing</span><span class="ev">backend/docs/verification.md:1-22 · services/jobs/internal/messaging/broker_permissions_test.go:112</span></p>
+  </section>
+
+  <!-- ═════════════ 7 · Rendimiento ═════════════ -->
+  <section class="slide" id="p8" aria-label="Bloque 7: Rendimiento">
+    <div class="head">
+      <span class="num">07</span>
+      <h2>Rendimiento</h2>
+      <span class="time">49 s</span>
+    </div>
+    <p class="lead">Lo que se midió, <em>desde dónde</em>, y lo que sigue sin medirse.</p>
+    <ul class="points">
+      <li>k6 v1.0.0 desde <strong>fuera del clúster</strong>, por internet y TLS hasta el borde: el camino público, no loopback. 2026-11-30, 21:45–21:48 UTC.</li>
+      <li>p95 <code>47,59 ms</code> contra un techo de 500; p99 <code>51,08 ms</code>; máximo <code>104 ms</code> contra 2 000; <strong>0 % de fallos</strong>.</li>
+      <li><code>4,00 req/s</code> sostenidas 3 min: 720 peticiones, 1 440 comprobaciones correctas, <strong>cero 429</strong>; los dos pods del gateway no registran un rechazo del limitador.</li>
+      <li>El script trae <code>valparaiso-demo</code>, que no existe en el pitch: se corrió con <code>-e ZONE_ID=05101</code>. El HPA no escaló: holgura, no escalado, y su captura sigue pendiente.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Medido contra no medido</p>
+      <div class="grid3">
+        <div class="cell"><span class="k">medido</span><span class="v">p95 47,59 ms · p99 51,08 ms · max 104 ms · 0 % fallos</span></div>
+        <div class="cell"><span class="k">sostenido</span><span class="v">720 peticiones · 4,00 req/s · 3 min · 0 × 429</span></div>
+        <div class="cell"><span class="k">por confirmar</span><span class="v">escalado del HPA · RTO de servicio</span></div>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">07 · Rendimiento</span><span class="ev">k6 v1.0.0 · administrador de la VM, 2026-11-30 · k6-risk.js:9-10</span></p>
+  </section>
+
+  <!-- ═════════════ 8 · Seguridad ═════════════ -->
+  <section class="slide" id="p9" aria-label="Bloque 8: Seguridad">
+    <div class="head">
+      <span class="num">08</span>
+      <h2>Seguridad</h2>
+      <span class="time">47 s</span>
+    </div>
+    <p class="lead">Lo implementado se demuestra con una petición <em>rechazada</em>.</p>
+    <ul class="points">
+      <li>Keycloak emite; el gateway verifica firma, emisor, audiencia y expiración. Dos cuotas: antes de autenticar y por sujeto, con <code>429</code> y <code>Retry-After</code>.</li>
+      <li>CORS de origen exacto, cuerpo de 8 KB, SQL parametrizado, redirect URI exacto y TLS 1.3 con Let's Encrypt. La pata Caddy → ingress es loopback, por diseño.</li>
+      <li>Dos lecturas de solo lectura: los 13 pods con <code>runAsNonRoot</code>, seccomp <code>RuntimeDefault</code>, sin escalada y sin capabilities; los cinco servicios propios con raíz de solo lectura; keycloak, postgres y rabbitmq no, porque escriben.</li>
+      <li>Sondas de solo lectura dentro de un pod: keycloak → postgres <strong>permitido</strong> (48 ms); → risk y → rabbitmq <strong>denegados</strong> a los 5 s. El Service <code>risk</code> tiene dos endpoints vivos: el corte es la política, no un servicio caído.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Orden real de las compuertas en el gateway</p>
+      <div class="flow">
+        <span class="node edge">/health</span>
+        <span class="arrow">→</span>
+        <span class="node edge">/metrics</span>
+        <span class="arrow">→</span>
+        <span class="node data">cuota agregada</span>
+        <span class="arrow">→</span>
+        <span class="node svc">bearer</span>
+        <span class="arrow">→</span>
+        <span class="node data">cuota por sujeto</span>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">08 · Seguridad</span><span class="ev">gateway.go:236-285 · openssl s_client · securityContext 21:49:09Z · sondas 21:49:59Z</span></p>
+  </section>
+
+  <!-- ═════════════ 9 · Monitoreo/observabilidad ═════════════ -->
+  <section class="slide" id="p10" aria-label="Bloque 9: Monitoreo y observabilidad">
+    <div class="head">
+      <span class="num">09</span>
+      <h2>Monitoreo / observabilidad</h2>
+      <span class="time">40 s</span>
+    </div>
+    <p class="lead">Monitoreo en el <em>stack local</em>: el tablero corre y se midió; el clúster desplegado no trae ningún pod de monitoreo.</p>
+    <ul class="points">
+      <li>Prometheus raspa seis targets cada <code>15 s</code> —los cinco servicios y RabbitMQ—, todos en <code>up == 1</code>; siete reglas validadas con <code>promtool</code>, que no es haber disparado.</li>
+      <li>Tablero local medido el 2026-11-30 a las 22:07Z: ocho paneles, ninguno en «No data», seis servicios en <code>1</code>, colas muertas en <code>0</code>, p95 de 5 a 70 ms.</li>
+      <li>Dos rarezas que van a ver: predicciones de nivel alto en <code>0</code>, porque la demo no tiene zonas de banda alta; y 5xx en <code>0 %</code> con el eje autoescalado a <code>10 000 %</code>, porque la serie es plana.</li>
+      <li>En el clúster no hay monitoreo: en la VM no hay tablero que abrir.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Tablero local — ocho paneles, ninguno en «No data»</p>
+      <div class="grid3">
+        <div class="cell"><span class="k">predicciones alto</span><span class="v">0 — la demo no tiene zonas de banda alta</span></div>
+        <div class="cell"><span class="k">5xx</span><span class="v">0 % con eje a 10 000 %: la serie es plana</span></div>
+        <div class="cell"><span class="k">servicios</span><span class="v">6 en 1 · colas muertas en 0</span></div>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">09 · Monitoreo / observabilidad</span><span class="ev">Grafana local 22:07Z, administrador de la VM · pods -A: sin monitoreo</span></p>
+  </section>
+
+  <!-- ═════════════ 10 · CI/CD y despliegue ═════════════ -->
+  <section class="slide" id="p11" aria-label="Bloque 10: CI/CD y despliegue">
+    <div class="head">
+      <span class="num">10</span>
+      <h2>CI/CD y despliegue</h2>
+      <span class="time">49 s</span>
+    </div>
+    <p class="lead">Lo que corre solo en GitHub, y el despliegue que <em>ya corrió solo</em>.</p>
+    <ul class="points">
+      <li>Doce workflows. Por servicio: <code>gofmt</code>, <code>go mod verify</code>, <code>go test -race</code>, <code>go vet</code>, <code>govulncheck</code>, imagen con SBOM y procedencia, y Trivy con <code>--exit-code 1</code>.</li>
+      <li>Integración: compose completo, suites con base de datos, smoke con resiliencia, y los dos contratos validados.</li>
+      <li>Compuerta agregada <em>fail-closed</em> sobre ocho workflows: <code>skipped</code> y <code>cancelled</code> cuentan como rechazo.</li>
+      <li>Despliegue: <em>Pitch VM CD</em> run <code>46493135119</code> —11 s de compuerta y 4 min 38 s de job— aplicó el overlay en la VM y cerró con <code>==&gt; done:</code>; <em>Pitch Pages CD</em> run <code>46494049854</code> publicó la página y verificó el build. La corrida previa, <code>46490191051</code>, falló 16 s después de empezar y se reejecutó.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">De commit a compuerta</p>
+      <div class="flow">
+        <span class="node svc">checks por servicio</span>
+        <span class="arrow">→</span>
+        <span class="node svc">integración</span>
+        <span class="arrow">→</span>
+        <span class="node data">aggregate</span>
+        <span class="arrow">→</span>
+        <span class="node edge">CD: run 46493135119 · verde</span>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">10 · CI/CD y despliegue</span><span class="ev">.github/workflows/_go-service.yml:26-59 · pitch-main-ci.yml:72-105 · Actions runs 46493135119, 46494049854</span></p>
+  </section>
+
+  <!-- ═════════════ 11 · Costos, escalabilidad y disponibilidad ═════════════ -->
+  <section class="slide" id="p12" aria-label="Bloque 11: Costos, escalabilidad y disponibilidad">
+    <div class="head">
+      <span class="num">11</span>
+      <h2>Costos, escalabilidad y disponibilidad</h2>
+      <span class="time">42 s</span>
+    </div>
+    <p class="lead">Separando lo <em>medido</em> de lo que sigue siendo <em>objetivo</em>.</p>
+    <ul class="points">
+      <li>Costo hoy: una VM del pitch con un <code>kind</code> de un nodo y Cloudflare Pages. No hay cifra medida ni factura citada, y el costo de producción no existe porque producción no está provisionada.</li>
+      <li>HPA por CPU al 70 %, entre 2 y 6 réplicas: con la carga medida —<code>4,00 req/s</code>— <strong>no escaló</strong>. Dos réplicas por servicio y el pico fue riesgo, 25 % de un objetivo del 70 %. Holgura medida, no prueba de escalado; el escalado sigue sin captura.</li>
+      <li>RPO 15 min y RTO 1 h fijados en el acta, con simulacro medido: recuperación total <code>12,859 s</code> contra un techo de <code>3 600 s</code>.</li>
+      <li>Ese simulacro es local y lo dice: entrega a almacenamiento, retención de 30 días, cifrado en reposo y <code>CronJob</code> no están implementados ni medidos.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Estado de cada dimensión</p>
+      <div class="grid3">
+        <div class="cell"><span class="k">medido</span><span class="v">backup y restore locales</span></div>
+        <div class="cell"><span class="k">medido</span><span class="v">holgura del HPA bajo 4,00 req/s</span></div>
+        <div class="cell"><span class="k">no medido</span><span class="v">escalado del HPA · RTO de servicio · costo</span></div>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">11 · Costos, escalabilidad y disponibilidad</span><span class="ev">autoscaling.yaml:12-35 · db-backup-restore.md:212-230 · get pods -A: 13 Running</span></p>
+  </section>
+
+  <!-- ═════════════ 12 · Cierre técnico ═════════════ -->
+  <section class="slide" id="p13" aria-label="Bloque 12: Cierre técnico">
+    <div class="head">
+      <span class="num">12</span>
+      <h2>Cierre técnico</h2>
+      <span class="time">35 s</span>
+    </div>
+    <p class="lead">52 filas cerradas y 12 abiertas en el acta: <em>corte de entrega</em>, no aprobación de producción.</p>
+    <ul class="points">
+      <li>Tres pendientes que se dicen juntos: sin modelo con datos reales, sin Go/No-Go de producción aprobado y sin escalado del HPA ni RTO de servicio medidos.</li>
+      <li>La optimización más grande no es de rendimiento: es de datos.</li>
+      <li>Lo que desbloquea el modelo real es la meteorología diaria de los días sin incendio unida por comuna y fecha, más el registro de eventos de CONAF.</li>
+      <li>Con eso el modelo deja de medir su generador y empieza a medir el fenómeno.</li>
+    </ul>
+    <div class="figure">
+      <p class="cap">Oportunidades de optimización</p>
+      <div class="flow">
+        <span class="node data">datos reales por comuna</span>
+        <span class="arrow">→</span>
+        <span class="node svc">modelo real</span>
+        <span class="arrow">→</span>
+        <span class="node edge">validación del fenómeno</span>
+      </div>
+    </div>
+    <p class="foot"><span class="brand">12 · Cierre técnico</span><span class="ev">odd/tasks/v1-produccion.md:1-6 · backend/training/REPORT-synthetic.md:30-36</span></p>
+  </section>
+
+  <!-- ═════════════ CIERRE TÉCNICO — TABLA DEL §6 ═════════════ -->
+  <section class="slide closing" id="cierre" aria-label="Tabla de cierre técnico: implementado, probado o validado, pendiente o futuro">
+    <div class="head">
+      <span class="num">§6</span>
+      <h2>Cierre técnico</h2>
+      <span class="time">tabla final</span>
+    </div>
+    <table class="close">
+      <thead>
+        <tr>
+          <th>Implementado</th>
+          <th>Probado o validado</th>
+          <th>Pendiente o futuro</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Flujo asíncrono completo: outbox, inbox, DLQ, reintento acotado</td>
+          <td><code>go test -race</code> en los cinco servicios; smoke con autenticación real</td>
+          <td>Retención de outbox, inbox y auditoría sin automatizar</td>
+        </tr>
+        <tr>
+          <td>API v1: 39 rutas más 4 de inferencia</td>
+          <td><code>kin-openapi</code> y <code>kubeconform</code> en CI; <code>401</code> / <code>429</code> ejecutados</td>
+          <td>Swagger UI no servida: el contrato es el archivo</td>
+        </tr>
+        <tr>
+          <td>Servicio de inferencia y registro de modelos con activación</td>
+          <td>Rutas y contrato verificados en CI y en el smoke</td>
+          <td>Modelo entrenado con datos reales (frente 2)</td>
+        </tr>
+        <tr>
+          <td>Modelo sintético: logística calibrada con Platt</td>
+          <td>PR-AUC 0,1617 vs 0,0526; Brier 0,0464 vs 0,0499</td>
+          <td>Validación del fenómeno: no medida y no declarable</td>
+        </tr>
+        <tr>
+          <td>Prometheus y siete reglas en el stack local; tablero Grafana aprovisionado y medido</td>
+          <td><code>promtool</code>: 7 reglas válidas; seis targets con <code>up == 1</code>; tablero local con 8 paneles y datos (2026-11-30)</td>
+          <td>El clúster desplegado no trae monitoreo; el tablero vive en el local, sin captura de pantalla</td>
+        </tr>
+        <tr>
+          <td>CI por servicio con SBOM, procedencia y Trivy; CD del pitch a la VM y a Pages</td>
+          <td>Corridas verdes por comprobación; runs <code>46493135119</code> y <code>46494049854</code> cerrados en verde</td>
+          <td>CD de producción: no existe; <code>overlays/delivery</code> sin provisionar</td>
+        </tr>
+        <tr>
+          <td>Kubernetes: base, overlays y HPA declarado</td>
+          <td><code>kubeconform</code> en CI; overlay aplicado en la VM: 13 pods <code>Running</code> sin reinicios; HPA sin escalar bajo 4,00 req/s</td>
+          <td>Escalado del HPA: holgura medida, sin captura; producción sin clúster</td>
+        </tr>
+        <tr>
+          <td>Seguridad: OIDC/JWT, cuotas, CORS y cuerpo acotados</td>
+          <td><code>401</code> y <code>429</code> en vivo; broker deniega su exchange; TLS con Let's Encrypt; egress (<code>V1-H-06</code>): base sí, broker e internos no; 13 pods non-root, seccomp, sin capabilities (<code>V1-H-11</code>)</td>
+          <td>Pata Caddy → ingress-nginx sin verificar (loopback); exposición de secretos no reportada</td>
+        </tr>
+        <tr>
+          <td>Backup y restore locales medidos</td>
+          <td>Recuperación total 12,859 s contra RTO de 3 600 s</td>
+          <td>Entrega, retención, cifrado y <code>CronJob</code>: no implementados</td>
+        </tr>
+        <tr>
+          <td>Carga medida y recuperación de servicio</td>
+          <td>Prometheus local acotado al middleware; k6 al borde: p95 47,59 ms, 720 peticiones, 0 % fallos, 0 × 429</td>
+          <td>Escalado del HPA y RTO de servicio no medidos</td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="foot">
+      <span class="brand">Cierre técnico · §6</span>
+      <span class="dots" aria-hidden="true">
+        <i style="background:var(--level-low-fill)"></i>
+        <i style="background:var(--level-medium-fill)"></i>
+        <i style="background:var(--level-high-fill)"></i>
+      </span>
+      <span class="ev">odd/tasks/v1-produccion.md · Go/No-Go de producción no aprobado</span>
+    </p>
+  </section>
+
+</main>
+</body>
+</html>

@@ -1,11 +1,31 @@
-# CD de la VM: el workflow dormido y cómo activarlo
+# CD de la VM: el workflow ya ejecutado y cómo activarlo
 
-El camino está listo y **no se dispara solo**. `pitch-vm-cd.yml` despliega `main` en
-la VM reejecutando `up.sh`, y queda dormido hasta que quien tiene el acceso ponga dos
-variables de repositorio, los datos de conexión y el pin del script de bootstrap. Nada
-de este documento se ha ejecutado: la VM está detenida, el CD no está configurado y lo
-que sigue es la vía que falta configurar, no una corrida observada (ver «Lo que no se
-ha ejecutado»).
+El camino está listo y **no se dispara solo**: `pitch-vm-cd.yml` despliega `main` en
+la VM reejecutando `up.sh`.
+
+**Corregido el 2026-11-30.** Lo que esta cabecera decía hasta hoy, y ya no rige: «y
+queda dormido hasta que quien tiene el acceso ponga dos variables de repositorio, los
+datos de conexión y el pin del script de bootstrap. Nada de este documento se ha
+ejecutado: la VM está detenida, el CD no está configurado y lo que sigue es la vía que
+falta configurar, no una corrida observada (ver «Lo que no se ha ejecutado»)».
+
+Lo que cambió: *Pitch VM CD* run `46493135119` —`workflow_dispatch` sobre `main`,
+`success` el 2026-11-30T19:15:02Z, 4m57s— desplegó `main` en la VM del pitch; su job de
+despliegue `142110959349` dejó `rollout status` verde en `gateway`, `jobs`, `risk`,
+`prevention` e `inference` y su comprobación del borde respondió `204` en
+`https://api.34-176-126-138.sslip.io/health/ready`. Un intento anterior del mismo
+workflow, run `46490191051`, había fallado a las 18:58:55Z, 16 s dentro del paso y sin
+texto de error en el log. Ese `success` disparó *Pitch Pages CD* run `46494049854`,
+`success` a las 19:20:02Z, que publicó `https://firewatch-pitch.pages.dev/` con el
+build `743c7b93…` y `status 200`.
+
+Lo que esa corrida **no** prueba: un rollout verde no es una medición de carga, ni una
+sonda del broker, ni una lectura de `securityContext`, ni una prueba de firma. Las cinco
+filas de evidencia que dependen de eso —`V1-F-06`, `V1-F-07`, `V1-H-04`, `V1-H-06` y
+`V1-H-11`— siguen sin su captura del §Paso 3 y siguen abiertas; el runbook que las sirve
+es [`odd/tasks/v1-despliegue-vm.md`](../../../../../odd/tasks/v1-despliegue-vm.md). El
+resto del documento —la activación, los valores, las compuertas y lo que observar— es el
+camino de quien encienda el disparo automático.
 
 | Quién | Qué hace |
 | --- | --- |
@@ -36,7 +56,7 @@ VM y el workflow no hace ni una llamada a la API.
 | Pieza | Dónde | Quién la aporta |
 | --- | --- | --- |
 | La CI autoritativa por SHA de `main` | `.github/workflows/pitch-main-ci.yml` | este repositorio |
-| El workflow dormido del CD | `.github/workflows/pitch-vm-cd.yml` | este repositorio |
+| El workflow del CD | `.github/workflows/pitch-vm-cd.yml` | este repositorio |
 | La compuerta del SHA exacto | `overlays/pitch/cd/` | este repositorio |
 | La ruta de despliegue | `overlays/pitch/up.sh`, sin cambios | ya existe |
 | Host, usuario y puerto SSH | variables del entorno `pitch-cd` | el compañero |
@@ -593,6 +613,11 @@ Lo que no se ha ejecutado de esta parte: ninguna corrida de *Pitch Pages CD*. La
 primera manual es su primera prueba real (token, ID de cuenta, nombre del proyecto y la
 comprobación de la URL).
 
+**Corregido el 2026-11-30:** esa frase ya no rige. *Pitch Pages CD* run `46494049854`,
+`success` a las 19:20:02Z y disparada por el verde del CD de la VM, publicó
+`https://firewatch-pitch.pages.dev/` y cerró con `status 200` sobre el build `743c7b93…`:
+la comprobación de la URL que el párrafo daba por pendiente es la que esa corrida hizo.
+
 ## Lo que no se ha ejecutado
 
 Este documento, el agregado y el workflow se escribieron sin correr nada contra
@@ -612,3 +637,19 @@ el endpoint del workflow se comporte como dice la documentación, que la ruta SS
 `known_hosts` funcionen desde la red de GitHub, que `up.sh` complete sobre el estado
 real de la VM y que las dos huellas coincidan. Si algo de eso falla, el workflow se
 niega y lo dice.
+
+**Corregido el 2026-11-30:** la corrida manual ocurrió, así que la frase «**ninguna
+corrida de Actions, ninguna conexión SSH, ningún despliegue**» y la lista que la cierra
+dejan de regir; quedan como el registro de lo que se sabía antes de ejecutar. *Pitch VM
+CD* run `46493135119` desplegó `main` ese día (ver la cabecera): Actions aceptó los ocho
+`workflow_call`, el agregado corrió y la compuerta lo leyó, la ruta SSH y el
+`known_hosts` funcionaron desde la red de GitHub, `up.sh` completó sobre el estado real
+de la VM y las dos huellas pasaron su comprobación —si cualquiera de ellas hubiera
+fallado, el workflow se habría negado a desplegar, que es lo que la lista describe—.
+Que el workflow **falle cerrado** no se ejercitó en esa corrida: sus rechazos siguen
+probados por las pruebas locales de la compuerta, no por un fallo observado en Actions.
+Lo que sigue sin verificar es otra cosa: las cinco capturas de §Paso 3 (`V1-F-06`,
+`V1-F-07`, `V1-H-04`, `V1-H-06` y `V1-H-11`) del runbook
+[`odd/tasks/v1-despliegue-vm.md`](../../../../../odd/tasks/v1-despliegue-vm.md). Un rollout
+verde no es una medición de carga, ni una sonda del broker, ni una lectura de
+`securityContext`, ni una prueba de firma.

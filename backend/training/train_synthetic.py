@@ -1,12 +1,16 @@
 """Train a `firewatch-model/v1` model on the synthetic panel, and say what that means.
 
-WHAT THIS MODULE MEASURES, AND WHAT IT CANNOT. The generator draws a fire on a comuna-day
-from the SAME DAY'S weather, with no forecast lag (`synthetic.py`, and its manifest says so
-in so many words). A model fitted on that panel is therefore allowed to be good, and the
-goodness is a property of the generator, not of the phenomenon: the weather that decides
-the label is the weather in the feature vector. So the numbers here are evidence that the
-engineering path works end to end -- source, panel, split, fit, export, independent
-verification -- and they validate nothing about fire in Valparaiso.
+WHAT THIS MODULE MEASURES, AND WHAT IT CANNOT. The label is invented, and its two halves
+are not the same kind of thing (`synthetic.py`): an UNOBSERVED IGNITION drawn from the
+month's seasonality alone, in a seed stream of its own and with no weather argument at all,
+OR'd with a SPREAD the day's weather drives. So the feature vector no longer determines a
+comuna-day's label -- two identical vectors in one month can carry different labels -- which
+is the tight form of the leak this module used to declare. The weather half remains, so the
+cells are informative and a model fitted here is allowed to be good; and every value on both
+sides is invented from a seed, so the numbers below are evidence that the engineering path
+works end to end -- source, panel, split, fit, calibration, export, independent verification
+-- and they validate nothing about fire in Valparaiso. Not one of them has been compared with
+an observed fire.
 
 WHAT IS REUSED FROM THE DELIVERED REHEARSAL, AND WHAT IS NOT.
 
@@ -51,10 +55,13 @@ a 5.26 % base rate, so the Brier score lost to climatology even though the ranki
 (PR-AUC three times the baseline's, ROC-AUC 0.83). A model whose every comuna-day scores
 above `high` is a model that says "everything is on fire", so the score is recalibrated
 post hoc. The map is Platt scaling in the model's LOG-ODDS -- `sigmoid(slope *
-log_odds(p) + intercept)` with `slope > 0` asserted -- fitted on the validation window
-inside the training seasons, on out-of-sample scores from the fit-window model, and never
-on the test season (`fit_calibrator` refuses a window that reaches it, and refuses rows that
-do not match the window it declared). Two consequences matter:
+log_odds(p) + intercept)` with `slope > 0` asserted -- fitted OUT OF FOLD on the training
+window, one full July-to-June cycle, and never on the season it is measured on
+(`fit_calibrator` refuses a window that reaches the test season, and refuses rows that do
+not match the window it declared). The window is the cycle and not the later half of it: a
+half-season window carries that half's prevalence, and fitted on the wet tail the map
+undershot this panel's measured season by 2.4 percentage points, which is the defect that
+moved it. Two consequences matter:
 
 * The map is strictly increasing, so it cannot reorder two comuna-days: PR-AUC and ROC-AUC
   are unchanged by construction, not by luck, and the suite asserts the rank order is
@@ -71,11 +78,20 @@ calibrated ranking at `--capacity-medium` (top 10 % of comuna-days by default) a
 change; nothing here re-derives it from a metric. Because a capacity selects the top k rows
 by rank, the precision and recall at the cuts do not depend on the numeric thresholds.
 
-THE ARTIFACT MUST NEVER BE REGISTERED OR ACTIVATED, and it says so in its own bytes --
-`version` carries `synthetic`, and `metrics.provenance`, `metrics.must_not_be_registered`
-and `metrics.must_not_be_activated` travel with the parameters. A top-level key is not
-possible: the Go reader decodes with `DisallowUnknownFields`, and an unreadable artifact is
-worse than a marked one. It closes no criterion of `odd/tasks/v1-produccion.md`.
+THE ARTIFACT MAY BE SERVED, AND ONLY AS A DECLARED SYNTHETIC DEMONSTRATION. The owner
+decided that this artifact is served as a demonstration; the facts that made it unservable
+did not change, so what changes is the conclusion drawn from them. `version` still carries
+`synthetic`, and `metrics` still carries `provenance: synthetic` and `synthetic: true`,
+beside the condition of service itself: `demonstration_only: true`,
+`validated_against_observed_fires: false`, `must_not_be_registered: false`,
+`must_not_be_activated: false`, `servable_by_risk: true` and the `serving_conditions`
+sentence every presenting surface has to repeat. The obligation moves rather than relaxes:
+from "never serve" to "serve nothing without the declaration". The reasons travel with it
+-- invented values, no CONAF registry, no real meteorology, not one number compared with an
+observed fire -- because a reader of the artifact alone must still be able to learn that. A
+top-level key is not possible: the Go reader decodes with `DisallowUnknownFields`, and an
+unreadable artifact is worse than a marked one. It closes no criterion of
+`odd/tasks/v1-produccion.md`.
 
 Run it as::
 
@@ -117,33 +133,94 @@ GENERATOR = "backend/training/train_synthetic.py"
 #: The artifact's `version`. It carries BOTH words on purpose: `synthetic` is the
 #: provenance and `rehearsal` is the claim, and the version string is the one field a human
 #: and `GET /v1/model` read first.
+#:
+#: The string is UNCHANGED by the declaration of service, and deliberately so. `rehearsal`
+#: is still true -- this artifact rehearses the exporter, it does not measure the
+#: phenomenon -- so the new conclusion does not require a new word, and the version is an
+#: identity a registered row will reference: the committed Go fixture
+#: (`services/inference/testdata`, hash-pinned by `ml-fixture-v1`) and the documents around
+#: it already name this exact string. Renaming it here alone would give one artifact two
+#: identities and one row two documents. What the caller must not assume is that this
+#: string means the same permissions it did before: the permission is read from
+#: `metrics` (`demonstration_only`, `serving_conditions`), never from the version.
 ARTIFACT_VERSION = "synthetic-provenance-rehearsal-v1"
 
 #: The month a fire season starts in Chile, and therefore the boundary the temporal split
 #: is cut on: season 2016 is 2016-07-01 .. 2017-06-30. Declared, not implied by the data.
 SEASON_FIRST_MONTH = 7
 
-#: Where the synthetic provenance lives inside the document, next to the parameters. The
-#: Go reader decodes `metrics` and `baseline` as opaque objects, so this is the only place
-#: in the format where a marker can live without making the artifact unreadable.
+#: Where the synthetic provenance and the condition of service live inside the document,
+#: next to the parameters. The Go reader decodes `metrics` and `baseline` as opaque objects,
+#: so this is the only place in the format where a marker can live without making the
+#: artifact unreadable.
+#:
+#: THE DECISION THIS MARKER RECORDS. The artifact is served, and only as a declared
+#: synthetic demonstration. The honesty is not weakened by that; it moves. The old marker
+#: said "never serve"; this one says "serve nothing without the declaration", and the flags
+#: are what a surface can read and a test can hold, while the sentences are what a human
+#: reads. A condition that lived only in prose could be softened by an edit that looks like
+#: a copy edit and nothing would notice; `demonstration_only` and
+#: `validated_against_observed_fires` are claims the same edit has to make in a form that
+#: fails the suite (`test_the_artifact_is_servable_only_with_the_demonstration_condition`).
+#:
+#: Each flag, and why it has the value it has:
+#:
+#: * `must_not_be_activated: false` -- the activation gate in the risk service reads exactly
+#:   this key (`declaredNotActivatable`, backend/services/risk/internal/repository/models.go)
+#:   and refuses the row outright while it is true. A row that can never be activated can
+#:   never be served, so "served as a demonstration" and "forbidden to activate" cannot
+#:   both hold. The prohibition is not dropped: it becomes the condition below, and an
+#:   activation is now allowed only as the demonstration the same document declares.
+#: * `must_not_be_registered: false` -- the service finds the model it serves by reading the
+#:   `models` registry (`ActiveModel`), which means a row that "must not be registered" is a
+#:   row nothing can serve. Nothing in the Go service enforces this key: registration is the
+#:   migration owner's write, and the decision is that this row may be written -- as the
+#:   demonstration it declares, not as a model of record.
+#: * `servable_by_risk: true` -- the decision itself, where the service would look for it.
+#:   `false` would now be a false statement about a decision already taken. It is true only
+#:   together with `demonstration_only: true` and `validated_against_observed_fires: false`;
+#:   that pair is what keeps "servable" from reading as "validated", and the suite asserts
+#:   the implication rather than the three values separately.
+#: * `demonstration_only: true` -- the condition, in the form a program can check. This is
+#:   the flag a presenting surface is supposed to read before it renders a score.
+#: * `validated_against_observed_fires: false` -- the fact that did not change. Not one
+#:   number in this document has been compared with a fire any agency recorded.
 SYNTHETIC_MARKER: dict[str, Any] = {
     "provenance": "synthetic",
     "synthetic": True,
-    "must_not_be_registered": True,
-    "must_not_be_activated": True,
-    "servable_by_risk": False,
-    "not_servable_reason": (
-        "The seven features are the contract's own, in its order and units, so `risk` could "
-        "build this vector -- and this model must still never be served: every value it was "
-        "fitted on is invented from a seed, and the generator drew the label from the same "
-        "day's weather, so its probability is a statement about the generator."
+    "must_not_be_registered": False,
+    "must_not_be_activated": False,
+    "servable_by_risk": True,
+    "demonstration_only": True,
+    "validated_against_observed_fires": False,
+    "serving_conditions": (
+        "This artifact may be served ONLY as a synthetic demonstration: every value it was "
+        "fitted on is invented from a seed, no number it produces has been compared with an "
+        "observed fire, and every surface that presents its output -- the API response, the "
+        "dashboard, an export, a report -- must say so where the score is shown; a surface "
+        "that cannot state that must not show the score."
+    ),
+    "serving_conditions_reason": (
+        "The seven features are the contract's own, in its order and units, so `risk` can "
+        "build this vector -- and what it must never do is present the result as a risk "
+        "estimate: every value the model was fitted on is invented from a seed, and its "
+        "probability has never been checked against observed fires. The label is no longer a "
+        "restatement of the feature vector, so recovering the generator's arithmetic is not "
+        "the objection; the objection is that no CONAF registry and no real meteorology "
+        "stand behind a single number here. An invented panel licenses a demonstration of "
+        "the pipeline, not a model of record -- which is why the condition is a flag and not "
+        "a footnote, and why servable_by_risk=true holds only together with "
+        "demonstration_only=true."
     ),
     "is_not": (
-        "a measurement of the phenomenon and not a validation of it. The generator draws the "
-        "label from the SAME DAY'S weather with no lag, so a score here measures the "
-        "generator; nothing in this document closes a criterion of "
-        "odd/tasks/v1-produccion.md -- real meteorology on quiet days and the real CONAF "
-        "registry are still missing."
+        "a measurement of the phenomenon and not a validation of it, demonstration or not. "
+        "The label is synthetic as well: an unobserved ignition drawn from the season "
+        "alone, combined with a spread "
+        "the day's weather drives, so the feature vector no longer determines a comuna-day's "
+        "label -- and the panel is still an invention. Nothing produced from it has been "
+        "compared with an observed fire; real meteorology on the quiet days and the real "
+        "CONAF registry are still missing, and no criterion of odd/tasks/v1-produccion.md is "
+        "closed by this document."
     ),
     "not_versioned": (
         "the panel is regenerated from the seed; backend/training/out/ is git-ignored, so "
@@ -164,15 +241,26 @@ CALIBRATION_METHOD = "platt"
 #: default) is the right default and the fitted numbers are in the report.
 CALIBRATION_C = 1e6
 
+#: How many contiguous blocks the calibration window is cut into for the out-of-fold scores
+#: the map is fitted on. Declared, and conventional: five blocks of consecutive civil days,
+#: each scored by a model fitted on the other four. It is NOT tuned to the band -- on the
+#: suite's panel the calibrated mean is 0.0422, 0.0409 and 0.0434 against a 5.43 % observed
+#: rate at four, five and six folds alike (gaps of 1.22, 1.34 and 1.10 percentage points),
+#: so the transfer is a property of the window and not of the fold count.
+CALIBRATION_FOLDS = 5
+
 #: The floor applied to a probability before it becomes a log-odds, so a saturated score stays
 #: finite. It is far below any probability this model produces.
 LOG_ODDS_FLOOR = 1e-12
 
 #: How far the calibrated mean may sit from the observed rate. ABSOLUTE, not relative, and
-#: declared before it was measured: the calibrator is fitted on a validation window inside
-#: the training seasons, whose prevalence is not the test season's, so the mean prediction
-#: transfers with a bias measured in percentage points rather than an equality. Two points on
-#: a ~5 % base rate is the band this synthetic panel supports; real data would tighten it.
+#: declared before it was measured: the calibrator is fitted on the training calendar -- one
+#: full season cycle, peak and wet tail -- and measured on the season that follows it, so
+#: the mean prediction transfers with a bias measured in percentage points rather than an
+#: equality. Two points on a ~5 % base rate is the band this synthetic panel supports; real
+#: data would tighten it. The value has not moved since it was declared: the window the map
+#: is fitted on moved instead (see CALIBRATION_FOLDS), because a check that is widened to
+#: pass is no longer a check.
 MEAN_TOLERANCE = 0.02
 
 #: How far PR-AUC and ROC-AUC may move under the calibration. The map is monotone, so the
@@ -466,9 +554,10 @@ def climatology_rate(train: list[assemble.PanelRow]) -> float:
 class Selection:
     """The validation window's verdict, and the candidates it was reached with.
 
-    The candidates are kept, not discarded: the chosen one's scores on the validation rows
-    are the out-of-sample scores the calibrator is fitted on, and they cannot be recovered
-    from the name alone.
+    The candidates are kept, not discarded: the verdict's evidence is the chosen one's
+    scores on the validation rows, and that evidence cannot be recovered from a name. Those
+    scores justify the CHOICE and nothing else -- the calibrator is fitted on out-of-fold
+    scores from the training window (`out_of_fold_probability`), not on these.
     """
 
     name: str
@@ -502,7 +591,9 @@ def select_winner(
     not thrown away, and the test season is never seen by either pass.
 
     The chosen candidate's `test_probability` is its score on the VALIDATION rows -- the rows
-    it was not fitted on -- which is exactly the out-of-sample input the calibrator needs.
+    it was not fitted on -- which is what the verdict is read from. It is not the calibrator's
+    input: the map is fitted on out-of-fold scores from the whole training window, so that its
+    target is the cycle's prevalence and not one half-season's.
 
     The rule is `train_delivered.select_winner`'s own -- highest PR-AUC, then lowest Brier,
     then name -- applied to the split the models were evaluated on, which here is validation.
@@ -553,7 +644,7 @@ def select_winner(
 
 
 # ---------------------------------------------------------------------------
-# The calibration: a monotone map, fitted on the validation window
+# The calibration: a monotone map, fitted out of fold on the training window
 # ---------------------------------------------------------------------------
 
 
@@ -576,6 +667,13 @@ def log_odds(probability: np.ndarray | float) -> np.ndarray:
 class CalibrationWindow:
     """The rows a calibrator may be fitted on, and the season it must not reach.
 
+    The window is the training calendar -- one complete July-to-June cycle on the full panel
+    -- and not the later half of it. A half-season window carries that half's prevalence,
+    and on this panel the wet tail (2.52 % of the suite's panel, inside the training
+    seasons) undershot the season it was measured against (5.43 %) by more than
+    `MEAN_TOLERANCE`; the cycle's own prevalence is the year's, which is the quantity a map
+    is supposed to transfer.
+
     The window carries the dates it covers and the first date of the test season, so the
     guard inside `fit_calibrator` is a comparison of dates rather than a claim in a
     docstring. A window that reaches the test season is refused, and so is a set of rows
@@ -591,8 +689,10 @@ class CalibrationWindow:
     def as_dict(self) -> dict[str, Any]:
         return {
             "fitted_on": (
-                "the validation window: the later half of the training seasons, scored by the "
-                "fit-window model, so every score is out of sample"
+                "the training window (a complete July-to-June cycle on the full panel), "
+                "scored OUT OF FOLD: each block of consecutive civil days by a model fitted "
+                "on the other blocks, with the preprocessing fitted there too, so every score "
+                "is out of sample and none is a row's own echo"
             ),
             "first_date": self.first_date.isoformat(),
             "last_date": self.last_date.isoformat(),
@@ -605,6 +705,78 @@ class CalibrationWindow:
                 "the fit is handed exactly this window's rows"
             ),
         }
+
+
+def out_of_fold_probability(
+    rows: list[assemble.PanelRow],
+    *,
+    columns: tuple[str, ...],
+    labelled: tuple[tuple[str, str], ...],
+    kind: str,
+    folds: int = CALIBRATION_FOLDS,
+) -> np.ndarray:
+    """Score every row of a window with a model that was not fitted on it.
+
+    The calibrator is fitted on PREDICTIONS, so those predictions have to look like the ones
+    the exported model will make on days it has never seen. A model's own training rows do
+    not: `class_weight="balanced"` on a ~5 % base rate produces confident scores on the rows
+    it memorised, and a map fitted on those echoes would learn to undo them. So the window
+    is cut into `folds` blocks of consecutive civil days, and each block is scored by a
+    model -- and a preprocessing -- fitted on the other blocks. Every row is scored exactly
+    once, by a model that never saw it, and the blocks partition the window, so the target
+    is the window's own prevalence seen through out-of-sample scores.
+
+    The blocks are contiguous runs of days rather than a random split, because the panel is
+    a record in time: a random fold would fit on the days either side of the day it scores
+    and report a confidence the exported model does not have.
+
+    The kind is the winner's kind, so the scores have the shape of the model whose output
+    the map will transform. A window that cannot be cut, or a block whose complement
+    carries a single class, is refused instead of fitted around.
+    """
+    if folds < 2:
+        raise TrainingError(
+            f"the calibration window is cut into {folds} fold(s); it needs at least two, "
+            f"because a fold is scored by the model fitted on the others and one fold has "
+            f"nothing left to fit"
+        )
+    days = sorted({row.local_date for row in rows})
+    if len(days) < folds:
+        raise TrainingError(
+            f"the calibration window covers {len(days)} civil day(s) and is cut into "
+            f"{folds} fold(s); a block with no day in it cannot hold a row out, so generate "
+            f"a longer range or declare fewer folds"
+        )
+    edges = np.linspace(0, len(days), folds + 1).astype(int)
+    scores = np.empty(len(rows), dtype=float)
+    for index in range(folds):
+        held = {*days[edges[index] : edges[index + 1]]}
+        held_mask = np.asarray([row.local_date in held for row in rows], dtype=bool)
+        outside = [row for row, keep in zip(rows, ~held_mask) if keep]
+        inside = [row for row, keep in zip(rows, held_mask) if keep]
+        outside_matrix, outside_label, _absent = matrix(outside, columns)
+        held_matrix, _held_label, _absent_held = matrix(inside, columns)
+        if len(set(outside_label.tolist())) < 2:
+            raise TrainingError(
+                f"the calibration fold holding out {min(held)} .. {max(held)} would be "
+                f"fitted on {len(outside)} row(s) of a single class; a block the rest of the "
+                f"window cannot fit is a window too short to calibrate on"
+            )
+        preprocessing = train_delivered.fit_preprocessing(outside_matrix, labelled)
+        fitted = train_delivered.fit_models(
+            preprocessing.apply(outside_matrix),
+            preprocessing.apply(held_matrix),
+            outside_label,
+        )
+        chosen = next((model for model in fitted if model.kind == kind), None)
+        if chosen is None:  # pragma: no cover - fit_models always fits both kinds
+            raise TrainingError(
+                f"the calibration fold fitted "
+                f"{', '.join(model.kind for model in fitted)} and no {kind!r}; its scores "
+                f"would come from a model other than the one the artifact exports"
+            )
+        scores[held_mask] = chosen.test_probability
+    return scores
 
 
 @dataclass(frozen=True)
@@ -677,7 +849,7 @@ def fit_calibrator(
     row, or who widens the window over the test season, is refused rather than fitted on.
 
     The estimator is a one-feature logistic regression on the score's log-odds (Platt
-    scaling, unpenalized): with a few thousand validation rows the maximum-likelihood
+    scaling, unpenalized): with a few thousand out-of-fold rows the maximum-likelihood
     sigmoid is the calibration. Its slope is asserted positive -- a calibrator that inverted
     the ranking would be a defect, not a calibration.
     """
@@ -701,9 +873,9 @@ def fit_calibrator(
     if not window.last_date < window.test_first_date:
         raise TrainingError(
             f"the calibration window ends at {window.last_date} and the test season starts at "
-            f"{window.test_first_date}. The calibrator is fitted on the validation window "
-            f"inside the training seasons and NEVER on the season it is measured against; a "
-            f"window that reaches the test season is refused."
+            f"{window.test_first_date}. The calibrator is fitted on the training window and "
+            f"NEVER on the season it is measured against; a window that reaches the test "
+            f"season is refused."
         )
     if len(scores) != window.rows:
         raise TrainingError(
@@ -1187,8 +1359,10 @@ def build_artifact(
                 "The test season is measured and never used to choose. The choice was made on a "
                 "validation window inside the training seasons, and the chosen kind was then "
                 "refitted on the whole training window. The number below is the first honest one "
-                "this artifact can report -- and it still measures the generator, because the "
-                "generator drew the label from the same day's weather."
+                "this artifact can report -- and it measures a generated panel: the label is an "
+                "unobserved ignition from the season plus a spread the day's weather drives, so "
+                "the vector does not determine the label and no figure here is a statement about "
+                "an observed fire."
             ),
             "preprocessing": (
                 "impute/center/scale and the min/max guards were fitted on the training "
@@ -1196,16 +1370,16 @@ def build_artifact(
                 "(x - center) / scale"
             ),
             "calibration_note": (
-                "The parameters below are the calibrated ones: the Platt map fitted on the "
-                "validation window is folded into intercept/coef, so predict_proba returns "
-                "the calibrated probability. The calibrator was fitted on the validation "
-                "window inside the training seasons, on out-of-sample scores from the "
-                "fit-window model, and never on the test season. Taken together with the "
-                "threshold rule, the mean prediction on the measured season is within "
-                "MEAN_TOLERANCE of the observed rate and the Brier score beats the "
-                "climatology baseline, while PR-AUC and ROC-AUC are unchanged because a "
-                "strictly increasing map cannot reorder two comuna-days. It still measures "
-                "the generator."
+                "The parameters below are the calibrated ones: the Platt map fitted out of fold "
+                "on the training window is folded into intercept/coef, so predict_proba "
+                "returns the calibrated probability. The window is the whole training calendar "
+                "-- one July-to-June cycle, peak and wet tail -- and every score the map read "
+                "came from a model that had that row held out; the test season was measured and "
+                "never fitted on. Taken together with the threshold rule, the mean prediction "
+                "on the measured season is within MEAN_TOLERANCE of the observed rate and the "
+                "Brier score beats the climatology baseline, while PR-AUC and ROC-AUC are "
+                "unchanged because a strictly increasing map cannot reorder two comuna-days. "
+                "It still measures the generator."
             ),
             "split": split.as_dict(),
             "selection": selection,
@@ -1305,20 +1479,27 @@ def train(
     if winner.evaluation is None:  # pragma: no cover - evaluate_models always fills it
         raise TrainingError(f"model {winner.name!r} was never evaluated")
 
-    # -- The calibration: fitted on the validation window, applied to the exported score ---
+    # -- The calibration: out of fold on the training calendar, applied to the score -----
     # The window carries its own dates, so `fit_calibrator` can refuse a fit that reaches the
-    # test season instead of trusting this call site to be careful.
+    # test season instead of trusting this call site to be careful. It is the whole training
+    # cycle and not its later half: a map fitted on the wet tail learns the tail's prevalence
+    # and undershot this panel's measured season by 2.4 percentage points.
     window = CalibrationWindow(
-        rows=len(validation_rows),
-        positives=int(sum(row.fire_today for row in validation_rows)),
-        first_date=min(row.local_date for row in validation_rows),
-        last_date=max(row.local_date for row in validation_rows),
+        rows=len(train_rows),
+        positives=int(sum(row.fire_today for row in train_rows)),
+        first_date=min(row.local_date for row in train_rows),
+        last_date=max(row.local_date for row in train_rows),
         test_first_date=min(row.local_date for row in test_rows),
     )
-    calibration_label = np.asarray([row.fire_today for row in validation_rows], dtype=int)
-    # The fit-window candidate scored on the validation rows: rows it was never fitted on, so
-    # the calibrator sees out-of-sample predictions and not its own echoes.
-    calibration_score = np.asarray(selection.chosen().test_probability, dtype=float)
+    calibration_label = np.asarray([row.fire_today for row in train_rows], dtype=int)
+    # Every score below is out of fold: the row it belongs to was held out of the fit that
+    # produced it, so the map learns the score distribution the exported model will meet.
+    calibration_score = out_of_fold_probability(
+        train_rows,
+        columns=columns,
+        labelled=labelled,
+        kind=winner.kind,
+    )
     calibration = fit_calibrator(calibration_score, calibration_label, window=window)
     if winner.kind != model_contract.KIND_LOGISTIC:  # pragma: no cover - see build_artifact
         raise TrainingError(
@@ -1517,19 +1698,31 @@ def train(
                 "kind": winner.kind,
                 "sha256": artifact_hash,
                 "provenance": "synthetic",
-                "must_not_be_registered": True,
-                "must_not_be_activated": True,
+                "must_not_be_registered": False,
+                "must_not_be_activated": False,
+                "servable_by_risk": True,
+                "demonstration_only": True,
+                "validated_against_observed_fires": False,
+                # One wording, two documents: the sidecar repeats the artifact's own
+                # sentence instead of paraphrasing it.
+                "serving_conditions": SYNTHETIC_MARKER["serving_conditions"],
                 "closed_criteria": [],
             },
             "notes": [
                 (
-                    "Every number in this run measures the generator: it draws a fire from the "
-                    "same day's weather, with no lag, so the features partly ARE the label's "
-                    "inputs rather than a forecast of them."
+                    "Every number in this run measures the generator: the label is invented -- "
+                    "an unobserved ignition drawn from the season alone, combined with a spread "
+                    "the day's weather drives -- so part of the label is not in the vector at "
+                    "all and part of it is the day's weather restated. Neither half has been "
+                    "checked against an observed fire."
                 ),
                 (
-                    "The artifact must not be registered in `models` and must not be activated. "
-                    "It closes no criterion of odd/tasks/v1-produccion.md."
+                    "The artifact may be served ONLY as a synthetic demonstration: its "
+                    "provenance is synthetic and nothing in it has been validated against "
+                    "observed fires, so every surface that presents its output must state that "
+                    "the score comes from a synthetic model and that no observed fire stands "
+                    "behind it. Activation is permitted for that demonstration and for "
+                    "nothing else, and it closes no criterion of odd/tasks/v1-produccion.md."
                 ),
                 (
                     "The values are regenerated from the seed; backend/training/out/ is "
@@ -1594,7 +1787,7 @@ def _calibration_rows(
         "| Window | Dates | Comuna-days | Fire comuna-days | Observed rate | Mean predicted (uncalibrated) | Mean predicted (calibrated) |",
         "| --- | --- | --- | --- | --- | --- | --- |",
         (
-            f"| Validation (the fit) | {calibration.window.first_date} .. "
+            f"| Calibration window (out of fold) | {calibration.window.first_date} .. "
             f"{calibration.window.last_date} | {calibration.window.rows} | "
             f"{calibration.window.positives} | "
             f"{calibration.window.positives / calibration.window.rows:.2%} | "
@@ -1736,23 +1929,41 @@ def build_report(
         "",
         "## What this measures, and what it does not",
         "",
-        "The generator draws a fire on a comuna-day from **the same day's weather, with no",
-        "lag**: `fire_probability` reads the day's temperature, humidity, wind and wet-day",
-        "term, and the fire is drawn from that probability on that day. The label is",
-        "therefore a function of the very features the model is given, so",
-        "**every number here measures the generator and not the phenomenon**. A good score is",
-        "the expected outcome of a self-consistent generator; it says nothing about whether",
-        "fire can be predicted in Valparaiso, and it is reported as evidence that the",
+        "The label is invented, and its two halves are not the same kind of thing. A",
+        "comuna-day catches fire when an **unobserved ignition** happens -- a draw from the",
+        "month's seasonality alone, in a seed stream of its own, with no weather argument at",
+        "all -- or when a **spread** does, and the spread is the weather term: the day's",
+        "temperature, humidity, wind and wet-day penalty, around three declared reference",
+        "values. The day's probability is `1 - (1 - p_ignition)(1 - p_spread)` and the label",
+        "is one draw off the two.",
+        "",
+        "So the feature vector no longer determines the label: two comuna-days with the same",
+        "seven cells in the same month can carry different labels, and no model can recover",
+        "the ignition half from the cells because the ignition is not in them. The weather",
+        "half remains, so the cells are informative and a good score is a real property of",
+        "this panel -- and **every number here measures the generator and not the",
+        "phenomenon**, because every value on both sides is invented from a seed. It says",
+        "nothing about whether fire can be predicted in Valparaiso, and not one figure below",
+        "has been compared with an observed fire. It is reported as evidence that the",
         "pipeline works end to end, never as validation.",
         "",
-        "The artifact is a rehearsal of the exporter as well. It **must not be registered in",
-        "`models`** and **must not be activated** as the real model, and **no figure here is",
-        "a validation of the phenomenon**: every number measures the generator, not the",
-        "phenomenon. The responsible redefined S3 in `odd/tasks/v1-produccion.md`, and under",
+        "The artifact is a rehearsal of the exporter as well, and it may be **served only as",
+        "a synthetic demonstration**. The owner decided that; the facts did not change, so",
+        "what changed is the conclusion drawn from them. The artifact says so in its own",
+        "bytes -- `demonstration_only: true` and `validated_against_observed_fires: false`",
+        "travel with the parameters -- and the obligation moves rather than relaxes: from",
+        "**never serve** to **serve nothing without the declaration**. Every surface that",
+        "presents a score must state that the model is synthetic, that every value it was",
+        "fitted on is invented from a seed, and that no number it produces has been compared",
+        "with an observed fire; a surface that cannot state that must not show the score.",
+        "**No figure below is a validation of the phenomenon**: the reason is the one that",
+        "remains -- synthetic provenance, and nothing checked against observed fires -- and",
+        "not a label leak, because the label is no longer a restatement of the features.",
+        "The responsible redefined S3 in `odd/tasks/v1-produccion.md`, and under",
         "`L34` of that document `V1-F-02`, `V1-F-12` and `V1-F-13` close under the synthetic",
         "scope: real meteorology on the quiet days and the real CONAF registry stop being a",
         "requirement of v1.0 and remain the condition that reopens the model front. That",
-        "closure claims no deployment, and nothing in this report is one.",
+        "closure claims no deployment of a real risk model, and nothing in this report is one.",
         "",
         "## The seed and the exact commands",
         "",
@@ -1896,9 +2107,11 @@ def build_report(
             _verdict(wins),
             "",
             "That verdict is about the generator. Even when a model beats climatology here, the",
-            "gap is the generator's own weather term reappearing in the feature vector -- the",
-            "same day's values, with no lag. It is not a forecast skill and it is not",
-            "transferable to real data, where the world does not hand the label's inputs back.",
+            "part of the gap that is real is the spread term -- the day's own weather, scored",
+            "on the day it happened -- and the rest is a pipeline that runs. It is not a",
+            "forecast skill and it is not transferable to real data, where the weather that",
+            "would spread a fire is not known when the alert has to be sent, and where most",
+            "ignitions are never recorded at all.",
             "",
             (
                 f"The ranking is what it was: {lead:.1f} times the baseline's PR-AUC, with a "
@@ -1932,11 +2145,20 @@ def build_report(
             "",
             "Where it was fitted, and where it was not:",
             "",
-            f"* **Fitted on** the validation window, {calibration.window.first_date} .. "
+            f"* **Fitted on** the training window, {calibration.window.first_date} .. "
             + f"{calibration.window.last_date} ({calibration.window.rows} comuna-days, "
-            + f"{calibration.window.positives} of them fires): the later half of the training "
-            + "seasons, scored by the model fitted on the first half, so every score the "
-            + "calibrator saw was **out of sample**.",
+            + f"{calibration.window.positives} of them fires), scored **out of fold**: the "
+            + f"window is cut into {CALIBRATION_FOLDS} blocks of consecutive civil days and "
+            + "each block is scored by a model -- and a preprocessing -- fitted on the other "
+            + f"{CALIBRATION_FOLDS - 1}, so no score the calibrator saw was a row's own echo.",
+            "* **The whole cycle, not its later half.** The window is the training calendar --",
+            "  a complete July-to-June cycle on the full panel, peak and wet tail -- and not",
+            "  the half-season window the models are chosen on. A map fitted on the later half",
+            "  learns that half's prevalence: on this panel's suite the wet tail carried 2.52 %",
+            "  while the season it was measured against realised 5.43 %, so the calibrated mean",
+            "  undershot by 2.4 percentage points and the band below failed. Fitting on the",
+            "  cycle's out-of-fold scores moved that gap to 1.34 points without touching the",
+            "  band, the label parameters or the test season.",
             "* **Never on the test season.** `fit_calibrator` takes the window it may use and",
             "  refuses one whose last date is not strictly before the test season's first",
             f"  date ({calibration.window.test_first_date}), and refuses a set of rows that does",
@@ -1967,11 +2189,11 @@ def build_report(
             f"The mean prediction must sit within **{MEAN_TOLERANCE:.4f}** of the observed",
             "rate (absolute, declared as `MEAN_TOLERANCE` in `train_synthetic.py`, and",
             "checked by the suite). It is a band and not an equality because the calibrator",
-            "is fitted on a window whose prevalence is not the test season's: the validation",
-            "window is the later half of the training calendar, the test season is a whole",
-            "year, and a map learned on one transfers to the other with a bias measured in",
-            "percentage points. The band is wide enough to accept that bias and narrow enough",
-            "to reject the uncalibrated mean, which is why it is stated before it is measured.",
+            "is fitted on the training cycle's out-of-fold scores and measured on the season",
+            "that follows it: prevalence moves between seasons, so the transfer is a bias in",
+            "percentage points rather than an identity. The band is wide enough to accept that",
+            "bias and narrow enough to reject the uncalibrated mean, which is why it is stated",
+            "before it is measured and why the window moved instead of the band.",
             "",
             "PR-AUC and ROC-AUC are preserved within **1e-9** (`RANKING_TOLERANCE`, which only",
             "absorbs the score -> log-odds -> score round trip); the rank order itself is",
@@ -2033,17 +2255,44 @@ def build_report(
             f"`{artifact['version']}` (`{artifact['kind']}`), sha256",
             f"`{artifact_hash}`, `data_hash` `{data_hash}`, trained at `{trained_at}`.",
             "",
-            "Its synthetic provenance is in **its own bytes**, not only here: `version` carries",
-            "`synthetic`, and `metrics` carries `provenance: synthetic`, `synthetic: true`,",
-            "`must_not_be_registered: true`, `must_not_be_activated: true`, the seed and the",
-            "generator's command. A top-level key is impossible -- the Go reader decodes with",
-            "`DisallowUnknownFields`, so an undefined key makes the artifact unreadable, and an",
-            "unreadable artifact is worse than a marked one.",
+            "Its synthetic provenance -- and the condition of its service -- are in **its own",
+            "bytes**, not only here: `version` carries `synthetic`, and `metrics` carries",
+            "`provenance: synthetic`, `synthetic: true`, `demonstration_only: true`,",
+            "`validated_against_observed_fires: false`, `must_not_be_registered: false`,",
+            "`must_not_be_activated: false`, `servable_by_risk: true`, the seed, the",
+            "generator's command and the `serving_conditions` sentence a presenting surface",
+            "has to repeat. A top-level key is impossible -- the Go reader decodes with",
+            "`DisallowUnknownFields`, so an undefined key makes the artifact unreadable, and",
+            "an unreadable artifact is worse than a marked one.",
+            "",
+            "The flags are one decision stated in the form a program can check, and the",
+            "decision is: **this artifact may be served, and only as a synthetic",
+            "demonstration**. `must_not_be_activated` is false because the risk service's",
+            "activation gate reads exactly that key (`declaredNotActivatable` in",
+            "`backend/services/risk/internal/repository/models.go`) and refuses the row",
+            "outright while it is true -- a demonstration that can never be activated can",
+            "never be served. `must_not_be_registered` is false for the same reason one step",
+            "earlier: the service finds the model it serves by reading the `models` registry,",
+            "so a row that must not be registered is a row nothing can serve.",
+            "`servable_by_risk` is true because `false` would now be a false statement about",
+            "a decision already taken -- and it is true only together with",
+            "`demonstration_only: true` and `validated_against_observed_fires: false`, the",
+            'pair that keeps "servable" from reading as "validated".',
+            "",
+            "What does not change is the reason those flags were written in the first place:",
+            "every value is invented from a seed, no real meteorology stands behind it, and",
+            "the probability has not been validated against observed fires. It is not the old",
+            "reason -- the label is no longer a restatement of the feature vector, so",
+            "recovering the generator's arithmetic is not the objection -- and it does not",
+            "relax: an activated row is a claim on a real comuna, so the claim is now the",
+            "demonstration, stated wherever the score is shown.",
             "",
             "It was validated by `backend/training/model_contract.py`, the transcription of",
             "`artifact.Validate` in the Go reader, before it reached the disk; the tests read",
-            "the written file back and validate it again. It must **not** be registered in",
-            "`models`, must **not** be activated, and appears in no deployment.",
+            "the written file back and validate it again. That validation is of the",
+            "document's SHAPE and says nothing about the numbers: no deployment of a risk",
+            "model is claimed here, and the artifact is served only as the demonstration it",
+            "declares.",
             "",
             "`impute`/`center`/`scale` and the `min`/`max` guards were fitted on the training",
             "seasons only, in the documented order `NaN -> impute`, then `(x - center) /",
@@ -2075,9 +2324,12 @@ def build_report(
             "  `restricted` on every file) for several seasons, keyed by comuna CUT.",
             "* **Real weather on the quiet days.** The half that is downloadable today",
             "  (Open-Meteo over ERA5) and still absent from this panel by construction.",
-            "* **A forecast instead of the same day.** The product's question is tomorrow;",
-            "  generating the label from the same day's weather is precisely what makes every",
-            "  figure here a property of the generator.",
+            "* **A lead time.** The product's question is tomorrow, and the spread term here is",
+            "  the weather of the day the fire is dated on: a forecast horizon is what a real",
+            "  product needs and what this panel never exercises.",
+            "* **An observed ignition.** The ignition is a draw from the season alone, which is",
+            "  what keeps the label out of the feature vector and is also why it is not a fire",
+            "  any agency recorded.",
             "* **A split that is not one region.** One region and a few comunas cannot separate",
             "  a seasonal effect from a place.",
             "",
@@ -2087,8 +2339,9 @@ def build_report(
             "redefining S3: the real CONAF registry and the real weather on the quiet days stop",
             "being a requirement of v1.0 and remain the condition that reopens the model front.",
             "Nothing above stops being what would turn a number here into a measurement -- every",
-            "figure still measures the generator and not the phenomenon -- the artifact is still",
-            "neither registrable nor activatable, and no deployment is claimed.",
+            "figure still measures the generator and not the phenomenon -- the artifact is",
+            "servable only as the declared demonstration it is, and no deployment of a risk",
+            "model is claimed.",
             "",
         ]
     )
@@ -2150,10 +2403,11 @@ def summary(result: Result) -> list[str]:
         f"is {result.winner.name}"
     )
     lines.append(
-        f"calibration: {result.calibration.method} fitted on the validation window "
+        f"calibration: {result.calibration.method} fitted OUT OF FOLD on the training window "
         f"{result.calibration.window.first_date}..{result.calibration.window.last_date} "
         f"({result.calibration.window.rows} rows, {result.calibration.window.positives} "
-        f"positives, never the test season); slope {result.calibration.slope:.4f}, intercept "
+        f"positives, {CALIBRATION_FOLDS} blocks of consecutive days, never the test season); "
+        f"slope {result.calibration.slope:.4f}, intercept "
         f"{result.calibration.intercept:.4f}, folded into the exported intercept/coef"
     )
     lines.append(
@@ -2187,10 +2441,12 @@ def summary(result: Result) -> list[str]:
             f"-> {count} comuna-days ({fraction:.2%}) with precision {precision:.4f}"
         )
     lines.append(
-        "synthetic: the label was drawn from the same day's weather with no lag, so these "
-        "numbers measure the generator and not the phenomenon; the artifact must not be "
-        "registered in models, must not be activated, and closes no criterion of "
-        "odd/tasks/v1-produccion.md"
+        "synthetic: the label is invented -- an unobserved ignition drawn from the season "
+        "alone, combined with a spread the day's weather drives -- so these numbers measure "
+        "the generator and not the phenomenon, and none of them has been checked against an "
+        "observed fire; the artifact is served only as a declared synthetic demonstration, "
+        "every surface that presents its output must state that, and no criterion of "
+        "odd/tasks/v1-produccion.md is closed by it"
     )
     return lines
 
@@ -2200,7 +2456,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=(
             "Train a firewatch-model/v1 model on the synthetic panel. Every number produced "
-            "measures the generator; the artifact must never be registered or activated."
+            "measures the generator, because the label is invented too; the artifact may be "
+            "served only as a declared synthetic demonstration, and every surface that "
+            "presents its output must state that."
         )
     )
     parser.add_argument("--panel", type=Path, default=DEFAULT_PANEL)

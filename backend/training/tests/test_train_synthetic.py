@@ -1,10 +1,21 @@
 """Training on the synthetic panel: the split, the baseline, the artifact, determinism.
 
-Every number here is evidence about the GENERATOR. The generator draws a fire from the
-same day's weather with no lag, so a model fitted on this panel is allowed to be good:
-that agreement is what the pipeline is being proven with, and it says nothing about the
-phenomenon. The prohibition travels with the artifact (`metrics.provenance`,
-`must_not_be_registered`, `must_not_be_activated`) and is asserted from the file.
+Every number here is evidence about the GENERATOR. Its label is an unobserved ignition
+drawn from the season alone, OR'd with a spread the day's weather drives, so a model
+fitted on this panel is allowed to be good -- and it is still measuring an invention, not
+the phenomenon.
+
+THE ARTIFACT IS SERVABLE, AND ONLY AS A DECLARED SYNTHETIC DEMONSTRATION. The declaration
+travels with the parameters, in the artifact's own bytes: `provenance: synthetic`,
+`synthetic: true`, `demonstration_only: true`, `validated_against_observed_fires: false`,
+`must_not_be_registered: false`, `must_not_be_activated: false`, `servable_by_risk: true`
+and the `serving_conditions` sentence every presenting surface has to repeat. The two
+tests that carry that contract are
+`test_the_artifact_is_servable_only_with_the_demonstration_condition` -- which fails if the
+artifact ever becomes servable without the condition -- and
+`test_the_artifact_never_claims_a_validation_it_does_not_have`, which fails if it starts
+claiming a validation no observed fire supports. The limit the decision does not change is
+asserted with them: nothing in this document stands on an observed fire.
 
 The expectations that can be derived without the module are derived again: the split's
 ordering is recomputed from the panel rows, the climatology baseline's PR-AUC and Brier
@@ -151,14 +162,25 @@ def test_the_exported_artifact_passes_the_independent_contract_checker(run):
     assert set(document) <= set(model_contract.ARTIFACT_KEYS)
 
 
-def test_the_artifact_declares_its_synthetic_provenance(run):
+def test_the_artifact_declares_its_synthetic_provenance_and_its_demonstration(run):
     document = model_contract.load_artifact(run.out_dir / "artifact.json")
     assert "synthetic" in document["version"]
     assert document["version"] == train_synthetic.ARTIFACT_VERSION
     metrics = document["metrics"]
     assert metrics["provenance"] == "synthetic"
-    assert metrics["must_not_be_registered"] is True
-    assert metrics["must_not_be_activated"] is True
+    # The provenance alone is not the marker any more: the flags beside it say the artifact
+    # IS served and under which condition, so a document that kept `synthetic` and dropped
+    # them would pass every other assertion here.
+    assert metrics["synthetic"] is True
+    assert metrics["demonstration_only"] is True
+    assert metrics["validated_against_observed_fires"] is False
+    assert metrics["servable_by_risk"] is True
+    # The two flags the Go service reads. `must_not_be_activated` is what
+    # `declaredNotActivatable` refuses on, so a demonstration the registry can never
+    # activate is a demonstration it can never serve; and a row that must not be registered
+    # is a row that does not exist to be read by `ActiveModel` at all.
+    assert metrics["must_not_be_activated"] is False
+    assert metrics["must_not_be_registered"] is False
     assert metrics["seed"] == SEED
     # The command that regenerates the data, so the document is auditable without the
     # files it was fitted on -- which are git-ignored and never committed.
@@ -166,13 +188,112 @@ def test_the_artifact_declares_its_synthetic_provenance(run):
     assert document["data_hash"] == run.data_hash
 
 
+def service_declaration_violations(marker: dict) -> list[str]:
+    """What a marker must carry whenever it says the artifact may be served.
+
+    Written once and applied twice: to the marker this run wrote, where it must find
+    nothing, and to copies of that marker with one piece of the declaration removed, where
+    it must find the missing piece. A check that cannot fail is not a check, and the point
+    of the check is the rule this unit records -- the artifact may be served, and a
+    `true` here without the demonstration condition beside it is precisely the defect.
+    """
+    violations: list[str] = []
+    servable = (
+        marker.get("servable_by_risk") is True
+        or marker.get("must_not_be_activated") is False
+        or marker.get("must_not_be_registered") is False
+    )
+    if not servable:
+        return violations
+    if marker.get("demonstration_only") is not True:
+        violations.append("servable without demonstration_only")
+    if marker.get("validated_against_observed_fires") is not False:
+        violations.append("servable while claiming a validation against observed fires")
+    conditions = marker.get("serving_conditions")
+    if not isinstance(conditions, str) or not conditions.strip():
+        violations.append("servable without serving_conditions")
+        return violations
+    text = conditions.lower()
+    for phrase in (
+        "only as a synthetic demonstration",
+        "invented from a seed",
+        "observed fire",
+        "every surface",
+        "must not show the score",
+    ):
+        if phrase not in text:
+            violations.append(f"serving_conditions does not state {phrase!r}")
+    return violations
+
+
+def test_the_artifact_is_servable_only_with_the_demonstration_condition(run):
+    """The condition of service is a flag, so a surface can read it and a test can hold it.
+
+    A sentence can be softened by an edit that reads like a copy edit and nothing would
+    notice; `demonstration_only` and `validated_against_observed_fires` are claims the same
+    edit has to make in a form that fails here.
+    """
+    metrics = model_contract.load_artifact(run.out_dir / "artifact.json")["metrics"]
+    assert metrics["servable_by_risk"] is True
+    assert metrics["must_not_be_activated"] is False
+    assert metrics["must_not_be_registered"] is False
+    assert service_declaration_violations(metrics) == [], service_declaration_violations(metrics)
+    # The same check, aimed at each way the declaration could be dropped while the artifact
+    # keeps saying it may be served. Every one of these has to be caught.
+    for broken in (
+        {**metrics, "demonstration_only": False},
+        {**metrics, "validated_against_observed_fires": True},
+        {**metrics, "serving_conditions": ""},
+        {key: value for key, value in metrics.items() if key != "serving_conditions"},
+        {**metrics, "serving_conditions": "Synthetic data; use with care."},
+    ):
+        assert service_declaration_violations(broken), broken
+
+
+def test_the_artifact_never_claims_a_validation_it_does_not_have(run):
+    """The fact the decision does not change, in the artifact and in the prose beside it.
+
+    The conclusion drawn from the provenance changed; the provenance did not. A reader of
+    the artifact alone must still learn that no observed fire stands behind any number in
+    it, and a regression that starts claiming a validation is refused by the same check.
+    """
+    document = model_contract.load_artifact(run.out_dir / "artifact.json")
+    metrics = document["metrics"]
+    assert metrics["validated_against_observed_fires"] is False
+    assert metrics["provenance"] == "synthetic"
+    assert "synthetic" in document["version"]
+    # The reasons survive the change of conclusion: invented values, no CONAF registry, no
+    # real meteorology, and not one number compared with an observed fire.
+    reason = metrics["serving_conditions_reason"].lower()
+    assert "observed fire" in reason
+    assert "invented" in reason
+    declared = metrics["is_not"].lower()
+    assert "validat" in declared
+    assert "observed fire" in declared
+    for text in (metrics["serving_conditions"].lower(), reason, declared):
+        for statement in ("same day", "no lag", "leak"):
+            assert statement not in text, statement
+    # A marker that flips the one boolean which records the absence of a validation is
+    # caught, and the run's report cannot claim one either.
+    assert service_declaration_violations({**metrics, "validated_against_observed_fires": True})
+    report = run.report.lower()
+    assert "not been validated against observed fires" in report
+    assert "observed fire" in report
+
+
 def test_the_run_writes_the_artifact_the_manifest_and_the_report(run):
     for name in ("artifact.json", "manifest.json", "REPORT-synthetic.md"):
         assert (run.out_dir / name).is_file(), name
     manifest = read_manifest(run.out_dir / "manifest.json")
     assert manifest["provenance"] == "synthetic"
-    assert manifest["artifact"]["must_not_be_registered"] is True
-    assert manifest["artifact"]["must_not_be_activated"] is True
+    declared = manifest["artifact"]
+    assert declared["demonstration_only"] is True
+    assert declared["validated_against_observed_fires"] is False
+    assert declared["servable_by_risk"] is True
+    assert declared["must_not_be_activated"] is False
+    assert declared["must_not_be_registered"] is False
+    # One wording, two documents: the sidecar cannot soften the sentence the artifact says.
+    assert declared["serving_conditions"] == run.artifact["metrics"]["serving_conditions"]
     assert manifest["seed"] == SEED
 
 
@@ -316,9 +437,9 @@ def test_the_calibrated_probability_averages_the_observed_rate(run, panel):
     """A ~5 % base rate has to produce a mean prediction near 5 %, not near 33 %.
 
     The tolerance is `train_synthetic.MEAN_TOLERANCE`, declared in the module and quoted by
-    the report, because the calibrator is fitted on a validation window whose prevalence is
-    not the test season's: the comparison is a band, and the band is stated before it is
-    measured.
+    the report, because the calibrator is fitted on one window (the training calendar, a
+    full season cycle) and measured on another (the following season): the comparison is a
+    band, and the band is stated before it is measured.
     """
     rows, _features = panel_rows(panel)
     _train, test = train_synthetic.season_split(rows)
@@ -332,8 +453,22 @@ def test_the_calibrated_probability_averages_the_observed_rate(run, panel):
 
 def test_the_mean_tolerance_is_declared_and_quoted_in_the_report():
     tolerance = train_synthetic.MEAN_TOLERANCE
-    assert 0 < tolerance <= 0.02
+    # Pinned, not merely bounded: the band this run is judged against was declared before
+    # it was measured, and a run that widens it to pass has changed the contract.
+    assert tolerance == 0.02
     assert f"{tolerance:.4f}" in committed_report()
+
+
+def test_the_label_parameters_were_not_tuned_to_meet_the_band():
+    """The band is met by the calibration window, never by moving the label.
+
+    A gap that closes because the generator started drawing more fires would be a tuned
+    check wearing a measurement's clothes. Both peaks are pinned to what `synthetic.py`
+    declares, so a future run cannot make this band pass by re-rolling the label.
+    """
+    params = synthetic.FireParameters()
+    assert params.ignition_probability_peak == 0.03
+    assert params.spread_probability_peak == 0.14
 
 
 def test_the_calibrated_brier_beats_climatology(run, panel):
@@ -380,32 +515,70 @@ def test_the_reliability_bands_rise_with_the_predicted_probability(run):
         assert upper.observed > lower.observed
 
 
-def test_the_calibrator_is_fitted_on_the_validation_window_only(run):
+def test_the_calibrator_targets_the_season_from_out_of_fold_scores(run, panel):
     """Proved by construction, not by a comment.
 
-    Three facts. The window the map was fitted on ends before the test season starts; the
-    map reproduces exactly from that window's own out-of-sample scores and labels and
-    nothing else; and a window that reaches the test season, or a row with no declared slot
-    in it, is refused outright.
+    The map targets the season it is used on by reading the whole training calendar -- one
+    July-to-June cycle on the full panel, here both the summer peak and the wet tail --
+    rather than the later half of it, whose prevalence is the wet season's and undershot
+    the measured season by more than `MEAN_TOLERANCE`. Every score in that window is out of
+    fold: each block of civil days was scored by a model fitted on the other blocks, with
+    preprocessing fitted there too, so the map never sees a row's own answer.
+
+    Four facts, all recomputed here. The window is the training calendar and ends before
+    the season it is measured on; the scores it was fitted on are reproducible from that
+    window and are not the exported model's in-sample echoes; the map reproduces from them
+    and nothing else; and a window that reaches the test season, or a row with no declared
+    slot in it, is refused outright.
     """
-    assert run.calibration.window.last_date < run.split.test_first
-    assert run.calibration.window.test_first_date == run.split.test_first
+    rows, features = panel_rows(panel)
+    train, _test = train_synthetic.season_split(rows)
+    window = run.calibration.window
+    assert window.rows == len(train)
+    assert window.positives == sum(row.fire_today for row in train)
+    assert window.first_date == min(row.local_date for row in train)
+    assert window.last_date == max(row.local_date for row in train)
+    # Never the season it is measured on, whatever window it reads.
+    assert window.last_date < run.split.test_first
+    assert window.test_first_date == run.split.test_first
+    labelled = tuple((feature.name, feature.unit) for feature in ARTIFACT.features)
+    recomputed = train_synthetic.out_of_fold_probability(
+        train, columns=features, labelled=labelled, kind=run.winner.kind
+    )
+    assert np.array_equal(recomputed, np.asarray(run.calibration_score))
+    assert not np.array_equal(
+        np.asarray(run.calibration_score), np.asarray(run.winner.train_probability)
+    )
     rebuilt = train_synthetic.fit_calibrator(
-        run.calibration_score, run.calibration_label, window=run.calibration.window
+        run.calibration_score, run.calibration_label, window=window
     )
     assert rebuilt.slope == run.calibration.slope
     assert rebuilt.intercept == run.calibration.intercept
     # A sentinel: the same fit, with the declared window reaching into the test season.
-    leaked = replace(run.calibration.window, last_date=run.split.test_first)
+    leaked = replace(window, last_date=run.split.test_first)
     with pytest.raises(train_synthetic.TrainingError):
         train_synthetic.fit_calibrator(run.calibration_score, run.calibration_label, window=leaked)
     # A sentinel row: one more row than the window declares is a different population and
     # is refused instead of being fitted on.
     with pytest.raises(train_synthetic.TrainingError):
         train_synthetic.fit_calibrator(
-            np.append(run.calibration_score, 0.99),
-            run.calibration_label,
-            window=run.calibration.window,
+            np.append(run.calibration_score, 0.99), run.calibration_label, window=window
+        )
+
+
+def test_the_out_of_fold_scorer_refuses_a_window_it_cannot_cut(panel):
+    """One fold has nothing to hold out, and one civil day has no block to score."""
+    rows, features = panel_rows(panel)
+    train, _test = train_synthetic.season_split(rows)
+    labelled = tuple((feature.name, feature.unit) for feature in ARTIFACT.features)
+    with pytest.raises(train_synthetic.TrainingError):
+        train_synthetic.out_of_fold_probability(
+            train, columns=features, labelled=labelled, kind="logistic", folds=1
+        )
+    one_day = [row for row in train if row.local_date == train[0].local_date]
+    with pytest.raises(train_synthetic.TrainingError):
+        train_synthetic.out_of_fold_probability(
+            one_day, columns=features, labelled=labelled, kind="logistic"
         )
 
 
@@ -540,19 +713,73 @@ def test_a_model_the_map_cannot_be_folded_into_is_refused(run):
 # ---------------------------------------------------------------------------
 
 
-def test_the_committed_report_states_the_limit_and_the_prohibition():
+def test_the_committed_report_states_the_limit():
+    """The committed report is the LAST run's text, and the run's own text is asserted below.
+
+    The report is regenerated after this unit, so only the statements both the committed
+    text and the text this module now generates can be pinned here: the seed, the
+    climatology baseline, and the limit that no figure measures the phenomenon. The
+    prohibition the committed text still states -- "must not be registered", "must not be
+    activated" -- is the conclusion this unit replaced; pinning it would pin a claim the
+    next regeneration removes, and the tests above assert what replaced it.
+    """
     text = committed_report().lower()
     for statement in (
         "seed",
         "climatology",
         "measures the generator",
-        "no lag",
-        "must not be registered",
-        "must not be activated",
-        "odd/tasks/v1-produccion.md",
-        "no criterion",
+        "observed fire",
     ):
         assert statement in text, statement
+
+
+def test_the_generated_report_states_the_limit_and_never_claims_a_label_leak(run):
+    """The text this module writes says what the label is, and what it is not.
+
+    The label is an unobserved ignition OR'd with a weather-driven spread, so "the label
+    is the day's weather" is no longer true and must not survive in the prose; what does
+    survive is the limit: invented values, and nothing checked against observed fires.
+    """
+    report = run.report.lower()
+    for statement in (
+        "ignition",
+        "spread",
+        "observed fire",
+        "synthetic",
+        "measures the generator",
+        # The declaration reaches the prose, not only the artifact's flags: the condition
+        # of service is what every presenting surface has to repeat.
+        "synthetic demonstration",
+        "every surface",
+    ):
+        assert statement in report, statement
+    for statement in ("same day's weather", "label leakage", "leaks the label"):
+        assert statement not in report, statement
+    manifest = read_manifest(run.out_dir / "manifest.json")
+    notes = " ".join(manifest["notes"]).lower()
+    for statement in ("ignition", "observed fire", "synthetic demonstration", "every surface"):
+        assert statement in notes, statement
+    assert "same day's weather" not in notes
+
+
+def test_the_source_manifest_note_says_what_the_label_now_is(source):
+    """The sidecar travels with the data, so the retired claim must not survive in it.
+
+    The label is an unobserved ignition OR'd with a weather-driven spread, so "the fire
+    draw uses the same day's weather ... the label is not independent of the features"
+    stopped being true when the ignition was drawn from the season alone. What does
+    survive is the limit: the values are invented, and a score on them measures the
+    generator, not the phenomenon.
+    """
+    notes = " ".join(read_manifest(source / "manifest.json")["notes"]).lower()
+    for statement in ("ignition", "spread", "measures the generator"):
+        assert statement in notes, statement
+    for statement in (
+        "same day's weather",
+        "not independent of the features",
+        "no forecast lag",
+    ):
+        assert statement not in notes, statement
 
 
 def test_the_committed_report_shows_the_calibration_the_bands_and_the_cuts():

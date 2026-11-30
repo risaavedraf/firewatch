@@ -468,6 +468,7 @@ export function SourcesView() {
   });
 
   const { version: ruleVersion, hash: ruleHash, kind: ruleKind } = ruleRowValues(phase, rule);
+  const ruleRowLabel = phase === 'settled' && rule !== null && rule.state === 'verified' ? 'Regla activa' : 'Clasificador efectivo';
   const ruleEvidence =
     phase === 'unconsulted'
       ? idleCopy(session, 'verificar la regla activa')
@@ -702,7 +703,13 @@ export function SourcesView() {
                 <dd id="operational-weather">{WEATHER_INTEGRATION}</dd>
               </div>
               <div>
-                <dt>Regla activa</dt>
+                {/**
+                  The row's label is part of its claim. The value under it already
+                  refuses to present a resolved non-rule as a rule, so the label
+                  may not go on calling the row a rule while the value says it is
+                  not one: only a validated `rule` projection earns «Regla activa».
+                */}
+                <dt id="operational-rule-label">{ruleRowLabel}</dt>
                 <dd id="operational-rule">{ruleVersion}</dd>
               </div>
               <div>

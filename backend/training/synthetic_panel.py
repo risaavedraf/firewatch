@@ -26,12 +26,21 @@ counter's difference. `burned_ha` is the sum of that comuna-day's event areas be
 source carries the area per event; a quiet day writes `0`, which is the label's own zero
 and not an empty measurement.
 
-WHAT THIS PANEL IS NOT. Every value in it was invented from a seed, and the generator
-draws a fire from the SAME DAY'S weather with no lag, so a model trained on it measures
-the generator and never the phenomenon. The manifest says so in its own bytes, the values
-are not versioned (`backend/training/out/` is ignored), and nothing produced here may be
-registered in `models`, activated, or presented as validating a criterion of
-`odd/tasks/v1-produccion.md`.
+WHAT THIS PANEL IS NOT. Every value in it was invented from a seed, and the label is
+invented too: the generator draws an UNOBSERVED IGNITION from the month's seasonality alone
+-- a stream of its own, with no weather argument -- and ORs it with a spread the day's
+weather drives. So the ignition half of the label is not in the feature vector at all and a
+model cannot read it back out of the cells; the weather half is, which is why a model
+trained here is allowed to be good. None of that makes the panel a measurement: a model
+trained on it measures the generator and never the phenomenon, and not one value in it has
+been checked against an observed fire. That fact does not forbid serving the artifact built
+from this panel; it conditions it. The artifact may be served ONLY as a declared synthetic
+demonstration -- `train_synthetic.py`'s `SYNTHETIC_MARKER` is the declaration, in the
+artifact's own bytes, and this manifest repeats its flags and its sentence instead of
+paraphrasing them -- so every surface that presents its output has to say where the score
+comes from, and a surface that cannot state that must not show the score. The values are not
+versioned (`backend/training/out/` is ignored), and no criterion of
+`odd/tasks/v1-produccion.md` is closed by anything assembled here.
 
 Run it as::
 
@@ -567,14 +576,37 @@ def _build_manifest(
                 "vehicle of the front's engineering"
             ),
             "is_not": (
-                "an observation, and it does not validate the phenomenon: the generator draws "
-                "a fire from the SAME DAY'S weather with no lag, so every figure computed from "
-                "this panel measures the generator. It satisfies no criterion of "
-                "odd/tasks/v1-produccion.md -- the real meteorology on quiet days and the real "
-                "CONAF registry are still missing -- and nothing here validates them."
+                "an observation, and nothing here validates the phenomenon: every value in it "
+                "is invented from a seed. The label is the generator's draw as well -- an "
+                "unobserved ignition from the season's own rate, OR'd with a spread the day's "
+                "weather drives -- so the ignition half is not in the feature vector and a "
+                "score here is still a statement about a generated panel. Nothing in it has "
+                "been checked against an observed fire -- not against a CONAF registry, and not "
+                "against real meteorology on the quiet days -- and it satisfies no criterion "
+                "of odd/tasks/v1-produccion.md. What it does license is a demonstration: an "
+                "artifact fitted on this panel may be served only as the declared synthetic "
+                "demonstration SYNTHETIC_MARKER describes, with every surface that presents "
+                "its output saying so where the score is shown."
             ),
-            "must_not_be_registered": True,
-            "must_not_be_activated": True,
+            # The flags below are train_synthetic.py's SYNTHETIC_MARKER, key for key and value
+            # for value. What those keys used to declare -- a row forbidden to be registered
+            # and forbidden to be activated -- is retired: the artifact built from this panel
+            # is served, and only as the demonstration it declares, so a panel still printing
+            # that ban would contradict the artifact's own bytes.
+            "must_not_be_registered": False,
+            "must_not_be_activated": False,
+            "servable_by_risk": True,
+            "demonstration_only": True,
+            "validated_against_observed_fires": False,
+            # One wording, two documents: the sentence is the marker's, verbatim, and the
+            # suite asserts the equality instead of trusting the copy to stay honest.
+            "serving_conditions": (
+                "This artifact may be served ONLY as a synthetic demonstration: every value it "
+                "was fitted on is invented from a seed, no number it produces has been compared "
+                "with an observed fire, and every surface that presents its output -- the API "
+                "response, the dashboard, an export, a report -- must say so where the score is "
+                "shown; a surface that cannot state that must not show the score."
+            ),
             "not_versioned": (
                 "the values are regenerated from the seed; backend/training/out/ is ignored"
             ),
@@ -602,6 +634,12 @@ def _build_manifest(
                 "event, because the weather is an independent series keyed by (cut, local_date)."
             ),
             (
+                "The label is the registry's, and the registry is invented: the generator ORs "
+                "an unobserved ignition drawn from the month's seasonality alone with a spread "
+                "the day's weather drives, so the label is not a deterministic function of the "
+                "seven features and no score on this panel is a validation against observed fires."
+            ),
+            (
                 "The header is assemble.PANEL_COLUMNS followed by the artifact descriptor's "
                 "seven features in its own order, and assemble.write_panel writes it: one "
                 "rendering rule, not a second one."
@@ -609,7 +647,16 @@ def _build_manifest(
         ],
         "limits": [
             "invented values: not an observation, not a reanalysis, not a CONAF record",
-            "the label was drawn from the same day's weather, so a score on it measures the generator",
+            (
+                "invented labels: the ignition is drawn from the season alone, so no fire "
+                "here was observed"
+            ),
+            "no figure computed from this panel validates the phenomenon",
+            (
+                "servable only as a declared synthetic demonstration: every surface that "
+                "presents a score from this panel or from an artifact fitted on it must say "
+                "where the score comes from"
+            ),
             "no criterion of odd/tasks/v1-produccion.md is closed by anything in this file",
         ],
     }
@@ -665,9 +712,12 @@ def summary(panel: assemble.Panel, manifest: dict, source: Path) -> list[str]:
             f"assembler + {len(panel.features)} artifact features: {', '.join(panel.features)}"
         ),
         (
-            "synthetic: these values are generated from the seed and the label came from the "
-            "same day's weather, so this panel measures the generator, not the phenomenon; it "
-            "must not be registered or activated"
+            "synthetic: these values are invented from the seed and the label is the "
+            "generator's own draw -- an unobserved ignition from the season plus a "
+            "weather-driven spread -- so this panel measures the generator, not the phenomenon, "
+            "and nothing on it has been checked against an observed fire; the artifact built "
+            "from it may be served only as a declared synthetic demonstration, and every "
+            "surface that presents its output must say so"
         ),
     ]
 

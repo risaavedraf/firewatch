@@ -933,3 +933,50 @@ test('the view opens with its head and composes the same panels in two columns (
     expect(document.getElementById(id), id).not.toBeNull();
   }
 });
+
+// PM-16 — the row's LABEL is part of its claim. The value under «Regla activa»
+// already refuses to present a resolved non-rule as a rule, so the label cannot go
+// on calling the row a rule while the value says it is not one.
+test('the effective-classifier row is not titled «Regla activa» when the service resolved a non-rule (PM-16)', async () => {
+  const { fetchStub } = await connect();
+  render(<SourcesView />);
+  await flush();
+
+  answerReads(fetchStub, { models: modelRegistryBody({ status: 'non_rule' }) });
+  await waitFor(() => expect(text('operational-rule')).toBe('No es una regla'));
+
+  const labels = [...document.querySelectorAll('#pipeline dt')].map(row => row.textContent ?? '');
+  expect(labels).not.toContain('Regla activa');
+  expect(text('operational-rule-label')).toBe('Clasificador efectivo');
+});
+
+test('the effective-classifier row is titled «Regla activa» only for a validated rule (PM-16)', async () => {
+  const { fetchStub } = await connect();
+  render(<SourcesView />);
+  await flush();
+
+  answerReads(fetchStub, { models: modelRegistryBody(EFFECTIVE_RULE) });
+  await waitFor(() => expect(text('operational-rule')).toBe('academic-rule-v1'));
+
+  expect(text('operational-rule-label')).toBe('Regla activa');
+});
+
+// The footer is the page's global statement, so it may only say what is true in
+// both states. «La API no realiza predicciones» was written while the rule was the
+// only producer: once a served classifier publishes the level, that sentence is
+// false. The footer now names the service's scope and no longer speaks for what
+// the producer may or may not compute; the producer itself is stated next to the
+// level it produced.
+test('the footer states the service scope without claiming the API never predicts', async () => {
+  prepare();
+  mountWorkspace();
+  await flush();
+
+  const footer = document.querySelector('.main-area > footer');
+  expect(footer).not.toBeNull();
+  const copy = footer?.textContent ?? '';
+  expect(copy).not.toMatch(/no realiza predicciones/i);
+  expect(copy).not.toMatch(/no produce predicciones/i);
+  expect(copy).toMatch(/el servicio/i);
+  expect(copy).toMatch(/no ejecuta acciones preventivas/i);
+});

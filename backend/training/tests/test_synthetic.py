@@ -23,7 +23,11 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import inspect
 import json
+import random
+import statistics
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -120,9 +124,12 @@ def test_the_seed_and_every_generator_parameter_are_recorded(tmp_path):
     ):
         assert name in weather, name
     for name in (
-        "daily_fire_rate_peak",
+        "ignition_probability_peak",
+        "spread_probability_peak",
         "seasonality_by_month",
         "humidity_coefficient_per_pct",
+        "antecedent_precip_coefficient_per_mm",
+        "reference_antecedent_precip_mm",
         "burned_ha_median",
     ):
         assert name in fire, name
@@ -267,6 +274,32 @@ def test_a_comuna_and_a_day_are_the_unit_so_a_subset_reproduces_the_full_rows():
         if dt.date(2016, 12, 4) <= row.local_date <= dt.date(2016, 12, 6)
     }
     assert part_rows == kept
+    # The label's two streams are keyed by (comuna, day) as well, in namespaces of their
+    # own, so a smaller run draws the fires of the bigger one: the ignition of a comuna-day
+    # is not a function of the range it was asked for. The window is one this seed
+    # populates, so the comparison is not two empty lists agreeing.
+    imps = build(start="2016-12-05", end="2016-12-09", comunas=("05101",))
+    imps_events = [
+        event
+        for event in full.events
+        if event.cut == "05101" and dt.date(2016, 12, 5) <= event.local_date <= dt.date(2016, 12, 9)
+    ]
+    assert imps.events
+    assert list(imps.events) == imps_events
+    # And the sharpest form of the same claim: a run over ONE exported day reproduces
+    # that day's fires exactly. The label reads the seven days before its own day, so a
+    # run whose range is one day still has to reach the same six warm-up days and the
+    # same accumulation -- a running total would start empty here and drift.
+    first_fire_day = min(event.local_date for event in imps_events)
+    alone = build(
+        start=first_fire_day.isoformat(), end=first_fire_day.isoformat(), comunas=("05101",)
+    )
+    assert alone.events
+    assert list(alone.events) == [
+        event
+        for event in full.events
+        if event.cut == "05101" and event.local_date == first_fire_day
+    ]
 
 
 # ---------------------------------------------------------------------------
@@ -358,6 +391,426 @@ def test_a_winter_window_draws_no_fire_and_still_has_a_complete_weather_grid(tmp
     assert [row["local_date"] for row in weather if row["cut"] == "05101"] == [
         date.isoformat() for date in dataset.dates
     ]
+
+
+# ---------------------------------------------------------------------------
+# The label: an unobserved ignition, then the weather-driven spread
+# ---------------------------------------------------------------------------
+
+#: The declared sample of the independence test below: the whole shipped cut list over
+#: every exported civil day of 2016 (a leap year). Small enough to run offline in a
+#: second, large enough that each quartile of a weather variable holds thousands of
+#: comuna-days and tens of ignitions.
+INDEPENDENCE_START = "2016-01-01"
+INDEPENDENCE_END = "2016-12-31"
+INDEPENDENCE_DAYS = 366
+
+#: The tolerances the independence claim is stated with, and why they are these:
+#: the ignition uniform of a stratum of n comuna-days is U(0,1), so its mean has a
+#: standard deviation of 0.289/sqrt(n) -- about 0.005 for a quartile of this sample, which
+#: makes 0.03 six of them. The ignition COUNT of a stratum is compared with the count the
+#: month-only probability expects (36), which is a Poisson-ish fluctuation of about 16 %,
+#: so 0.60..1.50 is roughly two and a half of those. Neither interval is wide enough to
+#: pass a draw that reads one cell of the weather.
+UNIFORM_MEAN_TOLERANCE = 0.03
+IGNITION_RATIO_MINIMUM = 0.60
+IGNITION_RATIO_MAXIMUM = 1.50
+
+
+def weather_vector() -> dict[str, float]:
+    """One comuna-day's seven daily cells, as the label receives them."""
+    return {
+        "temp_max": 31.0,
+        "temp_min": 14.0,
+        "humidity_rel": 28.0,
+        "wind_speed": 5.5,
+        "wind_dir": 210.0,
+        synthetic.DAILY_PRECIPITATION_COLUMN: 0.0,
+        "radiation_sol": 350.0,
+    }
+
+
+def test_the_ignition_draw_does_not_depend_on_the_days_weather():
+    """S5(a): stratify comuna-days by a weather variable and check the draw is flat.
+
+    The ignition term is the one part of the label that must not be recoverable from the
+    seven cells, so it is checked twice against a declared sample -- every exported
+    comuna-day of 2016 for the whole shipped cut list, at the fixed seed `build()` uses:
+
+    * the ignition UNIFORM itself, whose stratum mean must straddle 0.5: it is a draw from
+      U(0,1) taken in a namespace the weather never writes to, so a stratum of it has no
+      reason to be high or low whatever the weather was that day;
+    * the ignition COUNT, compared with the count the month-only probability expects.
+      The expectation is per cell and depends on the month alone, so it is the season
+      that is conditioned away and the weather that is left.
+
+    The stratification is the month, then four quartiles of the weather variable inside
+    it, and the four ordinal quarters are pooled across months. Cutting inside the month
+    is what keeps the test honest: the ignition rate is ALLOWED to follow the season, and
+    in this region a hot day is a summer day, so a year-wide temperature quartile would
+    measure the calendar and call it a leak.
+
+    A label drawn from a logit over the day's cells (what this module used to do) fails
+    both: its uniform would be the same number for every cell of a month, and its rate
+    would follow the temperature.
+    """
+    # The structural half of the same claim: there is no argument to pass the weather in.
+    assert list(inspect.signature(synthetic.ignition_probability).parameters) == [
+        "date",
+        "params",
+    ], "an ignition probability that accepts the cells can be a function of them"
+
+    dataset = build(start=INDEPENDENCE_START, end=INDEPENDENCE_END, comunas=())
+    params = dataset.config.fire
+    seed = dataset.config.seed
+    exported = set(dataset.exported_dates)
+    assert len(dataset.comunas) > 1
+    cells = [row for row in dataset.weather if row.local_date in exported]
+    assert len(cells) == len(dataset.comunas) * INDEPENDENCE_DAYS
+
+    draws = {
+        (row.cut, row.local_date): (
+            synthetic.ignition_stream(seed, row.cut, row.local_date).random(),
+            synthetic.ignition_probability(row.local_date, params),
+        )
+        for row in cells
+    }
+    assert sum(1 for uniform, p in draws.values() if uniform < p) >= 50, (
+        "the sample has to contain enough ignitions for a rate to mean anything"
+    )
+
+    for variable, minimum_gap in (("temp_max", 4.0), ("humidity_rel", 15.0)):
+        observed = [0, 0, 0, 0]
+        expected = [0.0, 0.0, 0.0, 0.0]
+        uniforms = [[], [], [], []]
+        levels = [[], [], [], []]
+        for month in range(1, 13):
+            month_cells = [row for row in cells if row.local_date.month == month]
+            ordered = sorted(
+                month_cells, key=lambda row: (row.values[variable], row.cut, row.local_date)
+            )
+            size = len(ordered) // 4
+            for index in range(4):
+                for row in ordered[index * size : (index + 1) * size]:
+                    key = (row.cut, row.local_date)
+                    uniform, probability = draws[key]
+                    uniforms[index].append(uniform)
+                    levels[index].append(row.values[variable])
+                    expected[index] += probability
+                    observed[index] += uniform < probability
+        # The stratification has to separate the weather, or a flat result proves nothing.
+        gap = statistics.mean(levels[3]) - statistics.mean(levels[0])
+        assert gap > minimum_gap, (variable, gap)
+        for index in range(4):
+            assert expected[index] > 20.0, (variable, index, expected[index])
+            assert statistics.mean(uniforms[index]) == pytest.approx(
+                0.5, abs=UNIFORM_MEAN_TOLERANCE
+            ), (variable, index, statistics.mean(uniforms[index]))
+            ratio = observed[index] / expected[index]
+            assert IGNITION_RATIO_MINIMUM <= ratio < IGNITION_RATIO_MAXIMUM, (
+                variable,
+                index,
+                observed[index],
+                round(expected[index], 1),
+                round(ratio, 3),
+            )
+
+
+def test_identical_weather_can_carry_either_label_because_the_ignition_differs():
+    """S5(b): the label is not a function of the feature vector.
+
+    Built directly instead of mined out of the panel: one weather vector, one date, and
+    two ignition draws. Below `p_ignition` the day carries an ignition and a fire follows
+    whatever the spread probability says; above it the same cells are a quiet day. The
+    probability of the vector is one number, so a label that read only the cells could
+    not take both values.
+    """
+    params = synthetic.FireParameters()
+    values = weather_vector()
+    date = dt.date(2017, 1, 15)
+    ignition = synthetic.ignition_probability(date, params)
+    # A dry week: the antecedent dryness term of the spread is at its declared reference,
+    # so this test isolates the ignition uniform and nothing else moves under it.
+    dry_week_mm = 0.0
+    spread = synthetic.spread_probability(values, date, params, antecedent_precip_mm=dry_week_mm)
+    assert 0.0 < ignition < 1.0
+    assert 0.0 < spread < 1.0
+    assert synthetic.fire_probability(
+        values, date, params, antecedent_precip_mm=dry_week_mm
+    ) == pytest.approx(1.0 - (1.0 - ignition) * (1.0 - spread), abs=1e-12)
+
+    above_both = 1.0 - 1e-12
+    labels = {
+        synthetic.fire_drawn(
+            values,
+            date,
+            params,
+            ignition_uniform=0.0,
+            weather_uniform=above_both,
+            antecedent_precip_mm=dry_week_mm,
+        ),
+        synthetic.fire_drawn(
+            values,
+            date,
+            params,
+            ignition_uniform=above_both,
+            weather_uniform=above_both,
+            antecedent_precip_mm=dry_week_mm,
+        ),
+    }
+    assert labels == {True, False}
+    # The same cells are a quiet day again when the ignition is absent and the weather
+    # term does not fire either, so the difference is the ignition draw and nothing else.
+    assert not synthetic.fire_drawn(
+        values,
+        date,
+        params,
+        ignition_uniform=above_both,
+        weather_uniform=above_both,
+        antecedent_precip_mm=dry_week_mm,
+    )
+
+    # And the two-uniform draw realises the declared product exactly: a sweep over both
+    # draws reproduces the probability of the one vector.
+    rng = random.Random(11)
+    draws = 4000
+    hits = sum(
+        1
+        for _ in range(draws)
+        if synthetic.fire_drawn(
+            values,
+            date,
+            params,
+            ignition_uniform=rng.random(),
+            weather_uniform=rng.random(),
+            antecedent_precip_mm=dry_week_mm,
+        )
+    )
+    assert hits / draws == pytest.approx(
+        synthetic.fire_probability(values, date, params, antecedent_precip_mm=dry_week_mm),
+        abs=0.02,
+    )
+
+
+def call_without(function: Callable[..., object], *arguments: object, **keywords: object) -> object:
+    """Call `function` with exactly these arguments, whatever its signature declares.
+
+    The tests below assert that a call OMITTING a required argument fails. A type checker
+    rightly refuses that call at build time, so the deliberate omission goes through this
+    one indirection: the runtime `TypeError` is what is being asserted, and the name says
+    so at the call site.
+    """
+    return function(*arguments, **keywords)
+
+
+class FixedStream(random.Random):
+    """A stream whose `random()` always returns the declared value.
+
+    It is a real `random.Random` (the declared parameter type) so the two streams can be
+    handed to the draw directly, with no arithmetic standing between the test and the
+    comparison it asserts.
+    """
+
+    def __init__(self, value: float) -> None:
+        super().__init__(0)
+        self._fixed = value
+
+    def random(self) -> float:
+        return self._fixed
+
+
+def test_the_spread_reads_the_trailing_precipitation_of_its_days_window():
+    """S3: the spread is the day's weather AND the antecedent dryness, not the month.
+
+    One vector, one date, and only the trailing week's accumulation changes. A spread
+    that read the month instead -- what this module did while the month stood in for the
+    antecedent dryness -- returns one number for all of them, so the ladder below could
+    not descend. The quantity on the ladder is the one the panel exposes as `precip_sum`:
+    the civil days ending on and including the day the label belongs to.
+    """
+    params = synthetic.FireParameters()
+    values = weather_vector()
+    date = dt.date(2017, 1, 15)
+    assert params.seasonality_by_month[date.month - 1] > 0.0, (
+        "a month the season gates to zero would make the comparison vacuous"
+    )
+
+    # The argument is keyword-only and has NO default: a caller cannot leave it out and
+    # get the month back as its stand-in.
+    parameter = inspect.signature(synthetic.spread_probability).parameters["antecedent_precip_mm"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is inspect.Parameter.empty
+    with pytest.raises(TypeError):
+        # The cells alone are not enough to draw a spread any more.
+        call_without(synthetic.spread_probability, values, date, params)
+
+    ladder = [
+        synthetic.spread_probability(values, date, params, antecedent_precip_mm=millimetres)
+        for millimetres in (0.0, 2.0, 10.0, 40.0)
+    ]
+    assert ladder == sorted(ladder, reverse=True), ladder
+    assert ladder[0] > ladder[1] > ladder[2] > ladder[3] > 0.0, ladder
+    # The same cells twice, and the day's probability follows the same way: the only
+    # difference between these two numbers is how wet the previous week was.
+    dry = synthetic.fire_probability(values, date, params, antecedent_precip_mm=0.0)
+    wet = synthetic.fire_probability(values, date, params, antecedent_precip_mm=40.0)
+    assert dry > wet
+
+
+def test_the_antecedent_window_is_the_panels_precip_sum_window_and_ignores_the_range():
+    """The label for day t reads its own day and the six before it, as `precip_sum` does.
+
+    Read through `assemble.precipitation_sum` rather than through a second aggregation,
+    so the label's dryness and the model's `precip_sum` cell cannot drift into two
+    quantities under one name.
+    """
+    cut = "05102"
+    dataset = build(start="2016-12-01", end="2016-12-10", comunas=(cut,))
+    cells = {(row.cut, row.local_date): row.values for row in dataset.weather}
+    for date in (
+        dataset.exported_dates[0],
+        dataset.exported_dates[4],
+        dataset.exported_dates[-1],
+    ):
+        window = assemble.civil_day_window(date, synthetic.PRECIPITATION_WINDOW_DAYS)
+        assert window[-1] == date
+        assert len(window) == synthetic.PRECIPITATION_WINDOW_DAYS
+        readings = {
+            day: [cells[(cut, day)][synthetic.DAILY_PRECIPITATION_COLUMN]] for day in window
+        }
+        accumulation = assemble.precipitation_sum(readings, end=date)
+        assert accumulation.value is not None, accumulation.reason
+        assert synthetic.antecedent_precipitation(cells, cut, date) == pytest.approx(
+            accumulation.value, abs=1e-9
+        )
+
+    # The window is DERIVED, not accumulated: a run whose range is that single day reads
+    # the same days out of the same per-(comuna, day) streams, so it draws the same
+    # accumulation the ten-day run drew. A running total would start empty here.
+    date = dataset.exported_dates[4]
+    alone = build(start=date.isoformat(), end=date.isoformat(), comunas=(cut,))
+    alone_cells = {(row.cut, row.local_date): row.values for row in alone.weather}
+    assert synthetic.antecedent_precipitation(alone_cells, cut, date) == pytest.approx(
+        synthetic.antecedent_precipitation(cells, cut, date), abs=1e-9
+    )
+
+
+def test_an_incomplete_antecedent_window_is_refused_instead_of_shortened():
+    """Six of seven days is a different quantity, exactly as `assemble` refuses it."""
+    cut = "05102"
+    end = dt.date(2016, 12, 10)
+    window = assemble.civil_day_window(end, synthetic.PRECIPITATION_WINDOW_DAYS)
+    cells = {(cut, day): {synthetic.DAILY_PRECIPITATION_COLUMN: 1.0} for day in window[1:]}
+    with pytest.raises(synthetic.SyntheticError) as refusal:
+        synthetic.antecedent_precipitation(cells, cut, end)
+    assert cut in str(refusal.value)
+    assert str(synthetic.PRECIPITATION_WINDOW_DAYS) in str(refusal.value)
+
+
+def test_a_caller_cannot_draw_a_fire_without_passing_the_ignition_stream():
+    """Finding 2: dropping the ignition stream is a TypeError, never a fallback.
+
+    A default here would put the label back in the weather's hands and no test would
+    notice, so the parameters are asserted to carry none and the calls that omit them are
+    asserted to fail. The positive control then shows what the argument buys: the same
+    cells and the same weather draw, with the ignition alone deciding the label.
+    """
+    point = synthetic.ComunaPoint(
+        cut="05101",
+        name="Valparaíso",
+        provincia="Valparaíso",
+        region="Valparaíso",
+        latitude=-33.05,
+        longitude=-71.62,
+    )
+    params = synthetic.FireParameters()
+    values = weather_vector()
+    date = dt.date(2017, 1, 15)
+    for name in ("ignition_rng", "fire_rng", "antecedent_precip_mm"):
+        parameter = inspect.signature(synthetic._fires_for).parameters[name]
+        assert parameter.kind is inspect.Parameter.KEYWORD_ONLY, name
+        assert parameter.default is inspect.Parameter.empty, (
+            f"{name} carries a default; a caller that omits it would fall back instead of "
+            f"failing, and a label drawn without the ignition stream is the weather alone"
+        )
+
+    quiet_weather = FixedStream(1.0 - 1e-12)
+    with pytest.raises(TypeError):
+        call_without(
+            synthetic._fires_for,
+            point,
+            date,
+            values,
+            params,
+            fire_rng=quiet_weather,
+            antecedent_precip_mm=0.0,
+        )
+    with pytest.raises(TypeError):
+        call_without(
+            synthetic._fires_for,
+            point,
+            date,
+            values,
+            params,
+            ignition_rng=quiet_weather,
+            antecedent_precip_mm=0.0,
+        )
+
+    # Ignition present, weather absent: one fire. The weather draw is the same in the
+    # call below it, so the difference is the ignition stream and nothing else.
+    assert synthetic._fires_for(
+        point,
+        date,
+        values,
+        params,
+        ignition_rng=FixedStream(0.0),
+        fire_rng=quiet_weather,
+        antecedent_precip_mm=0.0,
+    )
+    assert (
+        synthetic._fires_for(
+            point,
+            date,
+            values,
+            params,
+            ignition_rng=quiet_weather,
+            fire_rng=quiet_weather,
+            antecedent_precip_mm=0.0,
+        )
+        == []
+    )
+
+
+def test_the_registry_carries_a_label_no_weather_only_draw_can_reproduce():
+    """Finding 2, end to end: the ignition draw is load-bearing on the real registry.
+
+    Two runs, the same seed and the same range, and the only difference is the ignition
+    probability driven to (almost) nothing. The weather streams, the spread term, the
+    windows and the multiplicity are identical, so the difference between the two
+    registries is the ignition and nothing else. A caller that dropped the ignition draw
+    would make these two runs equal, and this count would be zero.
+    """
+    params = synthetic.FireParameters()
+    full = build(start=INDEPENDENCE_START, end=INDEPENDENCE_END, comunas=())
+    quiet = synthetic.generate(
+        synthetic.SyntheticConfig(
+            seed=full.config.seed,
+            start=dt.date.fromisoformat(INDEPENDENCE_START),
+            end=dt.date.fromisoformat(INDEPENDENCE_END),
+            comunas=(),
+            fire=synthetic.FireParameters(ignition_probability_peak=1e-12),
+        )
+    )
+    positive = set(synthetic.fire_days(full.events))
+    weather_only = set(synthetic.fire_days(quiet.events))
+    # The spread half did not change, so removing the ignition cannot ADD a fire.
+    assert not weather_only - positive
+    ignition_only = sorted(positive - weather_only)
+    assert len(ignition_only) >= 50, len(ignition_only)
+    for cut, date in ignition_only[:20]:
+        assert synthetic.ignition_stream(full.config.seed, cut, date).random() < (
+            synthetic.ignition_probability(date, params)
+        ), (cut, date)
 
 
 # ---------------------------------------------------------------------------

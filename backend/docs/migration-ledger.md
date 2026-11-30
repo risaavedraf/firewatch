@@ -14,7 +14,7 @@ this one, so its versions cannot collide with the two below.
 
 | Module | Versions in the shared ledger | Source |
 | --- | --- | --- |
-| `risk` | 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 17, 18, 19, 20, 21 | [risk embed.go](../services/risk/migrations/embed.go):75-93 |
+| `risk` | 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 13, 17, 18, 19, 20, 21, 22 | [risk embed.go](../services/risk/migrations/embed.go):75-93 |
 | `prevention` | 9, 11, 14, 15, 16 | [prevention embed.go](../services/prevention/migrations/embed.go):40-48 |
 | `jobs` | 1, 2, 3, 4, 5, 6, 7 | own database, not in this ledger |
 
@@ -48,15 +48,15 @@ disjoint.
 5. A collision is a test failure, not a review comment. The guard below already
    exists; a reviewer does not need to spot the overlap by eye.
 
-## Next free version = 22
+## Next free version = 23
 
-The highest version claimed in this tree is **21**, `risk`'s
-`backend/services/risk/migrations/021_source_quality_reviews.sql`, so the next free
-integer across both services is **22**. PM-05's jobs migration 7 is independent: it
+The highest version claimed in this tree is **22**, `risk`'s
+`backend/services/risk/migrations/022_synthetic_demonstration_artifact.sql`, so the next
+free integer across both services is **23**. PM-05's jobs migration 7 is independent: it
 lives in the jobs database's own ledger and does not change this determination.
 Prevention's next migration must take version
-22, not the next integer in its own list: `risk` holds 12 (`012_readings.sql`), 13, 17,
-18, 19, 20 and 21, and `prevention` holds 9, 11, 14, 15 and 16. This paragraph is the
+23, not the next integer in its own list: `risk` holds 12 (`012_readings.sql`), 13, 17,
+18, 19, 20, 21 and 22, and `prevention` holds 9, 11, 14, 15 and 16. This paragraph is the
 determination the rule asks for: a migration is numbered against the integrated tree,
 never against its own module.
 
@@ -91,6 +91,36 @@ guarantee — a green run in a split tree proves nothing about collisions, and t
 claim only holds where both modules were checked out together.
 
 ## History
+
+Version 22 is the synthetic demonstration artifact's registry row
+(`022_synthetic_demonstration_artifact.sql`). It was claimed against the integrated tree
+after 21 was taken by the source quality reviews, and it takes the next free integer the
+previous determination named instead of the next integer in risk's own list. It is one
+guarded `INSERT` into `models` for `synthetic-provenance-rehearsal-v1` - the version this
+service already carries a classifier for - because there is no registration endpoint and
+startup refuses a selected version with no row: `batches.model_version` is a foreign key
+into that table, so without the row that classifier could never publish and no level
+could be stored under it. `kind` is `trained`, the value the contract's enum knows and
+the value `classify.InferenceClassifier` reports; `fixture` was rejected even though
+`ml-fixture-v1` uses it, because it sits outside the enum and a fourth value is not this
+row's to mint. `params_hash` is the frozen fingerprint startup compares, and `active` is
+false: 006's partial unique index admits one active model and activation stays a separate
+administrator step. `metrics` carries the artifact's own declaration - synthetic,
+demonstration only, never validated against observed fires, and the conditions it may be
+served under - copied byte for byte, so the claim that reaches `GET /v1/models` is the
+artifact's and not a summary of it. The artifact's measurements are deliberately not
+copied: they belong to a git-ignored run regenerated from a seed, and the frozen
+`params_hash` already pins its declared data hash.
+
+The Job rename that accompanies version 22 is recorded here rather than in the
+paragraphs below, which keep the names they were written with: the one ordered Job is
+now `migrate-v22-j7` (`../deploy/k8s/base/jobs-migrate.yaml`). Its name carries the
+highest version of both ledgers - risk/prevention's shared ledger at 22 and the
+independent jobs ledger at 7 - so writing a migration to either ledger means renaming
+the Job in the same change. The older `migrate-v17-j6` those paragraphs record is not
+re-run by `apply` once completed, so a name left behind skips its migrations in
+silence; `tests/render-contract.sh` derives the expected name from the tree and fails
+when the manifest disagrees.
 
 Version 21 is V1-P-05's source quality reviews (`021_source_quality_reviews.sql`). It was
 claimed against the integrated tree after 20 was taken by the evaluation actor, and it

@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -19,6 +20,28 @@ var quotedSHA256 = regexp.MustCompile(`'([0-9a-f]{64})'`)
 // siblingVersionClaim matches one entry of another service's All() list, which
 // is how a sibling registers the version it records in the shared ledger.
 var siblingVersionClaim = regexp.MustCompile(`\{Version: (\d+),`)
+
+// syntheticMetricsDelimiter opens and closes the dollar-quoted jsonb literal
+// 022 records the synthetic artifact's declaration in. Dollar quoting is what
+// lets that text be copied byte for byte: the declaration contains apostrophes
+// ("the contract's own") and "--", which single quoting would have to escape
+// and would therefore no longer be the artifact's own text.
+const syntheticMetricsDelimiter = "$metrics$"
+
+// syntheticMetricsLiteral returns the exact text between the delimiters, so a
+// test can read the stored JSON instead of pattern-matching the whole statement.
+func syntheticMetricsLiteral(t *testing.T, sql string) string {
+	t.Helper()
+	if got := strings.Count(sql, syntheticMetricsDelimiter); got != 2 {
+		t.Fatalf("022_synthetic_demonstration_artifact.sql carries %d %q delimiters, want exactly 2", got, syntheticMetricsDelimiter)
+	}
+	start := strings.Index(sql, syntheticMetricsDelimiter) + len(syntheticMetricsDelimiter)
+	end := strings.LastIndex(sql, syntheticMetricsDelimiter)
+	if end <= start {
+		t.Fatalf("022_synthetic_demonstration_artifact.sql has an empty declaration between its %q delimiters", syntheticMetricsDelimiter)
+	}
+	return sql[start:end]
+}
 
 // migrationFor returns the migration with the given version, failing the test
 // when it is absent.
@@ -461,6 +484,236 @@ func TestSourceQualityReviewsMigrationIsGuardedAndIdempotent(t *testing.T) {
 	for _, forbidden := range []string{"DROP TABLE", "TRUNCATE", "DELETE FROM", "UPDATE "} {
 		if strings.Contains(sql, forbidden) {
 			t.Errorf("021_source_quality_reviews.sql contains %q; schema migrations here never destroy data", forbidden)
+		}
+	}
+}
+
+// TestSyntheticProvenanceRehearsalV1MigrationIsGuardedAndIdempotent protects the
+// registry row the synthetic front cannot start without: startup refuses a
+// selected version with no models row (classify.VerifyRegisteredModel) and
+// batches.model_version is a foreign key into the registry, so without this row
+// the version can never be served and no level can be stored under it.
+//
+// The row is one INSERT of one version, it stays inactive so the seeded active
+// rule is not displaced (006's partial unique index admits one active row), its
+// approved_at is null because no official source approved a demonstration, and
+// the statement is ON CONFLICT (version) DO NOTHING so applying the file twice is
+// a no-op.
+//
+// kind is 'trained', which is the value the contract knows and the value the
+// running classifier reports (classify.InferenceClassifier.Kind() returns
+// KindTrained): the artifact was fitted by a training run on a generated panel,
+// it is executed by the inference service from its own parameters, and a stored
+// level must not name a kind the classifier that produced it contradicts. The
+// assertion below deliberately rejects 'fixture' here: that value is used by
+// ml-fixture-v1 but is absent from the OpenAPI enum [rule, trained,
+// placeholder], and inventing a fourth value in a new row is exactly what this
+// migration must not do.
+func TestSyntheticProvenanceRehearsalV1MigrationIsGuardedAndIdempotent(t *testing.T) {
+	migration := migrationFor(t, 22)
+	if migration.Name != "synthetic_demonstration_artifact" {
+		t.Errorf("migration 22 is named %q, want %q", migration.Name, "synthetic_demonstration_artifact")
+	}
+	sql := migration.SQL
+	for _, fragment := range []string{
+		"INSERT INTO models (version, kind, params_hash, approved_at, metrics, active)",
+		"'" + classify.SyntheticProvenanceRehearsalV1ID + "'",
+		"'trained'",
+		"NULL::timestamptz",
+		syntheticMetricsDelimiter + "::jsonb, false)",
+		"ON CONFLICT (version) DO NOTHING",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Errorf("022_synthetic_demonstration_artifact.sql does not contain %q", fragment)
+		}
+	}
+	// Exactly one row, and nothing active: the migration registers a version, it
+	// does not decide which classifier runs. Activation is a separate
+	// administrator step (POST /v1/models/{version}/activate).
+	if got := strings.Count(sql, "INSERT INTO models"); got != 1 {
+		t.Errorf("022_synthetic_demonstration_artifact.sql holds %d model inserts, want exactly 1", got)
+	}
+	if strings.Contains(sql, ", true)") {
+		t.Error("022_synthetic_demonstration_artifact.sql seeds an active row; activation is a separate administrator step, and 006's partial unique index admits only one active model")
+	}
+	// The row's own kind is pinned in the tuple, so a comment discussing the
+	// rejected value cannot satisfy or trip this check: what matters is the value
+	// stored for this version, which must be 'trained' and never 'fixture'.
+	if !strings.Contains(sql, "'"+classify.SyntheticProvenanceRehearsalV1ID+"', 'trained',") {
+		t.Error("022_synthetic_demonstration_artifact.sql does not store this version with kind 'trained'; that is the value the contract's enum knows and the value classify.InferenceClassifier.Kind() reports")
+	}
+	if strings.Contains(sql, "'"+classify.SyntheticProvenanceRehearsalV1ID+"', 'fixture',") {
+		t.Error("022_synthetic_demonstration_artifact.sql stores this version with kind 'fixture'; that value is outside the contract's [rule, trained, placeholder] enum and contradicts the trained kind the running classifier reports")
+	}
+	// The hash is extracted and counted rather than merely searched for, so
+	// mentioning it in a comment cannot satisfy this test while the value stored
+	// falls behind. Startup compares exactly this value
+	// (classify.SyntheticProvenanceRehearsalV1ParamsHash) and refuses to run on a
+	// mismatch.
+	recorded := quotedSHA256.FindAllStringSubmatch(sql, -1)
+	if len(recorded) != 1 {
+		t.Fatalf("022_synthetic_demonstration_artifact.sql records %d quoted sha256 literals, want exactly 1", len(recorded))
+	}
+	if got := recorded[0][1]; got != classify.SyntheticProvenanceRehearsalV1ParamsHash {
+		t.Errorf("022_synthetic_demonstration_artifact.sql records params hash %q, want the frozen %q", got, classify.SyntheticProvenanceRehearsalV1ParamsHash)
+	}
+	for _, forbidden := range []string{"DROP TABLE", "TRUNCATE", "DELETE FROM", "UPDATE "} {
+		if strings.Contains(sql, forbidden) {
+			t.Errorf("022_synthetic_demonstration_artifact.sql contains %q; schema migrations here never destroy data", forbidden)
+		}
+	}
+}
+
+// TestSyntheticProvenanceRehearsalV1MigrationCarriesTheDeclaration protects the
+// half of the row a reader of GET /v1/models actually sees: the artifact's own
+// declaration that it is a synthetic demonstration, that no number it produces
+// was compared with an observed fire, and the conditions it may be served under.
+//
+// The long prose is anchored at both ends rather than paraphrased: a rewrite of
+// its tail is as much a paraphrase as a rewrite of its head, and the point of the
+// row is that the declaration arrives on the API surface unchanged. The bytes are
+// compared against the artifact itself by
+// TestSyntheticProvenanceRehearsalV1DeclarationEqualsTheArtefact where the
+// artifact is mounted; this test holds without it.
+func TestSyntheticProvenanceRehearsalV1MigrationCarriesTheDeclaration(t *testing.T) {
+	sql := migrationFor(t, 22).SQL
+	for _, fragment := range []string{
+		`"provenance": "synthetic"`,
+		`"synthetic": true`,
+		`"must_not_be_registered": false`,
+		`"must_not_be_activated": false`,
+		`"servable_by_risk": true`,
+		`"demonstration_only": true`,
+		`"validated_against_observed_fires": false`,
+		`"serving_conditions": "This artifact may be served ONLY as a synthetic demonstration: every value it was fitted on is invented from a seed,`,
+		`a surface that cannot state that must not show the score."`,
+		`"serving_conditions_reason": "The seven features are the contract's own, in its order and units, so ` + "`risk`" + ` can build this vector`,
+		`why servable_by_risk=true holds only together with demonstration_only=true."`,
+		`"is_not": "a measurement of the phenomenon and not a validation of it, demonstration or not.`,
+		`no criterion of odd/tasks/v1-produccion.md is closed by this document."`,
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Errorf("022_synthetic_demonstration_artifact.sql does not contain %q", fragment)
+		}
+	}
+	// must_not_be_activated must be carried as JSON false, never true: the
+	// registry's declaredNotActivatable (internal/repository/models.go) refuses
+	// activation of a row that declares true, and this row has to remain
+	// activatable by an administrator even though no migration activates it.
+	if strings.Contains(sql, `"must_not_be_activated": true`) {
+		t.Error("022_synthetic_demonstration_artifact.sql declares must_not_be_activated true; the artifact declares false and an administrator must be able to activate the row")
+	}
+}
+
+// TestSyntheticProvenanceRehearsalV1DeclarationEqualsTheArtefact is the
+// equivalence the row exists for: every member the migration stores must be the
+// artifact's own member, byte for byte. A paraphrase, a rounded number or a
+// dropped member breaks it, which is the intended response - the row claims to
+// carry the artifact's declaration, so it has to be the artifact's declaration.
+//
+// The artifact is git-ignored (backend/training/.gitignore) and regenerated from a
+// seed, so it can legitimately be absent from a checkout: CI sees no
+// backend/training/out/ and this test skips there, the same declared limit as
+// TestVersionsDoNotCollideWithPrevention. A local run against the artifact that
+// produced the pinned params_hash is where the equivalence is actually checked.
+func TestSyntheticProvenanceRehearsalV1DeclarationEqualsTheArtefact(t *testing.T) {
+	path := filepath.Join("..", "..", "..", "training", "out", "synthetic-model", "artifact.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			t.Skipf("the artifact %s is not in this tree; a checkout without backend/training/out/ cannot compare against it", path)
+		}
+		t.Fatalf("read the artifact %s: %v", path, err)
+	}
+	var artifact struct {
+		Metrics map[string]json.RawMessage `json:"metrics"`
+	}
+	if err := json.Unmarshal(raw, &artifact); err != nil {
+		t.Fatalf("parse %s: %v", path, err)
+	}
+	if len(artifact.Metrics) == 0 {
+		t.Fatalf("%s carries no metrics object; the comparison would pass vacuously", path)
+	}
+	var stored map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(syntheticMetricsLiteral(t, migrationFor(t, 22).SQL)), &stored); err != nil {
+		t.Fatalf("022_synthetic_demonstration_artifact.sql stores metrics that are not a JSON object: %v", err)
+	}
+	// The declaration is the part the migration claims to copy. The artifact's
+	// measurements (PR-AUC, Brier, thresholds) are deliberately not copied: they
+	// belong to a git-ignored run that is regenerated from a seed, and the frozen
+	// params_hash already carries the artifact's declared data hash.
+	for _, key := range []string{
+		"provenance", "synthetic", "must_not_be_registered", "must_not_be_activated",
+		"servable_by_risk", "demonstration_only", "validated_against_observed_fires",
+		"serving_conditions", "serving_conditions_reason", "is_not",
+	} {
+		if _, ok := stored[key]; !ok {
+			t.Errorf("022_synthetic_demonstration_artifact.sql does not store the declaration member %q", key)
+		}
+	}
+	for key, value := range stored {
+		declared, ok := artifact.Metrics[key]
+		if !ok {
+			t.Errorf("022_synthetic_demonstration_artifact.sql stores %q, which the artifact's metrics do not declare", key)
+			continue
+		}
+		if string(value) != string(declared) {
+			t.Errorf("022_synthetic_demonstration_artifact.sql stores %q as %s, but the artifact declares %s; the declaration must be the artifact's own bytes", key, value, declared)
+		}
+	}
+}
+
+// TestSeededRegistryRowsSurviveTheSyntheticMigration protects what this row must
+// not disturb. Registering a second servable version is only safe while the
+// existing seeds keep the fingerprints and the lifecycle they already declare:
+// academic-rule-v1 stays the one active row, ml-fixture-v1 stays inactive, and
+// firewatch-rule-v2 keeps the fingerprint it was registered with, so a reader of
+// the registry cannot be shown a version whose identity moved.
+func TestSeededRegistryRowsSurviveTheSyntheticMigration(t *testing.T) {
+	seeds := []struct {
+		version int
+		name    string
+		id      string
+		hash    string
+	}{
+		{version: 2, name: "models", id: classify.AcademicRuleV1ID, hash: classify.AcademicRuleV1ParamsHash},
+		{version: 8, name: "firewatch_rule_v2", id: classify.FirewatchRuleV2ID, hash: classify.FirewatchRuleV2ParamsHash},
+		{version: 13, name: "ml_fixture_v1", id: classify.MLFixtureV1ID, hash: classify.MLFixtureV1ParamsHash},
+	}
+	for _, seed := range seeds {
+		migration := migrationFor(t, seed.version)
+		if migration.Name != seed.name {
+			t.Errorf("migration %d is named %q, want %q", seed.version, migration.Name, seed.name)
+		}
+		if !strings.Contains(migration.SQL, "'"+seed.id+"'") {
+			t.Errorf("migration %d no longer registers %q", seed.version, seed.id)
+		}
+		recorded := quotedSHA256.FindAllStringSubmatch(migration.SQL, -1)
+		if len(recorded) != 1 {
+			t.Fatalf("migration %d records %d quoted sha256 literals, want exactly 1", seed.version, len(recorded))
+		}
+		if got := recorded[0][1]; got != seed.hash {
+			t.Errorf("migration %d records params hash %q, want the frozen %q", seed.version, got, seed.hash)
+		}
+	}
+	// The active seed is unchanged and still the only active row the migrations
+	// write: 002's academic-rule-v1 is inserted active, 013's fixture and 022's
+	// synthetic row are not.
+	if !strings.Contains(migrationFor(t, 2).SQL, `"calibrated_against_observed_fires": false}'::jsonb, true)`) {
+		t.Error("002_models.sql no longer registers academic-rule-v1 as the seeded active rule")
+	}
+	if !strings.Contains(migrationFor(t, 13).SQL, "::jsonb, false)") {
+		t.Error("013_ml_fixture_v1.sql no longer registers ml-fixture-v1 as inactive")
+	}
+	// The synthetic migration is additive: it writes one row and rewrites nothing,
+	// so it cannot deactivate a seeded rule or edit a stored declaration.
+	sql := migrationFor(t, 22).SQL
+	if !strings.Contains(sql, syntheticMetricsDelimiter+"::jsonb, false)") {
+		t.Error("022_synthetic_demonstration_artifact.sql no longer registers its row as inactive")
+	}
+	for _, forbidden := range []string{"UPDATE ", "SET active = true", "ALTER TABLE"} {
+		if strings.Contains(sql, forbidden) {
+			t.Errorf("022_synthetic_demonstration_artifact.sql contains %q; the new row is additive and must not move another row's lifecycle", forbidden)
 		}
 	}
 }

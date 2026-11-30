@@ -113,8 +113,10 @@ func TestModelActivationSucceedsForAdminAndReactivationIsAllowed(t *testing.T) {
 	}
 }
 
-// T6: an unknown version is a 404 and a placeholder that the schema forbids from
-// being active is a 409. A storage failure stays a 503.
+// T6: an unknown version is a 404 and a version a declaration forbids from being
+// active is a 409 -- both the placeholder kind and a trained row whose own stored
+// metrics says must_not_be_activated. A storage failure stays a 503, so a
+// declaration is never reported as an outage.
 func TestModelActivationFailsClosed(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -125,6 +127,7 @@ func TestModelActivationFailsClosed(t *testing.T) {
 	}{
 		{"unknown version", &fakeStore{activateErr: repository.ErrModelNotFound}, "no-existe", 404, "model_not_found"},
 		{"placeholder", &fakeStore{activateErr: repository.ErrModelNotActivatable}, "demo-fixture-v1", 409, "model_not_activatable"},
+		{"declared not activatable", &fakeStore{activateErr: repository.ErrModelNotActivatable}, "synthetic-model", 409, "model_not_activatable"},
 		{"storage failure", &fakeStore{activateErr: errors.New("db down")}, "firewatch-rule-v2", 503, "storage_unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

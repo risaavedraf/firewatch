@@ -37,6 +37,13 @@ import {
 import type { GeoGeometry, RiskBatch } from '../types/api';
 import { presentBatch, type BatchPresentation, type ValidFactor } from './batch';
 import { isNonEmptyString } from './guards';
+import {
+  evaluateBatchProducer,
+  producerDeclaration,
+  producerRationaleCopy,
+  type ActiveModel,
+  type BatchProducer,
+} from './model';
 import { canonicalLevel, levelLabel } from './risk-level';
 import {
   CANONICAL_FACTOR_ORDER,
@@ -60,11 +67,20 @@ const CANONICAL_FACTORS = new Set<string>(CANONICAL_FACTOR_ORDER);
 const NO_READING = 'sin lectura';
 const NOT_INFORMED_BY_BATCH = 'no informada en el lote';
 
-const RULE_ARITHMETIC_NOTE =
-  'La contribución de cada variable es aritmética de la regla sobre el lote publicado: no es una causa del incendio ni un pronóstico.';
-
 const CLASSIFICATION_SCOPE =
   'Clasificación calculada por una regla propia no oficial. La ficha reproduce las lecturas y contribuciones que el lote informa; no ejecuta la regla ni pronostica un incendio.';
+
+// The ficha leaves the browser, so it carries the same producer decision the card
+// makes: a served classifier published the level the document shows, and the
+// document may not name a rule for it. A batch that names no version is attributed
+// to neither.
+function classificationScope(producer: BatchProducer): string {
+  if (producer.kind === 'rule') return CLASSIFICATION_SCOPE;
+  if (producer.kind === 'classifier') {
+    return `Clasificación producida por el clasificador servido \`${producer.version}\`, no por una regla. La ficha reproduce las lecturas y los factores que el lote informa; no ejecuta el clasificador ni pronostica un incendio.`;
+  }
+  return 'El lote no informa qué versión lo clasificó: la ficha no atribuye el nivel a una regla ni a un modelo. Reproduce las lecturas y los factores que el lote informa; no ejecuta un clasificador ni pronostica un incendio.';
+}
 
 const ADVISORY_NOTE =
   'Aviso: estas recomendaciones son orientativas y no crean acciones preventivas automáticamente. La ficha no envía notificaciones, no escribe datos y no pide nada a la API.';
@@ -96,6 +112,12 @@ export interface ZonePdfInput {
   geometry: GeoGeometry | null;
   /** Declared sources the page loaded (PM-11's `synthetic_fixture`, for example). */
   syntheticSources?: readonly string[];
+  /**
+   * The active registry entry the page already read. It is what lets the document
+   * name the producer of the level and carry its declared demonstration condition;
+   * absent means the page read no registry, so the ficha states less, never more.
+   */
+  activeModel?: ActiveModel | null;
 }
 
 // ── WinAnsiEncoding ────────────────────────────────────────────────────────
@@ -600,6 +622,12 @@ export function generateZonePdf(input: ZonePdfInput): Uint8Array {
   const sources = declaredSyntheticSources(input.syntheticSources);
   const synthetic = (batch !== null && batch.demo === true) || sources.length > 0;
 
+  // The producer of the level this document states, decided exactly as the card
+  // decides it, so the file and the screen cannot describe two different authors.
+  const producer = evaluateBatchProducer(batch?.model_version, input.activeModel ?? null);
+  const rationaleCopy = producerRationaleCopy(producer);
+  const producerCondition = producerDeclaration(producer);
+
   const sheet = new Sheet();
   sheet.block('Ficha de riesgo por zona', { size: 17, bold: true, gap: 6 });
   sheet.block(zoneLine(zone), { size: 11, bold: true, gap: 4 });
@@ -618,18 +646,23 @@ export function generateZonePdf(input: ZonePdfInput): Uint8Array {
     gap: 2,
   });
   sheet.block(`Regla aplicada: ${policyLine(batch, presentation)}`, { size: 10, gap: 4 });
-  sheet.block(CLASSIFICATION_SCOPE, { size: 9, gray: 0.28, gap: 2 });
+  sheet.block(classificationScope(producer), { size: 9, gray: 0.28, gap: 2 });
   sheet.rule();
 
   sheet.heading('Clasificación de riesgo');
   sheet.block(riskLine(level, presentation, batch), { size: 11, bold: true, gap: 4 });
+  // The serving condition of a demonstration artifact requires the surface to say
+  // where the score comes from, here, beside the score it qualifies.
+  if (producerCondition !== '') sheet.block(producerCondition, { size: 9, gray: 0.28, gap: 4 });
 
   sheet.heading('Mapa de la comuna');
   sheet.map(input.geometry ?? null);
 
-  // R2 — the resolved `D-D` heading, verbatim.
-  sheet.heading('Cómo lo calculó la regla');
-  sheet.block(RULE_ARITHMETIC_NOTE, { size: 9, gray: 0.28, gap: 3 });
+  // The `D-D` heading over a rule's arithmetic. A served classifier reports no
+  // per-variable contribution, so the heading and the note follow the producer
+  // instead of asserting the rule.
+  sheet.heading(rationaleCopy.heading);
+  sheet.block(rationaleCopy.note, { size: 9, gray: 0.28, gap: 3 });
   if (batch === null) {
     sheet.block(
       'Sin lote publicado: no hay lecturas que mostrar y las cinco variables de la regla quedan sin lectura.',

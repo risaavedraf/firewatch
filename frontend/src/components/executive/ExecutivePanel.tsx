@@ -16,8 +16,10 @@
 //   3. the summary's failure is stated inline and owns only this section: the
 //      rest of the overview keeps working, and a pending read is bounded by the
 //      transport deadline instead of an endless spinner;
-//   4. the classification is an active rule, not a model, and the panel says so
-//      in its tag and in its note.
+//   4. the classification's AUTHOR is stated as the producer the batch names, not
+//      as an assumption: the tag and the note follow `producer` when the caller
+//      resolved one (a rule, a served classifier, or a batch that names no
+//      version), and only a caller that resolved nothing keeps the rule wording.
 //
 // The component is presentational on purpose: the hook owns the read, its abort
 // and its failure copy, so each state can be rendered and tested on its own and
@@ -25,6 +27,7 @@
 
 import type { ExecutiveLevelCounts, ExecutiveSummary } from '../../core/api';
 import { levelLabel } from '../../domain';
+import { producerDeclaration, type BatchProducer } from '../../domain/model';
 import { factorLabel } from '../../domain/reader-copy';
 import { DataList } from '../ui';
 import '../../styles/decision-workspace.css';
@@ -34,6 +37,21 @@ import '../../styles/decision-workspace.css';
 export const RULE_TAG = 'Regla activa, no modelo';
 export const CRITICAL_RULE = 'Alto en los dos últimos lotes';
 export const SYNTHETIC_TAG = 'Datos sintéticos';
+const CLASSIFIER_TAG = 'Clasificador servido, no una regla';
+const UNKNOWN_PRODUCER_TAG = 'Clasificador no informado';
+
+// The panel's tag states who produced the levels it counts. A rule keeps the
+// literal this section has always shown; anything else names what actually ran.
+function producerTag(producer: BatchProducer): string {
+  switch (producer.kind) {
+    case 'rule':
+      return RULE_TAG;
+    case 'classifier':
+      return CLASSIFIER_TAG;
+    default:
+      return UNKNOWN_PRODUCER_TAG;
+  }
+}
 
 export type ExecutiveSummaryState =
   | { kind: 'idle' }
@@ -51,6 +69,10 @@ export interface ExecutivePanelProps {
   // with the summary's own demo count, so "Datos sintéticos" appears when either
   // source states it and never because a style wanted it there.
   batchIsDemo?: boolean;
+  // The producer of the counted levels, resolved by the view from the batch's own
+  // version and the registry. Undefined is "the caller did not resolve one": the
+  // section then keeps the rule literal rather than inventing an author.
+  producer?: BatchProducer;
 }
 
 const LEVEL_ORDER: ReadonlyArray<keyof ExecutiveLevelCounts> = ['alto', 'medio', 'bajo', 'desconocido'];
@@ -72,10 +94,11 @@ function statusText(state: ExecutiveSummaryState): string {
   }
 }
 
-export function ExecutivePanel({ state, zoneNames, batchIsDemo = false }: ExecutivePanelProps) {
+export function ExecutivePanel({ state, zoneNames, batchIsDemo = false, producer }: ExecutivePanelProps) {
   const summary = state.kind === 'ready' ? state.summary : null;
   const demoZones = summary === null ? 0 : summary.coverage.demo_zones;
   const synthetic = demoZones > 0 || batchIsDemo;
+  const producerCondition = producer === undefined ? '' : producerDeclaration(producer);
 
   return (
     <section className="panel executive-panel" id="executive-panel" aria-labelledby="executive-title">
@@ -85,7 +108,7 @@ export function ExecutivePanel({ state, zoneNames, batchIsDemo = false }: Execut
           <h3 id="executive-title">Panel ejecutivo</h3>
         </div>
         <span className="neutral-tag" id="executive-rule-tag">
-          {RULE_TAG}
+          {producer === undefined ? RULE_TAG : producerTag(producer)}
         </span>
       </div>
 
@@ -287,8 +310,10 @@ export function ExecutivePanel({ state, zoneNames, batchIsDemo = false }: Execut
       <p className="panel-note" id="executive-panel-note">
         La etiqueta <q>{CRITICAL_RULE}</q> es la definición acordada (D-B) y el servidor la aplica: una zona es crítica
         cuando sus dos últimos lotes publicados tienen nivel alto; una zona con un solo lote, o con un lote alto seguido
-        de otro nivel, no se cuenta. Los conteos llegan calculados del servidor y esta sección no los recalcula. La
-        clasificación la produce una regla propia activa, no un modelo entrenado ni una predicción.
+        de otro nivel, no se cuenta. Los conteos llegan calculados del servidor y esta sección no los recalcula.{' '}
+        {producerCondition !== ''
+          ? producerCondition
+          : 'La clasificación la produce una regla propia activa, no un modelo entrenado ni una predicción.'}
       </p>
     </section>
   );

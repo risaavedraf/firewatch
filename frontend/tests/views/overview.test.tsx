@@ -607,10 +607,13 @@ test('synthetic warning independent of notice; unknown factor never displays zer
   expect(textOf('batch-origin')).toMatch(/Sintético/);
   expect(textOf('batch-notice')).toMatch(/no riesgo real observado/);
   expect(textOf('batch-notice')).toMatch(/ausente o inválido/);
-  // The approved label describes the rule's calculation, not a cause or forecast (PM-02).
-  expect(screen.getByRole('heading', { name: 'Cómo lo calculó la regla' }).nextElementSibling).toBe(
-    element('risk-rationale'),
-  );
+  // The rationale sits under a heading, and that heading follows the producer.
+  // This batch names no version, so it may not be labelled as the rule's own
+  // calculation: the neutral heading is what the surface can honestly claim.
+  const rationaleHeading = element('risk-rationale').previousElementSibling;
+  expect(rationaleHeading?.tagName).toBe('H4');
+  expect(rationaleHeading?.textContent ?? '').toMatch(/justificación/i);
+  expect(screen.queryByRole('heading', { name: 'Cómo lo calculó la regla' })).toBeNull();
   // The rationale is reproduced as text, never interpreted as markup.
   expect(textOf('risk-rationale')).toBe('<img onerror=evil>');
   // The unknown entry is found by name, not by position: the row list names the
@@ -682,6 +685,10 @@ test('the factor list names the five canonical inputs, states every missing read
   await serveZone(
     '05101',
     batch('05101', 'b', 'j', {
+      // The `D-D` label is a rule claim, so this fixture names the rule version the
+      // batch would carry on the wire. A batch that names no version is covered by
+      // its own test and never inherits the rule's wording.
+      model_version: 'academic-rule-v1',
       factors: [
         { name: 'temperatura', known: true, value: 31, contribution: 0.4, note: 'máxima del día' },
         { name: 'humedad_relativa', known: false, value: 0, contribution: 0, note: 'dato ausente' },
@@ -1408,7 +1415,9 @@ test('the executive panel opens the overview with the numbers the server answere
   // numbers and the failure copy this suite pins are unchanged.
   expect(Array.from(element('overview').children).indexOf(panel)).toBe(2);
   expect(element('overview').children[1].classList.contains('aerial-workspace')).toBe(true);
-  expect(textOf('executive-rule-tag')).toBe('Regla activa, no modelo');
+  // No batch was read for the selected zone, so the panel cannot name the
+  // producer of the counts it received: it states that instead of assuming a rule.
+  expect(textOf('executive-rule-tag')).toBe('Clasificador no informado');
   expect(textOf('executive-coverage-catalogue')).toBe('3');
   expect(textOf('executive-level-alto')).toBe('1');
   expect(textOf('executive-critical-count')).toBe('1');
@@ -2563,3 +2572,147 @@ test('PM-12 a layer that describes no commune is not offered, and says why', asy
   expect(textOf('map-vegetation-status')).toMatch(/no describe ninguna comuna/);
 });
 
+
+// --- The producer of the level: rule, served classifier, or undeclared -----
+//
+// The plan activates a served classifier (`synthetic-provenance-rehearsal-v1`)
+// whose artifact declares `demonstration_only: true` and whose serving condition
+// says that every surface presenting its output must say where the score comes
+// from, and that a surface which cannot say so must not show the score. The copy
+// therefore follows the version the BATCH carries plus the declaration the
+// registry serves for that version; it never asserts "the rule" because the page
+// was written when the rule was the only producer.
+
+const REHEARSAL = 'synthetic-provenance-rehearsal-v1';
+
+// The registry row as migration 022 serves it: the declaration members are the
+// artifact's own, and `active` is the administrator's activation.
+function rehearsalRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    version: REHEARSAL,
+    kind: 'trained',
+    params_hash: '64edffc52d08d4e9e3df16c4b680935539cdd106103a41690a77d756ebde3a7b',
+    approved_at: null,
+    metrics: {
+      provenance: 'synthetic',
+      synthetic: true,
+      demonstration_only: true,
+      validated_against_observed_fires: false,
+    },
+    active: true,
+    ...overrides,
+  };
+}
+
+function ruleRow(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    version: 'academic-rule-v1',
+    kind: 'rule',
+    params_hash: 'e17aaa5600eb67c9a91340e90057aec100f4e80ef0895662f373cffee66564c7',
+    approved_at: null,
+    metrics: { official: false, calibrated_against_observed_fires: false },
+    active: true,
+    ...overrides,
+  };
+}
+
+// The rationale the risk service writes over a served model. It already says the
+// model reports no per-variable contribution, so the page must not print that
+// sentence under a heading that calls the arithmetic the rule's own.
+const MODEL_RATIONALE =
+  'El servicio de inferencia (artefacto "synthetic-provenance-rehearsal-v1") respondió probabilidad 0.4213 y el artefacto la clasifica como "alto". El modelo no reporta contribución por variable: los factores registran las entradas enviadas, con contribución 0.';
+
+function rehearsalBatch(overrides: Partial<RiskBatch> = {}): RiskBatch {
+  return batch('05101', 'b', 'j', { model_version: REHEARSAL, rationale: MODEL_RATIONALE, ...overrides });
+}
+
+test('a served demonstration classifier states its declared condition where the level is shown', async () => {
+  await openSignedIn();
+  fetchStub.answer(MODELS_URL, { models: [rehearsalRow()] });
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveZone('05101', rehearsalBatch(), 200, [rehearsalBatch()]);
+
+  // The level is shown...
+  expect(textOf('risk-level')).toBe('ALTO');
+  // ...and its producer and the declared condition travel with it, in the card
+  // that shows the level, not only in the registry panel.
+  const declaration = textOf('risk-producer');
+  expect(declaration).toContain(REHEARSAL);
+  expect(declaration).toMatch(/demostración/i);
+  expect(declaration).toMatch(/semilla/i);
+  expect(declaration).toMatch(/incendio observado/i);
+
+  // The classifier is never described as the rule.
+  expect(textOf('risk-status')).not.toMatch(/regla propia no oficial/i);
+  expect(textOf('risk-status')).toMatch(/clasificador/i);
+  expect(textOf('risk-status')).toContain(REHEARSAL);
+
+  // The executive panel stops calling the counts a rule's.
+  expect(textOf('executive-rule-tag')).not.toBe('Regla activa, no modelo');
+});
+
+test('the per-variable rows are not presented as the served classifier’s explanation', async () => {
+  await openSignedIn();
+  fetchStub.answer(MODELS_URL, { models: [rehearsalRow()] });
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveZone('05101', rehearsalBatch(), 200, [rehearsalBatch()]);
+
+  // The `D-D` rule heading is not claimed over a served model...
+  expect(screen.queryByRole('heading', { name: 'Cómo lo calculó la regla' })).toBeNull();
+  const rationaleHeading = element('risk-rationale').previousElementSibling;
+  expect(rationaleHeading?.tagName).toBe('H4');
+  expect(rationaleHeading?.textContent ?? '').toMatch(/justificación/i);
+  // ...and the arithmetic is not attributed to it either.
+  const note = textOf('factor-rule-note');
+  expect(note).not.toMatch(/aritmética de la regla/i);
+  expect(note).toMatch(/no informa una contribución por variable/i);
+  // The service's own rationale is reproduced unchanged under that heading.
+  expect(textOf('risk-rationale')).toBe(MODEL_RATIONALE);
+});
+
+test('a rule batch keeps the rule wording, with the arithmetic named as the rule’s', async () => {
+  await openSignedIn();
+  fetchStub.answer(MODELS_URL, { models: [ruleRow()] });
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  const ruleBatch = batch('05101', 'b', 'j', { model_version: 'academic-rule-v1' });
+  await serveZone('05101', ruleBatch, 200, [ruleBatch]);
+
+  expect(screen.getByRole('heading', { name: 'Cómo lo calculó la regla' }).nextElementSibling).toBe(
+    element('risk-rationale'),
+  );
+  expect(textOf('factor-rule-note')).toMatch(/aritmética de la regla/);
+  expect(textOf('factor-rule-note')).toMatch(/no es una causa del incendio ni un pronóstico/);
+  expect(textOf('risk-status')).toMatch(/regla propia no oficial/i);
+  // A rule publishes no demonstration condition, so no producer block is added.
+  expect(document.getElementById('risk-producer')).toBeNull();
+  expect(textOf('executive-rule-tag')).toBe('Regla activa, no modelo');
+});
+
+test('a batch that does not report its version is attributed to neither a rule nor a model', async () => {
+  await openSignedIn();
+  fetchStub.answer(MODELS_URL, { models: [ruleRow()] });
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveZone('05101', batch('05101'), 200, [batch('05101')]);
+
+  expect(textOf('risk-level')).toBe('ALTO');
+  expect(screen.queryByRole('heading', { name: 'Cómo lo calculó la regla' })).toBeNull();
+  expect(textOf('risk-producer')).toMatch(/no informa qué versión lo clasificó/i);
+  expect(textOf('risk-status')).not.toMatch(/regla propia no oficial/i);
+  expect(textOf('factor-rule-note')).not.toMatch(/aritmética de la regla/i);
+  expect(textOf('executive-rule-tag')).not.toBe('Regla activa, no modelo');
+});
+
+test('a served classifier the registry does not declare is never reported as validated', async () => {
+  await openSignedIn();
+  // The active row is the rule: the registry carries no declaration for
+  // `ml-fixture-v1`, so the page must state that it cannot read one.
+  fetchStub.answer(MODELS_URL, { models: [ruleRow()] });
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  const other = batch('05101', 'b', 'j', { model_version: 'ml-fixture-v1' });
+  await serveZone('05101', other, 200, [other]);
+
+  const declaration = textOf('risk-producer');
+  expect(declaration).toContain('ml-fixture-v1');
+  expect(declaration).toMatch(/no declara/i);
+  expect(declaration).not.toMatch(/validada contra incendios observados/i);
+});

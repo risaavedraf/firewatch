@@ -782,18 +782,22 @@ apply_generic keycloak-bootstrap-admin \
 # DEMO_ADMIN_PASSWORD, DEMO_VIEWER_PASSWORD and DIRECTORY_CLIENT_SECRET are supplied
 # by no Secret here. It stays a ConfigMap so the shape of the realm an operator
 # provisions out of band is readable from the cluster, not imported.
-# `inference-model` is the model artifact: services/inference/testdata/logistic.json,
-# byte for byte the file the Compose stack mounts. base/inference.yaml mounts this
-# ConfigMap at /models and names /models/logistic.json in FIREWATCH_MODEL_PATH, so a
-# pod that starts without it stops at startup naming that variable instead of serving
-# a zero model. It cannot be a kustomize configMapGenerator: the base's load
+# `inference-model` is the model artifact: services/inference/testdata/
+# synthetic-demonstration-v1.json, the generated synthetic document committed there as
+# a servable copy (backend/docs/operations.md §11.1 says how it is regenerated and how
+# to tell a stale copy). It is mounted under the key `logistic.json`, not under its
+# repository name: base/inference.yaml mounts this ConfigMap at /models and names
+# /models/logistic.json in FIREWATCH_MODEL_PATH, so a pod that starts without it stops
+# at startup naming that variable instead of serving a zero model. The key is the
+# container's path and the file name is the repository's, which is why they differ;
+# only the path is fixed. It cannot be a kustomize configMapGenerator: the base's load
 # restrictor refuses a generator file outside the kustomization root.
 for entry in \
 	"postgres-init:deploy/local/postgres-init.sh:postgres-init.sh" \
 	"rabbitmq-plugins:deploy/local/rabbitmq-plugins:enabled_plugins" \
 	"rabbitmq-topology:deploy/local/rabbitmq-topology.sh:rabbitmq-topology.sh" \
 	"keycloak-realm:deploy/local/firewatch-realm.json:firewatch-realm.json" \
-	"inference-model:services/inference/testdata/logistic.json:logistic.json"; do
+	"inference-model:services/inference/testdata/synthetic-demonstration-v1.json:logistic.json"; do
 	configmap_name="${entry%%:*}"
 	rest="${entry#*:}"
 	source_file="$repo_root/${rest%%:*}"

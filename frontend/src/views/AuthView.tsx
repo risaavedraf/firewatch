@@ -17,8 +17,10 @@ import {
 // provider's page through Authorization Code + PKCE. The page renders no credential
 // field of any kind — no username, no password, no e-mail — because the account
 // service is the only place a credential is typed. What this screen owns is the
-// explanation, the state of the round trip, and the account facts the reader needs
-// (S6/S7.3), nothing else.
+// explanation, the state of the round trip, the account facts the reader needs
+// (S6/S7.3) and, in the left column, the pitch the product is presented with
+// (S1–S4): the regional problem in two figures, the differentiator in one sentence
+// and the four places the prevention loop runs through.
 //
 // What a new account may do is NOT decided here either: the organisation assigns its
 // profiles and the server verifies them on every request. The screen says so instead
@@ -40,6 +42,20 @@ const TABS: readonly { id: AuthorizationIntent; label: string }[] = [
 // hash is read once, on arrival; it is not a workspace route and the router never
 // sees it while this screen is mounted.
 export const REGISTER_HASH = '#registro';
+
+// S3 — the four places the prevention loop actually runs through, in the words the
+// navigation already uses (`routes.ts`: `#overview`, `#actions`, `#observations`,
+// `#history`). They render as text, never as links: before authentication the app
+// renders this screen whatever the hash says, so a control here would promise a
+// view the page cannot deliver. The labels are copied verbatim and
+// `tests/views/auth.test.tsx` compares them with the route definitions, so a rename
+// in `routes.ts` fails there instead of drifting silently.
+const ANCHORS: readonly { label: string; hint: string }[] = [
+  { label: 'Territorio', hint: 'mapa y estado por comuna' },
+  { label: 'Acciones preventivas', hint: 'evidencia y revisión humana' },
+  { label: 'Observaciones de campo', hint: 'registro en terreno' },
+  { label: 'Historial de lotes', hint: 'lotes publicados y su origen' },
+];
 
 function initialIntent(): AuthorizationIntent {
   return window.location.hash === REGISTER_HASH ? 'register' : 'login';
@@ -159,24 +175,54 @@ export function AuthView({ googleLogin = googleLoginEnabled }: { googleLogin?: b
             <span className="auth-chip">{entranceState(session)}</span>
             <span className="auth-chip">Entrada sin credenciales</span>
           </div>
-          <p className="auth-hero-lede">
-            Estado de cada zona, historial de lotes, procedencia de las fuentes y acciones preventivas, con cada permiso
-            validado por el servidor.
+
+          {/* S1 — the regional problem, in the two figures the user gave: «Más de
+              quinientos setenta reportes de incendios forestales, algo así como dos
+              mil cuatrocientas hectáreas de vegetación afectadas». They are stated
+              as numerals because the panel is read from the back of a room, and the
+              note says what they are not: a reading of this page or a computation
+              of FireWatch. S5 — the figures still need a verified source before the
+              mandante presentation; none is printed here because no agency, report
+              or URL could be verified in this repository. */}
+          <section className="auth-problem" id="auth-problem" aria-labelledby="auth-problem-title">
+            <h2 className="auth-eyebrow" id="auth-problem-title">
+              El problema
+            </h2>
+            <ul className="auth-figures">
+              <li className="auth-figure">
+                <strong className="auth-figure-value">570</strong>
+                <span className="auth-figure-label">reportes de incendios forestales</span>
+              </li>
+              <li className="auth-figure">
+                <strong className="auth-figure-value">2.400</strong>
+                <span className="auth-figure-label">hectáreas afectadas</span>
+              </li>
+            </ul>
+            <p className="auth-problem-note">Última temporada en la Región de Valparaíso. No las calcula FireWatch.</p>
+          </section>
+
+          {/* S2 — the differentiator, as one declarative sentence: predicting risk is
+              not the gap, executing and verifying the prevention work is. */}
+          <p className="auth-thesis" id="auth-thesis">
+            El problema no es predecir el riesgo: es ejecutar y verificar el trabajo de prevención.
           </p>
-          <ul className="auth-features">
-            <li>
-              <span aria-hidden="true">01</span>
-              Mapa regional con el último lote vigente por comuna.
-            </li>
-            <li>
-              <span aria-hidden="true">02</span>
-              Historial de lotes y procedencia de cada fuente.
-            </li>
-            <li>
-              <span aria-hidden="true">03</span>
-              Acciones preventivas con evidencia y revisión humana.
-            </li>
-          </ul>
+
+          {/* S3 — four functional anchors, one line each, in the navigation's own
+              words and as text only. */}
+          <section className="auth-anchors-section" aria-labelledby="auth-anchors-title">
+            <h2 className="auth-eyebrow" id="auth-anchors-title">
+              Cuatro recorridos
+            </h2>
+            <ol className="auth-anchors">
+              {ANCHORS.map((anchor, index) => (
+                <li key={anchor.label} className="auth-anchor">
+                  <span className="auth-anchor-index" aria-hidden="true">{`0${index + 1}`}</span>
+                  <span className="auth-anchor-label">{anchor.label}</span>
+                  <span className="auth-anchor-hint">{anchor.hint}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
         </div>
 
         <p className="auth-scope" id="auth-scope">

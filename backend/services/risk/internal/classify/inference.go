@@ -50,10 +50,16 @@ const MLFixtureV1ID = "ml-fixture-v1"
 // inferenceVersions lists the registry versions this binary executes over the
 // inference service instead of in code. It exists so startup can tell "MODEL_ID
 // names a version that needs INFERENCE_URL" from "MODEL_ID names nothing this
-// binary knows", and it is the only list of its kind: when a trained ml-v1
-// artifact exists, it joins this list together with its own parameter
-// description (MLFixtureV1Params is the shape to copy).
-var inferenceVersions = []string{MLFixtureV1ID}
+// binary knows", and it is the only list of its kind.
+//
+// The entries are two artifacts rather than two settings: ml-fixture-v1 executes
+// the committed logistic fixture, and synthetic-provenance-rehearsal-v1 executes the
+// generated artifact backend/training/out/synthetic-model/artifact.json under the
+// demonstration conditions its description records. Each joined this list together
+// with its own parameter description, which is the shape MLFixtureV1Params
+// established. ml-v1 itself is still absent: it can only reach the registry together
+// with the artifact that produced it, and no such artifact exists.
+var inferenceVersions = []string{MLFixtureV1ID, SyntheticProvenanceRehearsalV1ID}
 
 // ServedByInference reports whether a registry version is executed by the
 // inference service rather than by a classifier compiled into this binary.
@@ -96,6 +102,71 @@ func MLFixtureV1Params() map[string]string {
 // migration 013 can only agree with the description by describing the same
 // artifact.
 var MLFixtureV1ParamsHash = ParamsHash(MLFixtureV1Params())
+
+// SyntheticProvenanceRehearsalV1ID is the registry version of the generated
+// synthetic artifact backend/training/out/synthetic-model/artifact.json: a logistic
+// model fitted on a panel invented from a seed.
+//
+// Its value is the artifact's own version string rather than a name minted here,
+// because a registry row, a stored level and the artifact file have to name the same
+// thing. A version this service invented could be remembered by the audit trail
+// while the bytes on disk said something else.
+//
+// What it claims is the discipline the artifact itself declares: it is served ONLY
+// as a declared demonstration. It is not a model of record, no figure it produces has
+// been compared with an observed fire, and the params description below records both
+// conditions so a stored level carries them and not only the artifact's shape.
+const SyntheticProvenanceRehearsalV1ID = "synthetic-provenance-rehearsal-v1"
+
+// SyntheticProvenanceRehearsalV1Params describes the generated synthetic artifact
+// the way MLFixtureV1Params describes the fixture: a fingerprint of a real file
+// instead of a claim about a model somebody trained.
+//
+// The values mirror backend/training/out/synthetic-model/artifact.json - its format,
+// its kind, the artifact's own version string and data hash, and ITS feature list in
+// ITS declared order - and name the path it is mounted at inside the inference
+// container, which is where FIREWATCH_MODEL_PATH points. The path is the mount target
+// and not the repository file on purpose: the artifact is git-ignored and regenerated
+// from a seed, so its identity travels in artifact_version and artifact_data_hash,
+// never in a repository location that may not exist on the host reading it.
+//
+// trained_on_observed_fires is the honest answer this map exists to record, and for
+// this artifact the answer is "false": every value it was fitted on was drawn from a
+// seed generator. demonstration_only and validated_against_observed_fires are the
+// other half of the same question - what it was served AS - so the fingerprint says a
+// level stored under this version came from an artifact whose numbers describe a
+// generator and whose output was never checked against a fire anybody observed.
+//
+// Changing any value changes SyntheticProvenanceRehearsalV1ParamsHash and breaks
+// TestSyntheticProvenanceRehearsalV1DescribesTheGeneratedSyntheticArtifact, which is
+// the intended response: a different artifact is a new version, never an edit of this
+// one. Re-running the generator with its declared seed reproduces these values.
+func SyntheticProvenanceRehearsalV1Params() map[string]string {
+	return map[string]string{
+		"artifact_data_hash":               "5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f",
+		"artifact_features":                "temp_max,temp_min,humidity_rel,wind_speed,wind_dir,precip_sum,radiation_sol",
+		"artifact_format":                  "firewatch-model/v1",
+		"artifact_kind":                    "logistic",
+		"artifact_path":                    "/models/logistic.json",
+		"artifact_version":                 SyntheticProvenanceRehearsalV1ID,
+		"demonstration_only":               "true",
+		"role":                             "synthetic demonstration: a panel generated from a seed, served only to exercise the publication path and never as a model of record",
+		"trained_on_observed_fires":        "false",
+		"validated_against_observed_fires": "false",
+	}
+}
+
+// SyntheticProvenanceRehearsalV1ParamsHash is the frozen fingerprint of
+// SyntheticProvenanceRehearsalV1Params.
+//
+// It is a literal rather than a value computed from the description, which is the one
+// place it differs from MLFixtureV1ParamsHash and only in where the frozen number
+// lives: the fixture's copy is the params_hash migration 013 records, and no registry
+// row exists for this artifact yet. The literal is that same discipline stated in
+// code, and TestSyntheticProvenanceRehearsalV1DescribesTheGeneratedSyntheticArtifact
+// compares the description against it, so a description that moved cannot silently
+// keep claiming the fingerprint an already stored level was stamped with.
+const SyntheticProvenanceRehearsalV1ParamsHash = "64edffc52d08d4e9e3df16c4b680935539cdd106103a41690a77d756ebde3a7b"
 
 // ErrModelRefused marks a refusal: the inference service answered 4xx, meaning
 // it declined to score this sample. The service is up and its model is loaded;
@@ -295,6 +366,38 @@ func NewMLFixtureV1WithRootCAs(ctx context.Context, baseURL string, timeout time
 		BaseURL:    baseURL,
 		Timeout:    timeout,
 		Parameters: MLFixtureV1Params(),
+		RootCAs:    rootCAs,
+	})
+}
+
+// NewSyntheticProvenanceRehearsalV1 returns the model path backed by the generated
+// synthetic artifact: the registry version that scores through the inference service
+// once that service has loaded backend/training/out/synthetic-model/artifact.json.
+//
+// It trusts the system roots; use NewSyntheticProvenanceRehearsalV1WithRootCAs for a
+// deployment that reaches the inference service over TLS with the internal CA. The
+// pair is the same shape the fixture offers, so selecting either version is a
+// configuration change rather than a different deployment.
+func NewSyntheticProvenanceRehearsalV1(ctx context.Context, baseURL string, timeout time.Duration) (InferenceClassifier, error) {
+	return NewSyntheticProvenanceRehearsalV1WithRootCAs(ctx, baseURL, timeout, nil)
+}
+
+// NewSyntheticProvenanceRehearsalV1WithRootCAs is NewSyntheticProvenanceRehearsalV1
+// with the internal CA of the deployment: rootCAs becomes the only anchor the
+// inference service is verified with, in the model-document read at construction and
+// in every prediction. A nil pool is exactly NewSyntheticProvenanceRehearsalV1, so the
+// caller does not need a branch when TLS_CA_FILE is unset.
+//
+// Construction refuses exactly what the fixture's path refuses: no address, no
+// params description, and an artifact whose declared feature list cannot be turned
+// into one coherent vector. A version whose artifact is corrupt is a deployment that
+// must not start, not a classifier that fails per prediction.
+func NewSyntheticProvenanceRehearsalV1WithRootCAs(ctx context.Context, baseURL string, timeout time.Duration, rootCAs *x509.CertPool) (InferenceClassifier, error) {
+	return NewInferenceClassifier(ctx, InferenceConfig{
+		Version:    SyntheticProvenanceRehearsalV1ID,
+		BaseURL:    baseURL,
+		Timeout:    timeout,
+		Parameters: SyntheticProvenanceRehearsalV1Params(),
 		RootCAs:    rootCAs,
 	})
 }

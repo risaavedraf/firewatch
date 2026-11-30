@@ -473,8 +473,29 @@ isvc=$(doc Service inference)
 [ -n "$isvc" ] || fail "Service inference is missing: INFERENCE_URL names it"
 [ "$(service_port "$isvc")" = "https 8080 https" ] ||
 	fail "Service inference publishes '$(service_port "$isvc")', want 'https 8080 https'"
-grep -q 'inference-model:services/inference/testdata/logistic.json:logistic.json' bootstrap-secrets.sh ||
-	fail "bootstrap-secrets.sh no longer renders inference-model from services/inference/testdata/logistic.json"
+# The ConfigMap key is the path the container reads, so it is derived from the
+# bootstrap entry and compared with FIREWATCH_MODEL_PATH instead of repeated as a
+# literal: the entry names a repository file and the key names a file inside the
+# volume, and the two are one statement only while they agree. The source is the
+# generated synthetic artifact committed under testdata/ (backend/docs/operations.md
+# §11.1), not the handwritten fixture it replaced, and its declared `version` is what
+# ties it to the classifier that expects this document: a source swapped back to the
+# fixture, or a committed copy from another run, is caught here rather than at the
+# first score a cluster produces.
+model_entry=$(grep -o 'inference-model:[^"]*' bootstrap-secrets.sh | head -n 1)
+model_entry=${model_entry#inference-model:}
+[ -n "$model_entry" ] ||
+	fail "bootstrap-secrets.sh no longer renders the inference-model ConfigMap: the inference pod would wait for an artifact nothing supplies"
+model_source=${model_entry%:*}
+model_key=${model_entry##*:}
+[ "$model_source" = services/inference/testdata/synthetic-demonstration-v1.json ] ||
+	fail "bootstrap-secrets.sh renders inference-model from '$model_source', want services/inference/testdata/synthetic-demonstration-v1.json: that is the generated synthetic artifact the cluster serves"
+[ -f "../../$model_source" ] ||
+	fail "the inference-model source '$model_source' is not in this repository: a clean checkout would render an empty ConfigMap and the pod would stop naming FIREWATCH_MODEL_PATH"
+grep -q '"version": "synthetic-provenance-rehearsal-v1"' "../../$model_source" ||
+	fail "'$model_source' does not declare version synthetic-provenance-rehearsal-v1: the classifier wired for that version would be scoring a different document"
+[ "$model_key" = "${model_path##*/}" ] ||
+	fail "bootstrap-secrets.sh mounts the artifact as '$model_key' while FIREWATCH_MODEL_PATH names '${model_path##*/}': the container would read a file the volume does not carry"
 
 # --- the edge tells NGINX the gateway speaks TLS -----------------------------
 # NGINX proxies every backend in plaintext unless the annotation says otherwise,

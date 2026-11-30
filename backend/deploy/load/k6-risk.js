@@ -1,18 +1,18 @@
 // k6 load benchmark for FireWatch — front 6, S2.
 //
-// It reproduces the agreed initial scenario: 20 concurrent users, each querying
-// the map about once every five seconds, which is the 4 RPS peak the sizing
-// document states. The thresholds are the agreed objectives (p95 < 500 ms, error
-// rate < 1 %, maximum 2 s in normal conditions); a run turns those objectives
-// into a measurement, which is not done yet.
+// 20 concurrent users, one map query every five seconds: the 4 RPS peak the
+// sizing document states, against thresholds p95 < 500 ms, error < 1 %, max 2 s.
 //
-// The map query is authenticated, so the harness needs a real bearer token from
-// the target realm. Pass it through the environment; never commit one.
+// The query is authenticated: pass a real bearer token, never commit one.
 //
 //   k6 run -e TOKEN="$TOKEN" -e BASE_URL=http://localhost:8080 deploy/load/k6-risk.js
+//   k6 run -e TOKEN="$TOKEN" -e BASE_URL=https://api.34-176-126-138.sslip.io \
+//          -e ZONE_ID=05101 deploy/load/k6-risk.js
 //
-// The reported values (p95, p99, RPS, error rate) are what a pass/fail report and
-// the capacity validation (S5) read.
+// The second is the pitch edge: the public path, not loopback. `ZONE_ID` is not
+// optional there — the default below, `valparaiso-demo`, does not exist outside
+// the local seed and names no zone in the pitch. p95, p99, RPS and error rate are
+// what the pass/fail report and the capacity validation (S5) read.
 import http from 'k6/http';
 import { check } from 'k6';
 

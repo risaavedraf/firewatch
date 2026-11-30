@@ -610,8 +610,10 @@ footer .icon { width: 13px; height: 13px; }
 /* ── Zone comparator (PM-05) ────────────────────────────────────────────── */
 /* The comparison is ONE read, so the card is organised as one control row, one
    ordered selection and one axis per zone. The priority statement sits at the
-   bottom of the card as an `unimplemented-note`: the axis does not exist, and
-   the page says so instead of drawing an empty column. */
+   bottom of the card as a `panel-note`, not an `unimplemented-note`: the axis
+   does exist upstream and the batch reads serve it, so only the comparison
+   route does not expose it, and the note states that gap instead of claiming
+   the measure is unimplemented. */
 .compare-controls { display: flex; flex-wrap: wrap; gap: 12px 18px; margin: 0 0 6px; }
 .compare-controls label { display: grid; gap: 5px; min-width: 220px; color: var(--accent); font-size: 0.75rem; font-weight: 800; letter-spacing: .06em; }
 .compare-controls select { max-width: 100%; }

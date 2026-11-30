@@ -217,24 +217,88 @@ operator surface.
 ## 11. Running the demo against the synthetic artifact (`T4`)
 
 `inference` mounts its artifact from a file instead of baking it into the image
-(`docker-compose.yml`), so the artifact a container serves is swapped by pointing
-that mount somewhere else and recreating that one service. The committed default
-is the fixture and stays the fixture: with no environment set, `docker compose
-config` resolves the volume source to `services/inference/testdata/logistic.json`,
-which is what a fresh clone, CI and `deploy/k8s/base/inference.yaml` all expect.
-The mount *target* is fixed at `/models/logistic.json`, because
-`FIREWATCH_MODEL_PATH` names it.
+(`docker-compose.yml`), and it mounts exactly one: whatever document the
+`inference-model` ConfigMap carries on a cluster, or the Compose volume carries
+locally, is the only thing that answers `/predict`. There is no per-request
+selection and no second document to fall back to, so "which artifact is served"
+has one answer per deployment.
 
-### 11.1 Bring the demo up with the synthetic artifact
+**Those two deployments now serve different documents, and the difference is the
+hazard this section exists for.** `deploy/k8s/bootstrap-secrets.sh` renders
+`inference-model` from `services/inference/testdata/synthetic-demonstration-v1.json`
+- the generated synthetic artifact of §11.1 - under the ConfigMap key
+`logistic.json`, while a bare `docker compose` still resolves the volume source to
+`services/inference/testdata/logistic.json`, the 90-row handwritten fixture. The
+key is `logistic.json` in both cases because the mount *target* is fixed at
+`/models/logistic.json`: `FIREWATCH_MODEL_PATH` names it in
+`deploy/k8s/base/inference.yaml`, and a repository file name is not a container
+path.
 
-`backend/training/out/` is gitignored (`backend/training/.gitignore:12`). The
-artifact is a local, regenerable product, never a versioned file: the three
-commands in `backend/training/README.md` ("The synthetic front, in the order it
-runs") rebuild it from the declared seed, and `backend/training/REPORT-synthetic.md`
-records the run those commands produced. The artifact states its own provenance in
-its bytes: `format: firewatch-model/v1`, `version:
+**Hazard: activating `ml-fixture-v1` against a cluster that serves this artifact.**
+`MODEL_ID=ml-fixture-v1` routes scoring to `inference` and stores the level under
+the registry row's version and `params_hash`; nothing compares either with the
+`version` `GET /v1/model` reports, and nothing compares the two documents. The
+fixture document has been retired from the cluster, so the answers would be
+`synthetic-provenance-rehearsal-v1`'s probabilities stamped `ml-fixture-v1` - a
+label that describes a 90-row fixture, a `params_hash` that fingerprints it, and
+numbers that came from a generator. The stored `rationale` names the artifact that
+answered, so the record is not silent, but `model_version` is what a reader trusts
+and it would be wrong. The version the served document describes is
+`synthetic-provenance-rehearsal-v1`; **a prohibition row for `ml-fixture-v1` is
+required before cutover and is tracked separately - this document does not write
+that migration.**
+
+### 11.1 The committed artifact: generated, never written by hand
+
+`backend/training/out/` is gitignored (`backend/training/.gitignore:12`), so the
+artifact a run produces is not reachable from a clean checkout. What is committed
+is a copy of it: `backend/services/inference/testdata/synthetic-demonstration-v1.json`
+is `backend/training/out/synthetic-model/artifact.json` byte for byte, and it is the
+document `bootstrap-secrets.sh` puts in the cluster's `inference-model` ConfigMap.
+`testdata/` is where a servable document lives - the fixture sits beside it - so the
+copy is the artifact, not a summary of one. It is a **generated** file: nothing in
+it was written or edited by hand, exactly as `assemble.py`'s products are rebuilt
+rather than corrected, and a copy that disagrees with a fresh run is stale, not a
+typo to fix.
+
+The three commands in `backend/training/README.md` ("The synthetic front, in the
+order it runs") rebuild it from the declared seed, and
+`backend/training/REPORT-synthetic.md` records a run of that pipeline. Run from the
+repository root:
+
+```bash
+python backend/training/synthetic.py --seed 20261001 --start 2016-07-01 --end 2018-06-30 --out backend/training/out/synthetic
+python backend/training/synthetic_panel.py --source backend/training/out/synthetic --out backend/training/out/synthetic-panel
+python backend/training/train_synthetic.py --panel backend/training/out/synthetic-panel/panel.csv --out backend/training/out/synthetic-model --trained-at 2026-11-29T00:00:00Z --capacity-medium 0.1 --capacity-high 0.02
+```
+
+The copy committed today is `synthetic-provenance-rehearsal-v1`, trained at
+`2026-11-29T00:00:00Z`, with two fingerprints a reader can compare against a fresh
+run: `sha256`
+`86922ba15de1f4a2c2458f2f2acc7b52fcaf13867dc47627b895f62e5b369dac` and
+`data_hash`
+`5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f`. Its own bytes
+state the provenance: `format: firewatch-model/v1`, `version:
 synthetic-provenance-rehearsal-v1`, `metrics.provenance: synthetic`,
-`thresholds.medium: 0.115829`, `thresholds.high: 0.167131`.
+`metrics.seed: 20261001`, `thresholds.medium: 0.105066`,
+`thresholds.high: 0.142951`.
+
+**To tell whether the committed copy has gone stale**, rebuild and compare the two
+lines that identify the run. A difference in either means the copy is the older
+run, and the answer is to re-copy the regenerated artifact, never to edit the
+committed file:
+
+```bash
+sha256sum backend/training/out/synthetic-model/artifact.json \
+          backend/services/inference/testdata/synthetic-demonstration-v1.json
+grep -m1 '"data_hash"' backend/services/inference/testdata/synthetic-demonstration-v1.json
+```
+
+The `sha256` moves with any byte of the artifact; `data_hash` names the panel the
+model was fitted on, so it moves when the seeded panel does.
+
+Mounting the artifact is the same one-service recreate either way, the local
+product or the committed copy:
 
 ```bash
 # From backend/, with the stack already running.
@@ -247,20 +311,24 @@ line, which names the artifact it loaded through the same code path it serves:
 
 ```bash
 docker compose logs inference | grep inference_ready
-# "model_version":"synthetic-provenance-rehearsal-v1","data_hash":"d7e554de…",
+# "model_version":"synthetic-provenance-rehearsal-v1","data_hash":"5e44ce22…",
 # "kind":"logistic","features":7
 ```
 
-The line that names `valparaiso-logistic-v1` with hash `9f2c41d7…` is the fixture.
-The service's `-validate` healthcheck loads the same file, so a container reported
-healthy is one that accepted this artifact rather than one that never read it.
+The line that names `valparaiso-logistic-v1` with hash `9f2c41d7…` is the fixture,
+which is what a bare `docker compose` still serves. The service's `-validate`
+healthcheck loads the same file, so a container reported healthy is one that
+accepted this artifact rather than one that never read it.
 
 ### 11.2 The artifact is synthetic, and a synthetic artifact is not evidence
 
 Every number it produces - probability, band, PR-AUC, Brier - measures the
 generator that made its inputs, not the phenomenon: the generator draws fires from
-the same day's synthetic weather, without lag. It is never registered in `models`
-and never activated as the real model, which is why this front is reported as
+the same day's synthetic weather, without lag. Its own bytes say what it may be
+used for - `demonstration_only: true`, `validated_against_observed_fires: false`,
+`metrics.provenance: synthetic`, and the `serving_conditions` text every surface
+that shows a score has to state - so registering it or activating it is a
+demonstration decision and never evidence, which is why this front is reported as
 *partial* and why `V1-F-02`, `V1-F-12` and `V1-F-13` keep their criteria. What a run
 like this exercises is the engineering path - export, contract validation, HTTP
 scoring, a published band - and nothing beyond it.
@@ -268,14 +336,16 @@ scoring, a published band - and nothing beyond it.
 ### 11.3 Wiring `risk` to it: the sample has to be inside the artifact's domain
 
 By default `risk` runs `firewatch-rule-v2` and classifies in this binary: it never
-sends a prediction, because only `ml-fixture-v1` is executed by the inference
-service. It is not fully detached from that service, though: the default Compose
-still sets `INFERENCE_URL`, and startup builds the model path whenever that address
-is present (`INFERENCE_URL: http://inference:8080` in `backend/docker-compose.yml`),
-so even a rule-mode start reads the artifact's feature list once with
-`GET /v1/model` (`backend/services/risk/cmd/server/main.go:352-389`) and fails
-startup by name if the service is down or its document cannot be served. The model
-path is selected with:
+sends a prediction, because a rule version is executed here and only the
+inference-backed versions - `ml-fixture-v1` and `synthetic-provenance-rehearsal-v1`
+- are executed by the inference service. It is not fully detached from that
+service, though: the default Compose still sets `INFERENCE_URL`, and startup
+builds the model path whenever that address is present (`INFERENCE_URL:
+http://inference:8080` in `backend/docker-compose.yml`), so even a rule-mode start
+reads the artifact's feature list once with `GET /v1/model`
+(`backend/services/risk/cmd/server/main.go:352-389`) and fails startup by name if
+the service is down or its document cannot be served. The model path is selected
+with:
 
 ```bash
 MODEL_ID=ml-fixture-v1 docker compose up -d --no-deps risk
@@ -304,15 +374,18 @@ El servicio de inferencia ml-fixture-v1 (artefacto
 la clasifica como "high".
 ```
 
-0.1894 sits above `high` (0.167131) and above `medium` (0.115829), so the level is
-the artifact's calibrated probability and not a score of this service's own. A
-stored level under this wiring also carries the registry row's `params_hash`, which
-describes the fixture, while the artifact that actually answered is named in the
-batch's `rationale`.
+0.1894 sits above `high` (0.142951) and above `medium` (0.105066), so the level is
+the artifact's calibrated probability and not a score of this service's own. That
+number is what the run recorded; the copy served today answers `0.1500` for the same
+vector - `temp_max` = `temp_min` = 22.4, `humidity_rel` = 48, `wind_speed` = 6.11,
+`wind_dir` = 225, `precip_sum` imputed, `radiation_sol` = 420 - which is still above
+`high`. A stored level under this wiring also carries the registry row's
+`params_hash`, which describes the fixture, while the artifact that actually
+answered is named in the batch's `rationale`.
 
-**The guard is not what moved, and it must not be moved.** The artifact is
-unchanged - same bytes, same `version`, same declared ranges - and a sample
-outside those ranges is still refused with `out_of_range`, at prediction time:
+**The guard is not what moved, and it must not be moved.** The declared ranges are
+unchanged - the same `min`/`max` per feature in the copy served today - and a
+sample outside them is still refused with `out_of_range`, at prediction time:
 the ranges guard each scoring request, so `POST /predict` answers
 `400 out_of_range` instead of clamping. Startup never compares a sample against
 them; it validates the artifact document itself - format, finite and ordered
@@ -368,15 +441,19 @@ docker run --rm --network firewatch_backend curlimages/curl:8.12.1 -sS \
   -X POST http://inference:8080/predict -H 'Content-Type: application/json' \
   -d '{"features":{"temp_max":36.0,"temp_min":20.0,"humidity_rel":36.0,
        "wind_speed":9.8,"wind_dir":270.0,"precip_sum":0.0,"radiation_sol":480.0}}'
-# {"level":"high","probability":0.5350341305180273,
+# {"level":"high","probability":0.4018775998426769,
 #  "model_version":"synthetic-provenance-rehearsal-v1"}
 ```
 
 The artifact's own centring point - the training mean, the vector
-`sigmoid(intercept)` scores - answers `0.020244457423205707`, level `low`. The two
+`sigmoid(intercept)` scores - answers `0.018986918884764427`, level `low`. The two
 answers straddle both thresholds, which is the calibrated scale doing its job: one
-vector of feature values moves the probability across `medium` (0.115829) and
-`high` (0.167131) instead of sitting in one band.
+vector of feature values moves the probability across `medium` (0.105066) and
+`high` (0.142951) instead of sitting in one band. Both numbers are recomputed from
+the committed copy's parameters with the arithmetic `internal/scorer` performs -
+`z = intercept + sum(coef[i] * (x[i] - center[i]) / scale[i])`, then `sigmoid(z)` -
+because the artifact revision that answered this section's earlier run returned
+`0.5350341305180273` and `0.020244457423205707` for the same inputs.
 
 ### 11.4 Returning to the defaults
 
@@ -385,5 +462,8 @@ docker compose up -d --no-deps risk        # MODEL_ID falls back to firewatch-ru
 docker compose up -d --no-deps inference   # the source falls back to the fixture
 ```
 
-None of this writes anything: the artifact stays untracked under `training/out/`,
-the registry is untouched, and no volume is involved.
+None of this writes anything: the generated artifact stays where the run put it and
+the committed copy under `testdata/` is not rewritten by a recreate, the registry is
+untouched, and no volume is involved. A cluster is different in one respect only -
+its `inference-model` ConfigMap is built from the committed copy, so returning the
+*cluster* to the fixture is a `bootstrap-secrets.sh` change (§11), not a recreate.
