@@ -5,8 +5,10 @@ The identity provider hosts its own pages, so the aerial night palette that
 restated here as plain CSS custom properties. These tests are the guardrail for
 the four things that can silently regress:
 
-1. the CSS-only ``keycloak.v2`` contract, kept in step with the pitch overlay's
-   ConfigMap (exactly four files, no FreeMarker template, no image, no font);
+1. the template-free ``keycloak.v2`` contract, kept in step with the pitch
+   overlay's ConfigMap (exactly five files: properties, two message bundles, one
+   stylesheet and one small accessibility script; no FreeMarker template, no
+   image, no font);
 2. the palette itself: the aerial night slate/aqua roles must be present and the
    retired forest/cream literals must never come back;
 3. measured WCAG 2.1 contrast - relative luminance computed here, from the
@@ -35,7 +37,7 @@ KUSTOMIZATION = REPO / "backend/deploy/k8s/overlays/pitch/kustomization.yaml"
 UP_SH = REPO / "backend/deploy/k8s/overlays/pitch/up.sh"
 DOCS = REPO / "backend/docs/keycloak-realm-setup.md"
 
-# The exact four files the pitch overlay can carry. The overlay rebuilds the
+# The exact five files the pitch overlay can carry. The overlay rebuilds the
 # directory layout with ConfigMap `items`, so adding a fifth file (a template,
 # an image, a font) would silently not reach the cluster.
 THEME_FILES = {
@@ -43,6 +45,7 @@ THEME_FILES = {
     "messages/messages_es.properties",
     "messages/messages_en.properties",
     "resources/css/firewatch.css",
+    "resources/js/firewatch.js",
 }
 
 # The aerial night roles, as literal hex. These are the same values
@@ -201,10 +204,10 @@ def root_tokens(css: str) -> dict[str, str]:
     return tokens
 
 
-# ── 1. The CSS-only four-file `keycloak.v2` contract ─────────────────────────
+# ── 1. The template-free five-file `keycloak.v2` contract ────────────────────
 
 
-def test_theme_directory_is_exactly_the_four_css_only_files() -> None:
+def test_theme_directory_is_exactly_the_five_theme_files() -> None:
     files = {
         path.relative_to(LOGIN_DIR).as_posix()
         for path in LOGIN_DIR.rglob("*")
@@ -226,6 +229,7 @@ def test_theme_properties_extend_keycloak_v2_without_templates() -> None:
     )
     assert pairs["parent"] == "keycloak.v2"
     assert pairs["styles"] == "css/styles.css css/firewatch.css"
+    assert pairs["scripts"] == "js/firewatch.js"
     assert pairs["darkMode"] == "false", (
         "the skin is unconditionally dark; the parent's OS-driven dark variant "
         "would add a second, conflicting token set"
@@ -234,7 +238,7 @@ def test_theme_properties_extend_keycloak_v2_without_templates() -> None:
     assert "template" not in "".join(pairs).lower()
 
 
-def test_pitch_overlay_mounts_exactly_the_four_theme_files() -> None:
+def test_pitch_overlay_mounts_exactly_the_five_theme_files() -> None:
     kustomization = read_text(KUSTOMIZATION)
     mounted = set(re.findall(r"path:\s*(login/[^\s}]+)", kustomization))
     assert mounted == {f"login/{name}" for name in THEME_FILES}, (
@@ -361,6 +365,32 @@ def test_stylesheet_loads_nothing_from_another_origin() -> None:
     assert not re.search(r"url\(\s*['\"]?(?:https?:)?//", css, re.IGNORECASE), (
         "no external url() may be referenced"
     )
+
+
+SCRIPT_PATH = LOGIN_DIR / "resources/js/firewatch.js"
+
+
+def test_accessibility_script_names_input_purpose_and_page_title() -> None:
+    # V1-D-04 (2026-11-30): Keycloak 26.5.7 emits `autocomplete` only for
+    # `username` and `email`, and titles every page with `loginTitle`. The script
+    # is the theme's only behaviour: it must set the two WCAG 1.3.5 tokens and
+    # title the page from its own heading, and it must fetch nothing.
+    script = read_text(SCRIPT_PATH)
+    assert "firstName: 'given-name'" in script
+    assert "lastName: 'family-name'" in script
+    assert "kc-page-title" in script and "document.title" in script
+    for forbidden in ("fetch(", "XMLHttpRequest", "import ", "eval(", "innerHTML", "http://", "https://"):
+        assert forbidden not in script, f"the theme script must not use {forbidden!r}"
+    for path in (MESSAGES_ES, MESSAGES_EN):
+        title = next(
+            line.split("=", 1)[1].strip()
+            for line in read_text(path).splitlines()
+            if line.startswith("loginTitle=")
+        )
+        assert "FireWatch" in title
+        assert not re.search(r"Iniciar sesión|Sign in", title), (
+            "loginTitle titles every page, registration included: it must not say sign-in"
+        )
 
 
 def test_compact_desktop_layout_uses_100dvh_without_locking_scroll() -> None:

@@ -89,7 +89,7 @@ done
 say "login theme"
 theme="$backend/deploy/local/keycloak-themes/firewatch/login"
 theme_before=$(kubectl -n "$ns" get configmap keycloak-theme-firewatch -o jsonpath='{.data}' 2>/dev/null | sha256sum || true)
-kubectl -n "$ns" create configmap keycloak-theme-firewatch 	--from-file=theme.properties="$theme/theme.properties" 	--from-file=messages_es.properties="$theme/messages/messages_es.properties" 	--from-file=messages_en.properties="$theme/messages/messages_en.properties" 	--from-file=firewatch.css="$theme/resources/css/firewatch.css" 	--dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n "$ns" create configmap keycloak-theme-firewatch 	--from-file=theme.properties="$theme/theme.properties" 	--from-file=messages_es.properties="$theme/messages/messages_es.properties" 	--from-file=messages_en.properties="$theme/messages/messages_en.properties" 	--from-file=firewatch.css="$theme/resources/css/firewatch.css" 	--from-file=firewatch.js="$theme/resources/js/firewatch.js" 	--dry-run=client -o yaml | kubectl apply -f - >/dev/null
 theme_after=$(kubectl -n "$ns" get configmap keycloak-theme-firewatch -o jsonpath='{.data}' | sha256sum)
 theme_changed=no
 [ "$theme_before" = "$theme_after" ] || theme_changed=yes

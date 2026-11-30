@@ -142,14 +142,16 @@
    bajo estas dos — el mínimo 3:1 exige un tono medio, no uno oscuro — y sigue
    viéndose bajo los tres niveles estrictos, que conservan su `.84`. Medido por
    `tests/a11y/wcag-conformance.test.ts`. */
+/* El contorno es el borde oscuro común de `app.css` (V1-D-04, F11): `--edge-strong`
+   medía ~1:1 contra la placa neutra que separaba. */
 #overview .map-3d .zone-neutral {
-  stroke: var(--edge-strong);
+  stroke: var(--canvas);
 }
 
 /* Mismo criterio para «información insuficiente»: ausencia de lectura, placa
    medida, nunca una placa clara que sugiera una severidad. */
 #overview .map-3d .level-desconocido {
-  stroke: var(--edge-strong);
+  stroke: var(--canvas);
 }
 
 #overview .map-3d .level-bajo,
@@ -172,12 +174,52 @@
   stroke-width: 3;
 }
 
-/* El foco del teclado se ve sobre el océano y sobre cualquier relleno de nivel. */
+/* El foco del teclado se ve sobre el océano y sobre cualquier relleno de nivel.
+   V1-D-04 (1.4.11): un solo color no puede medir 3:1 contra la placa y contra el
+   océano a la vez (el trazo `--focus` medía 1.79:1 sobre la placa `medio`). El
+   indicador tiene dos colores (técnica C40): un trazo `--ink`, que mide 16:1 contra
+   el océano, dentro de un halo `--canvas`, que mide contra cada placa lo mismo que
+   la placa contra el océano (≥ 4.43:1); entre sí miden 16:1. El trazo es claro
+   porque el borde entre comunas ya es `--canvas` (F11): un foco oscuro solo lo
+   engrosaba y medía 1.85–2.80:1 de cambio en seis comunas. */
 #overview .map-3d .zone-shape:focus-visible {
   outline: none;
-  stroke: var(--focus);
+  stroke: var(--ink);
   stroke-width: 3.5;
-  stroke-dasharray: 7 3;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 1.5px var(--canvas)) drop-shadow(0 0 1.5px var(--canvas));
+}
+
+/* La comuna seleccionada ya lleva el contorno `--accent`, claro: un foco claro solo
+   cambiaba turquesa por blanco (1.53–1.77:1). Para ella el indicador invierte sus dos
+   colores: trazo `--canvas` (11.7:1 contra el turquesa que reemplaza) y halo `--ink`. */
+#overview .map-3d .zone-selected:focus-visible {
+  stroke: var(--canvas);
+  filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
+}
+
+/* Los insulares encuadran su isla habitada, así que la isla ya no es un punto: su
+   foco es el mismo par de dos colores que el de las comunas (trazo `--ink`, halo
+   `--canvas`), y la seleccionada el par inverso. Con un solo trazo `--focus` medía
+   1.9–2.8:1 sobre la placa (V1-D-04, tercera pasada). Va con más especificidad que el
+   contorno del nivel de los insulares, que si no lo pisaría. */
+#overview .map-3d .map-insets .zone-shape:focus-visible {
+  stroke: var(--ink);
+  stroke-width: 3.5;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 1.5px var(--canvas)) drop-shadow(0 0 1.5px var(--canvas));
+}
+#overview .map-3d .map-insets .zone-shape.zone-selected:focus-visible {
+  stroke: var(--canvas);
+  filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
+}
+
+/* El foco de un insular se marca también en su tarjeta, que lleva el nombre de la
+   comuna: el lector ve qué recuadro está enfocado aunque la isla quede en un borde.
+   El anillo va hacia dentro porque el contenedor de insulares recorta. */
+#overview .map-3d .map-insets figure:has(.zone-shape:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
 }
 
 #overview .map-3d-label {
@@ -187,7 +229,10 @@
   letter-spacing: 0.02em;
   paint-order: stroke;
   stroke: var(--aerial-water);
-  stroke-width: 2.6px;
+  /* In `em`, not px: the label's size in user units grows as the stage shrinks, and a
+     fixed 2.6-unit halo became a hairline on a phone, leaving glyph edges on the
+     relief at 2.84:1 (V1-D-04, 1.4.3). 0.2em is the 2.6 units of the 13-unit size. */
+  stroke-width: 0.2em;
   stroke-linejoin: round;
   pointer-events: none;
   user-select: none;
@@ -256,7 +301,12 @@
 #overview .map-3d-hud button:hover { border-color: var(--accent); color: var(--accent); }
 #overview .map-3d-hud button[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-raised); color: var(--accent); }
 #overview .map-3d-hud button:disabled { opacity: 0.55; cursor: not-allowed; }
-#overview .map-3d-hud button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* V1-D-04 (1.4.11): these controls float over the map, so the land can sit behind
+   their ring after a zoom or a pan (`--focus` on the `medio` plate is 1.79:1). A
+   `--canvas` band under the ring makes it two colours (C40): the ring measures 11.7:1
+   on the band and the band measures against every plate what the plate measures
+   against the ocean. */
+#overview .map-3d-hud button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 6px var(--canvas); }
 
 #overview .map-3d-hud > .map-3d-focus {
   justify-self: end;
@@ -331,7 +381,7 @@
 
 #overview .map-3d-layers button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #overview .map-3d-layers button:hover { color: var(--ink); }
-#overview .map-3d-layers button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#overview .map-3d-layers button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 6px var(--canvas); }
 
 /* La chapa de atribución declara en el propio mapa que el relieve es ilustrativo:
    no es un DEM ni una medición del terreno. */
@@ -421,6 +471,7 @@
 }
 
 #overview .map-3d-stage .map-inset figcaption { color: var(--accent); font-size: 0.75rem; font-weight: 700; line-height: 1.35; }
+#overview .map-3d-stage .map-inset .map-inset-scope { display: block; margin-top: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 500; }
 
 
 #overview .aerial-canvas .map-panel {
@@ -443,7 +494,10 @@
 #overview .aerial-canvas .map-toolbar select {
   min-width: 0;
   max-width: 320px;
-  height: 32px;
+  /* A minimum, not a height: at a 32 px default font size a fixed 32 px box cut the
+     descenders of the selected commune (V1-D-04, 1.4.4). */
+  height: auto;
+  min-height: 32px;
 }
 
 /* ── La estación de trabajo ────────────────────────────────────────────────

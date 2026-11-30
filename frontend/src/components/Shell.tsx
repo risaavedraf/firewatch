@@ -225,14 +225,21 @@ export function Shell({ route, children }: { route: RouteDefinition; children: R
               Información revisada:{' '}
               <strong id="update-checked">{updateCheckedText(lastSettled)}</strong>
             </span>
+            {/* V1-D-04 (2.5.3): the link is named by the words it shows, so a speech
+                user can say them; the longer explanation it used to carry as its whole
+                name is now its description. */}
             <a
               className="technical-notice"
               id="data-status-notice"
               href="#sources"
-              aria-label="Aviso de alcance: el servicio entrega entrada sintética de demostración, sin calibración ni uso operativo. Ver el estado de datos para el detalle completo."
+              aria-describedby="data-status-notice-detail"
             >
               Entrada sintética · aviso de alcance
             </a>
+            <span className="sr-only" id="data-status-notice-detail">
+              El servicio entrega entrada sintética de demostración, sin calibración ni uso operativo. Ver el estado de
+              datos para el detalle completo.
+            </span>
           </div>
           <main id="content" ref={contentRef} tabIndex={-1}>
             {children}

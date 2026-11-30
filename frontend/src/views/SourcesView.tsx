@@ -59,16 +59,26 @@ interface SourceQualitySnapshot {
   readonly catalog: readonly QualityFindingDefinition[];
   readonly entries: readonly SourceQualityEntry[];
   readonly targetId: string;
+  // The served id (`fixture-sample`) is internal vocabulary. The service publishes a
+  // display name for the risk input; a source it does not name is said to be unnamed
+  // rather than shown by its id.
+  readonly names: Readonly<Record<string, string>>;
 }
 
 function sourceQualitySnapshot(payload: SourceProvenance): SourceQualitySnapshot {
   const entries = payload.sources;
+  const input = payload.risk_input;
+  const names: Record<string, string> = {};
+  if (input?.id && input.display_name) names[input.id] = input.display_name;
   return {
     catalog: payload.quality_catalog,
     entries,
     targetId: reviewTargetId(entries, payload.risk_input?.id ?? ''),
+    names,
   };
 }
+
+const UNNAMED_SOURCE = 'Fuente sin nombre publicado';
 
 // The ONE answer of the review write that is not a refusal. The published contract
 // states that `review_audit_unavailable` means the review WAS persisted and only its
@@ -589,8 +599,8 @@ export function SourcesView() {
                       </tr>
                     ) : (
                       qualityEntries.map(entry => (
-                        <tr key={entry.source_id}>
-                          <th scope="row">{entry.source_id}</th>
+                        <tr key={entry.source_id} data-source-id={entry.source_id}>
+                          <th scope="row">{qualityView?.names[entry.source_id] ?? UNNAMED_SOURCE}</th>
                           <td>
                             {qualityFindingLines(entry.quality_findings, qualityCatalog).map(line => (
                               <span

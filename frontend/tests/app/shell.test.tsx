@@ -677,6 +677,9 @@ test('the bar publishes its measured height so a wrapped bar cannot cover conten
   // return to one row when the viewport grows again.
   const root = document.body;
   expect(root.style.getPropertyValue('--product-nav-h')).toBe('89px');
+  // V1-D-04 (2.4.7): the root scroller reserves the measured bar plus 8px, so Tab and
+  // Shift+Tab never scroll a control under it. `html` cannot read `body`'s property.
+  expect(document.documentElement.style.getPropertyValue('scroll-padding-top')).toBe('97px');
 
   // A wider window fits one row, and the reserved offset follows it back down.
   barHeight = 48;
@@ -695,4 +698,14 @@ test('the bar publishes its measured height so a wrapped bar cannot cover conten
   // Unmounting restores the stylesheet value for whatever mounts next.
   unmount();
   expect(root.style.getPropertyValue('--product-nav-h')).toBe('');
+  expect(document.documentElement.style.getPropertyValue('scroll-padding-top')).toBe('');
+});
+
+// V1-D-04 (2.5.3): the scope notice is named by the words it shows, so a speech user
+// can activate it by saying them; the longer explanation is its description.
+test('the scope notice is named by its visible text and described by the detail', () => {
+  renderShell();
+  const notice = document.getElementById('data-status-notice') as HTMLElement;
+  expect(notice).toHaveAccessibleName('Entrada sintética · aviso de alcance');
+  expect(notice).toHaveAccessibleDescription(/entrada sintética de demostración, sin calibración ni uso operativo/);
 });

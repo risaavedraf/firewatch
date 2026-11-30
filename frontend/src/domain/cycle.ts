@@ -115,8 +115,15 @@ export function evaluateCycle(payload: unknown, nowMs: number): CycleFreshness {
     else if ((selected.lastRunMs as number) <= nowMs) ageSeconds = Math.floor((nowMs - (selected.lastRunMs as number)) / 1000);
   }
 
+  // The error is attributed to its source by the display name the service publishes
+  // for the risk input, never by its id: `fixture-sample` is internal vocabulary. A
+  // source the service does not name is said to be unnamed.
+  const input = record(payload.risk_input) ? payload.risk_input : null;
+  const inputId = input === null ? '' : text(input.id);
+  const inputName = input === null ? '' : text(input.display_name);
+  const sourceName = (id: string): string => (id !== '' && id === inputId && inputName !== '' ? inputName : 'Fuente sin nombre publicado');
   const errored = entries.find(entry => entry.lastError !== '') ?? null;
-  const lastError = errored === null ? '' : errored.sourceId === '' ? errored.lastError : `${errored.sourceId}: ${errored.lastError}`;
+  const lastError = errored === null ? '' : errored.sourceId === '' ? errored.lastError : `${sourceName(errored.sourceId)}: ${errored.lastError}`;
 
   return {
     available: true,

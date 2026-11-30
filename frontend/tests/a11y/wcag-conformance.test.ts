@@ -654,6 +654,11 @@ const SERVED_STATES: ReadonlyArray<MapState> = [
   { level: 'alto', selector: '.level-alto' },
   { level: 'desconocido', selector: '.level-desconocido' },
   { level: 'neutral', selector: '.zone-neutral' },
+  // PM-12 — the four classes the vegetation layer paints the communes with.
+  { level: 'forestal-denso', selector: '.environment-forestal-denso' },
+  { level: 'mixto-rural', selector: '.environment-mixto-rural' },
+  { level: 'periurbano', selector: '.environment-periurbano' },
+  { level: 'wui-alta', selector: '.environment-wui-alta' },
 ];
 
 interface Sample {
@@ -694,15 +699,15 @@ for (const state of SERVED_STATES) {
     strokeOpacity: opacityOf(aerial.get('stroke-opacity') ?? flat.get('stroke-opacity')),
   });
 }
-// The reserved role is measured straight from its tokens: the palette is the
-// contract even where no class paints it yet. (`neutral` needs no entry here —
-// `.zone-neutral` already reads the same two tokens.)
+// The reserved role is measured straight from its fill token: the palette is the
+// contract even where no class paints it yet. Its outline is the boundary every
+// plate shares (V1-D-04 F11), so a future `.level-extremo` must use it too.
 SAMPLES.push({
   what: '2D map',
   level: 'extremo',
   fill: paintOf(role('level-extreme-fill')) as Paint,
   fillOpacity: 1,
-  stroke: paintOf(role('level-extreme-line')) as Paint,
+  stroke: paintOf(role('canvas')) as Paint,
   strokeOpacity: 1,
 });
 
@@ -715,18 +720,27 @@ interface Violation {
   backdrop: string;
 }
 
+// V1-D-04 (F11). The plate is what separates a commune from the ocean, so the fill
+// is measured against each backdrop. The outline is the line between two communes:
+// it is measured against the plate it outlines, composited over that backdrop — the
+// surface it actually sits on. T9 measured the outline against the ocean instead,
+// where the plate already carries the edge, and the line between two plates then
+// sat at 1.60–1.77:1 unnoticed.
+function plateOver(sample: Sample, backdrop: string): string {
+  return composite(sample.fill, sample.fillOpacity, backdrop);
+}
+
 function measureSamples(samples: Sample[], backdrops: ReadonlyArray<readonly [string, string]>): Violation[] {
   const violations: Violation[] = [];
   for (const sample of samples) {
     for (const [surface, backdrop] of backdrops) {
-      for (const part of ['fill', 'outline'] as const) {
-        const paint = part === 'fill' ? sample.fill : sample.stroke;
-        const opacity = part === 'fill' ? sample.fillOpacity : sample.strokeOpacity;
-        const composited = composite(paint, opacity, backdrop);
-        const ratio = contrast(composited, backdrop);
-        // Raw comparison: `ratio >= 3`, never `Number(ratio.toFixed(2)) >= 3`.
-        if (ratio < 3) violations.push({ sample, surface, part, ratio, composited, backdrop });
-      }
+      const plate = plateOver(sample, backdrop);
+      const fillRatio = contrast(plate, backdrop);
+      // Raw comparison: `ratio >= 3`, never `Number(ratio.toFixed(2)) >= 3`.
+      if (fillRatio < 3) violations.push({ sample, surface, part: 'fill', ratio: fillRatio, composited: plate, backdrop });
+      const line = composite(sample.stroke, sample.strokeOpacity, plate);
+      const lineRatio = contrast(line, plate);
+      if (lineRatio < 3) violations.push({ sample, surface, part: 'outline', ratio: lineRatio, composited: line, backdrop: plate });
     }
   }
   return violations;
@@ -736,17 +750,20 @@ test('every map zone state measures at least 3:1 against every map backdrop (SC 
   // 11 samples — five served states on both maps plus the reserved top severity —
   // against three backdrops, for a fill and an outline each. A shorter list means
   // the scan stopped reading a surface.
-  expect(SAMPLES.length * BACKDROPS.length).toBe(33);
+  // 19 samples since PM-12 — nine plate states on both maps plus the reserved top
+  // severity — against three backdrops.
+  expect(SAMPLES.length * BACKDROPS.length).toBe(57);
 
   const measured: string[] = [];
   for (const sample of SAMPLES) {
     for (const [surface, backdrop] of BACKDROPS) {
-      const plate = contrast(composite(sample.fill, sample.fillOpacity, backdrop), backdrop);
-      const outline = contrast(composite(sample.stroke, sample.strokeOpacity, backdrop), backdrop);
-      measured.push(`${sample.what} ${sample.level} on ${surface}: fill ${plate.toFixed(2)}:1 · outline ${outline.toFixed(2)}:1`);
+      const plateColour = plateOver(sample, backdrop);
+      const plate = contrast(plateColour, backdrop);
+      const outline = contrast(composite(sample.stroke, sample.strokeOpacity, plateColour), plateColour);
+      measured.push(`${sample.what} ${sample.level} on ${surface}: fill ${plate.toFixed(2)}:1 · outline on its plate ${outline.toFixed(2)}:1`);
     }
   }
-  expect(measured.length).toBe(33);
+  expect(measured.length).toBe(57);
 
   const violations = measureSamples(SAMPLES, BACKDROPS);
   expect(
@@ -756,6 +773,30 @@ test('every map zone state measures at least 3:1 against every map backdrop (SC 
         `${violation.ratio.toFixed(2)}:1 (${violation.composited} over ${violation.backdrop})`,
     ),
   ).toEqual([]);
+});
+
+test('the line between two communes measures at least 3:1 against both plates it separates (SC 1.4.11)', () => {
+  // A boundary sits between two plates: it must read against its own plate and
+  // against every plate that can border it, on the same map and over the same
+  // backdrop. Adjacent plates cannot carry the boundary by themselves: they measure
+  // 1.20–1.47:1 against each other.
+  const failures: string[] = [];
+  for (const map of ['2D map', '3D stage']) {
+    const onMap = SAMPLES.filter(sample => sample.what === map);
+    // Five served states on each map, plus the reserved top severity on the 2D map.
+    expect(onMap.length, `${map} lost a served state`).toBe(SERVED_STATES.length + (map === '2D map' ? 1 : 0));
+    for (const [surface, backdrop] of BACKDROPS) {
+      for (const own of onMap) {
+        for (const neighbour of onMap) {
+          const neighbourPlate = plateOver(neighbour, backdrop);
+          const line = composite(own.stroke, own.strokeOpacity, neighbourPlate);
+          const ratio = contrast(line, neighbourPlate);
+          if (ratio < 3) failures.push(`${map} ${own.level} boundary on ${neighbour.level} over ${surface}: ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+  }
+  expect(failures).toEqual([]);
 });
 
 test('the level text and badge pairs stay at 4.5:1 (SC 1.4.3)', () => {
@@ -820,7 +861,7 @@ test('a translucent outline is composited before it is measured (SC 1.4.11, muta
     level: 'neutral',
     fill: paintOf('#71879a') as Paint,
     fillOpacity: 1,
-    stroke: paintOf(role('edge-strong')) as Paint,
+    stroke: paintOf(role('canvas')) as Paint,
     strokeOpacity: 1,
   };
   expect(measureSamples([base], BACKDROPS)).toEqual([]);

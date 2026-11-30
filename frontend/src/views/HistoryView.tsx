@@ -647,6 +647,11 @@ export function HistoryView() {
         {scope === 'zone' ? (
           <>
             <div className="filter-bar">
+              {/* V1-D-04 (2.5.3, 3.3.2): a visible label that the accessible name
+                  begins with; the placeholder alone vanished while typing. */}
+              <label className="filter-label" htmlFor="history-query">
+                Buscar
+              </label>
               <div className="search-field">
                 <Icon name="search" />
                 <input

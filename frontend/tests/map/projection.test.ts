@@ -7,6 +7,8 @@ import {
   AERIAL_DEFAULT_BEARING,
   AERIAL_VIEW,
   communeLabelUnits,
+  communeLabelBox,
+  placeCommuneLabels,
   AERIAL_ZOOM_MAX,
   AERIAL_ZOOM_MIN,
   DETACHED_LONGITUDE,
@@ -116,6 +118,29 @@ describe('territorial map projection', () => {
         expect(point.y).toBeGreaterThanOrEqual(0);
         expect(point.y).toBeLessThanOrEqual(INSET_VIEW.height);
       }
+    }
+  });
+
+  test('an island inset is fitted to its main island and counts what it leaves out', () => {
+    // An island comuna spans its archipelago (Alejandro Selkirk ~180 km from Robinson
+    // Crusoe, Salas y Gómez ~400 km from Rapa Nui). Fitted to that extent every island
+    // rendered a few pixels wide, so the inset is fitted to the largest polygon and the
+    // caption says the rest of the comuna is out of the frame.
+    const layout = buildMapLayout(realCatalogue);
+    for (const frame of layout.insets) {
+      const shape = frame.shapes[0];
+      expect(shape.omittedParts ?? 0, `${shape.code} kept its whole archipelago`).toBeGreaterThan(0);
+      // The framed island is the one with the town, not the largest polygon: in Juan
+      // Fernández the largest is Alejandro Selkirk (~-80.8°), the town is on Robinson
+      // Crusoe (~-78.9°).
+      expect(shape.focusIsland).toBe({ '05104': 'Robinson Crusoe', '05201': 'Rapa Nui' }[shape.code]);
+      expect(Math.abs(shape.lonLat.lon - { '05104': -78.87, '05201': -109.36 }[shape.code]!)).toBeLessThan(0.2);
+      const xs = shape.rings.flat().map(point => point.x);
+      const ys = shape.rings.flat().map(point => point.y);
+      const width = Math.max(...xs) - Math.min(...xs);
+      const height = Math.max(...ys) - Math.min(...ys);
+      // The kept islands fill the frame along one axis, not a speck in it.
+      expect(Math.max(width / (INSET_VIEW.width - 2 * INSET_VIEW.padding), height / (INSET_VIEW.height - 2 * INSET_VIEW.padding))).toBeGreaterThan(0.95);
     }
   });
 
@@ -363,5 +388,59 @@ describe('communeLabelUnits keeps the rendered commune name at or above 12 px', 
 
   test('an unmeasured stage keeps the designed size', () => {
     expect(communeLabelUnits({ width: 0, height: 0 })).toBe(13);
+  });
+});
+
+// V1-D-04 (1.4.3): at 390 px eight of ten commune names were drawn over another
+// name's glyphs (1.96–2.86:1). A name is drawn only when its box clears the names
+// already placed; the selected and hovered communes win, then the larger ones.
+describe('placeCommuneLabels never draws a name over another name', () => {
+  const box = (cx: number, cy: number, w: number, h: number) => ({
+    minX: cx - w / 2,
+    maxX: cx + w / 2,
+    minY: cy - h / 2,
+    maxY: cy + h / 2,
+  });
+  const commune = (code: string, name: string, cx: number, cy: number, w = 80, h = 40) => ({
+    code,
+    name,
+    bbox: box(cx, cy, w, h),
+  });
+  const describeIt = (c: { code: string; name: string; bbox: ReturnType<typeof box> }) => c;
+  const overlaps = (a: ReturnType<typeof communeLabelBox>, b: ReturnType<typeof communeLabelBox>) =>
+    !(a.maxX <= b.minX || a.minX >= b.maxX || a.maxY <= b.minY || a.minY >= b.maxY);
+
+  test('two names whose boxes collide keep only the larger commune', () => {
+    const big = commune('05101', 'Valparaíso', 100, 100, 120, 60);
+    const small = commune('05109', 'Viña del Mar', 110, 104);
+    const placed = placeCommuneLabels([small, big], describeIt, 13);
+    expect(placed.map(c => c.code)).toEqual(['05101']);
+  });
+
+  test('the selected or hovered commune keeps its name over a larger neighbour', () => {
+    const big = commune('05101', 'Valparaíso', 100, 100, 120, 60);
+    const selected = commune('05109', 'Viña del Mar', 110, 104);
+    const placed = placeCommuneLabels([big, selected], describeIt, 13, new Set(['05109']));
+    expect(placed.map(c => c.code)).toEqual(['05109']);
+  });
+
+  test('names that do not collide are all kept, in painter order', () => {
+    const list = [commune('a', 'Petorca', 100, 50), commune('b', 'Cabildo', 400, 50), commune('c', 'Limache', 100, 300)];
+    expect(placeCommuneLabels(list, describeIt, 13).map(c => c.code)).toEqual(['a', 'b', 'c']);
+  });
+
+  test('no two kept boxes overlap, at the phone label size too', () => {
+    const list = Array.from({ length: 30 }, (_, i) =>
+      commune(`z${i}`, `Comuna ${i}`, 300 + ((i * 37) % 200), 200 + ((i * 53) % 140), 70 + (i % 5) * 10, 20 + (i % 3) * 6),
+    );
+    for (const units of [13, 36.69]) {
+      const placed = placeCommuneLabels(list, describeIt, units);
+      const boxes = placed.map(c =>
+        communeLabelBox(c.name, { x: (c.bbox.minX + c.bbox.maxX) / 2, y: (c.bbox.minY + c.bbox.maxY) / 2 }, units),
+      );
+      for (let i = 0; i < boxes.length; i++)
+        for (let j = i + 1; j < boxes.length; j++) expect(overlaps(boxes[i]!, boxes[j]!)).toBe(false);
+      expect(placed.length).toBeGreaterThan(0);
+    }
   });
 });

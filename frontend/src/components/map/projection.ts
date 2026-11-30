@@ -78,6 +78,13 @@ export interface ProjectedZone {
   /** Mean real position of the geometry; the illustrative relief is derived from it. */
   lonLat: { lon: number; lat: number };
   /**
+   * Island insets only: how many polygons of the comuna were left out of the frame
+   * because it is fitted to the main island (`islandFocus`). Absent elsewhere.
+   */
+  omittedParts?: number;
+  /** Island insets only: the name of the island the frame is fitted to, when known. */
+  focusIsland?: string;
+  /**
    * 0..1 ILLUSTRATIVE elevation index derived from the real mean longitude and
    * latitude of the served geometry. It is a rendering hint, not a calibrated
    * elevation: this repository serves no DEM, and every surface that paints it
@@ -333,8 +340,116 @@ export function zoneLabel(properties: ZoneProperties | null | undefined): string
   return `${name} (${code})`;
 }
 
+// An island comuna spans its whole archipelago: Juan Fernández reaches Alejandro
+// Selkirk ~180 km from Robinson Crusoe, Isla de Pascua reaches Salas y Gómez ~400 km
+// from Rapa Nui. Fitted to that extent, every island rendered a few pixels wide in its
+// inset. The inset is fitted instead to the island that holds the comuna's town, grown
+// by `ISLAND_MARGIN` of its span on each side so the islets beside it stay in the
+// frame; a polygon whose box falls wholly outside is left out of the inset and counted,
+// so the caption can say the rest of the comuna is out of the frame.
+export const ISLAND_MARGIN = 0.35;
+
+// The served geometry carries no island names, and the largest polygon is not the
+// inhabited island: in Juan Fernández it is Alejandro Selkirk. Each island comuna is
+// therefore anchored on its town — San Juan Bautista on Robinson Crusoe, Hanga Roa on
+// Rapa Nui — and the polygon whose box holds that point is the one framed. A comuna
+// absent here falls back to its largest polygon, with no island named.
+export const ISLAND_SEATS: Readonly<Record<string, { island: string; lon: number; lat: number }>> = {
+  '05104': { island: 'Robinson Crusoe', lon: -78.83, lat: -33.64 },
+  '05201': { island: 'Rapa Nui', lon: -109.43, lat: -27.15 },
+};
+
+function outerRingBounds(polygon: unknown): Bounds | null {
+  if (!Array.isArray(polygon) || !Array.isArray(polygon[0])) return null;
+  const box: Bounds = { minLon: Infinity, minLat: Infinity, maxLon: -Infinity, maxLat: -Infinity };
+  for (const point of polygon[0] as unknown[]) {
+    if (!Array.isArray(point) || typeof point[0] !== 'number' || typeof point[1] !== 'number') continue;
+    box.minLon = Math.min(box.minLon, point[0]);
+    box.maxLon = Math.max(box.maxLon, point[0]);
+    box.minLat = Math.min(box.minLat, point[1]);
+    box.maxLat = Math.max(box.maxLat, point[1]);
+  }
+  return Number.isFinite(box.minLon) ? box : null;
+}
+
+function outerRingArea(polygon: unknown): number {
+  if (!Array.isArray(polygon) || !Array.isArray(polygon[0])) return 0;
+  const ring = (polygon[0] as unknown[]).filter(
+    (point): point is number[] => Array.isArray(point) && typeof point[0] === 'number' && typeof point[1] === 'number',
+  );
+  let twice = 0;
+  for (let index = 0; index < ring.length; index++) {
+    const [x1, y1] = ring[index] as [number, number];
+    const [x2, y2] = ring[(index + 1) % ring.length] as [number, number];
+    twice += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(twice) / 2;
+}
+
+export function islandFocus(entry: ZoneEntry): { entry: ZoneEntry; omitted: number; island?: string } {
+  const geometry = entry.feature.geometry;
+  if (!geometry || geometry.type !== 'MultiPolygon') return { entry, omitted: 0 };
+  const polygons = geometry.coordinates;
+  const code = typeof entry.feature.properties?.code === 'string' ? entry.feature.properties.code : '';
+  const seat = ISLAND_SEATS[code];
+  let main = -1;
+  let mainArea = -1;
+  polygons.forEach((polygon, index) => {
+    const area = outerRingArea(polygon);
+    if (area > mainArea) {
+      mainArea = area;
+      main = index;
+    }
+  });
+  let island: string | undefined;
+  if (seat !== undefined) {
+    const holding = polygons.findIndex(polygon => {
+      const box = outerRingBounds(polygon);
+      return box !== null && seat.lon >= box.minLon && seat.lon <= box.maxLon && seat.lat >= box.minLat && seat.lat <= box.maxLat;
+    });
+    if (holding >= 0) {
+      main = holding;
+      island = seat.island;
+    }
+  }
+  const mainBox = main < 0 ? null : outerRingBounds(polygons[main]);
+  if (mainBox === null) return { entry, omitted: 0 };
+  const span = Math.max(mainBox.maxLon - mainBox.minLon, mainBox.maxLat - mainBox.minLat);
+  const reach: Bounds = {
+    minLon: mainBox.minLon - span * ISLAND_MARGIN,
+    maxLon: mainBox.maxLon + span * ISLAND_MARGIN,
+    minLat: mainBox.minLat - span * ISLAND_MARGIN,
+    maxLat: mainBox.maxLat + span * ISLAND_MARGIN,
+  };
+  const kept = polygons.filter(polygon => {
+    const box = outerRingBounds(polygon);
+    return box !== null && box.maxLon >= reach.minLon && box.minLon <= reach.maxLon && box.maxLat >= reach.minLat && box.minLat <= reach.maxLat;
+  });
+  const omitted = polygons.length - kept.length;
+  if (omitted === 0) return { entry, omitted: 0, island };
+  const bounds = kept.reduce<Bounds>(
+    (union, polygon) => {
+      const box = outerRingBounds(polygon) as Bounds;
+      return {
+        minLon: Math.min(union.minLon, box.minLon),
+        minLat: Math.min(union.minLat, box.minLat),
+        maxLon: Math.max(union.maxLon, box.maxLon),
+        maxLat: Math.max(union.maxLat, box.maxLat),
+      };
+    },
+    { minLon: Infinity, minLat: Infinity, maxLon: -Infinity, maxLat: -Infinity },
+  );
+  return {
+    entry: { feature: { ...entry.feature, geometry: { type: 'MultiPolygon', coordinates: kept } }, bounds },
+    omitted,
+    island,
+  };
+}
+
 function buildFrame(entries: readonly ZoneEntry[], view: MapView, reliefMode: 'mainland' | 'island' = 'mainland'): MapFrame {
   const viewBox = `0 0 ${view.width} ${view.height}`;
+  const focused = reliefMode === 'island' && entries.length === 1 ? islandFocus(entries[0] as ZoneEntry) : null;
+  if (focused !== null) entries = [focused.entry];
   const bounds = collectBounds(entries);
   if (!bounds) return { viewBox, width: view.width, height: view.height, shapes: [], bounds: null, fit: null };
   const fit = fitProjection(bounds, view, view.padding);
@@ -354,6 +469,8 @@ function buildFrame(entries: readonly ZoneEntry[], view: MapView, reliefMode: 'm
       center,
       lonLat: mean ?? { lon: (bounds.minLon + bounds.maxLon) / 2, lat: (bounds.minLat + bounds.maxLat) / 2 },
       relief: reliefMode === 'island' ? AERIAL_ISLAND_RELIEF : illustrativeRelief(mean?.lon ?? bounds.minLon, mean?.lat ?? bounds.minLat, bounds),
+      ...(focused !== null && focused.omitted > 0 ? { omittedParts: focused.omitted } : {}),
+      ...(focused?.island !== undefined ? { focusIsland: focused.island } : {}),
     };
   });
   return { viewBox, width: view.width, height: view.height, shapes, bounds, fit };
@@ -417,6 +534,59 @@ export function communeLabelUnits(stage: ViewSize): number {
   const scale = Math.min(stage.width / AERIAL_VIEW.width, stage.height / AERIAL_VIEW.height);
   return Math.max(COMMUNE_LABEL_DESIGN_UNITS, COMMUNE_LABEL_FLOOR_PX / scale);
 }
+
+// V1-D-04 (1.4.3). The names are centred on each commune's box and drawn at a size that
+// grows as the stage shrinks, so on a phone they ran into one another: at 390 px eight of
+// ten names had another name's glyphs under them (1.96–2.86:1). A name is drawn only when
+// its estimated box clears every name already placed. The order of preference is the
+// caller's `first` codes (the selected and the hovered commune), then the larger communes.
+// The box is an estimate for a bold sans face plus its halo: 0.62 em per character,
+// 0.95 em above the baseline and 0.3 em below it, with a 0.2 em gap on every side.
+export interface LabelBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export function communeLabelBox(name: string, anchor: Point, fontUnits: number): LabelBox {
+  const halfWidth = (Math.max(1, name.length) * 0.62 * fontUnits) / 2 + 0.2 * fontUnits;
+  return {
+    minX: anchor.x - halfWidth,
+    maxX: anchor.x + halfWidth,
+    minY: anchor.y - 0.95 * fontUnits - 0.2 * fontUnits,
+    maxY: anchor.y + 0.3 * fontUnits + 0.2 * fontUnits,
+  };
+}
+
+export function placeCommuneLabels<T>(
+  candidates: readonly T[],
+  describe: (candidate: T) => { code: string; name: string; bbox: LabelBox },
+  fontUnits: number,
+  first: ReadonlySet<string> = new Set(),
+): T[] {
+  const ranked = candidates
+    .map((candidate, index) => {
+      const { code, name, bbox } = describe(candidate);
+      const anchor = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
+      const area = (bbox.maxX - bbox.minX) * (bbox.maxY - bbox.minY);
+      return { candidate, index, preferred: first.has(code), area, box: communeLabelBox(name, anchor, fontUnits) };
+    })
+    .sort((a, b) => Number(b.preferred) - Number(a.preferred) || b.area - a.area || a.index - b.index);
+  const placed: typeof ranked = [];
+  for (const entry of ranked) {
+    const clear = placed.every(
+      other =>
+        entry.box.maxX <= other.box.minX ||
+        entry.box.minX >= other.box.maxX ||
+        entry.box.maxY <= other.box.minY ||
+        entry.box.minY >= other.box.maxY,
+    );
+    if (clear) placed.push(entry);
+  }
+  return placed.sort((a, b) => a.index - b.index).map(entry => entry.candidate);
+}
+
 export const AERIAL_DEFAULT_PITCH = (52 * Math.PI) / 180;
 export const AERIAL_DEFAULT_BEARING = -0.34;
 export const AERIAL_PITCH_MAX = 1.26;

@@ -1,99 +1,247 @@
 # FireWatch WCAG 2.1 AA criterion report
 
-Unit V1-D-04. The eight production views are Overview, History, Actions, Sources, Jobs, Pending, Session and Audit, plus the public sign-in screen. This report lists every WCAG 2.1 A and AA criterion that applies to them, the tool and version that decided it, the date, and the verdict.
+Unit V1-D-04. This report gives a verdict for every WCAG 2.1 Level A and AA criterion that applies to the shipped
+frontend, and names the tool, the date and the measurement behind each one. It covers the public sign-in screen,
+the twelve routed views (`#overview`, `#executive`, `#infrastructure`, `#history`, `#compare`, `#actions`,
+`#observations`, `#simulator`, `#sources`, `#jobs`, `#notifications`, `#audit`), and the two Keycloak pages that
+carry the FireWatch login theme (sign-in and account creation). Since 2026-11-30 it also covers the PM-12
+vegetation layer on the `#overview` map, measured on the tree that joins this branch with
+`feat/pm-12-vegetation-map`.
 
-**This is not a conformance statement.** It records what was measured, what was only sampled, and what remains unevaluated. A criterion is `Meets` only where a deterministic check covered it and no failure was observed; everything else is qualified.
+**This is not a conformance statement.** The first measurement of 2026-11-30 found ten failures on `d63c697`.
+All ten are corrected on this branch and the criteria were measured again after the correction. A review of
+the report then found an eleventh, the line between two communes on the map (1.4.11, F11); it is corrected and
+measured the same way. Seventeen criteria are still **Not evaluated**,
+each with its reason, so the report does not yet give a pass or a fail for every applicable criterion.
 
-## Environment
+**This report does not close V1-D-04.** The row (`odd/tasks/v1-produccion.md`, V1-D-04) asks for a pass or a fail
+on every applicable criterion, and seventeen are still Not evaluated. The screen-reader test that the closure
+record fixes in D5 (`odd/entrega/acta-cierre.md`) — three flows: entrada y sesión; mapa → ficha de comuna;
+comparador de zonas — has not been run: no assistive technology was used in this pass. The corrections below
+improve the state of the row; they do not close it.
+
+The report uses four verdicts:
+
+| Verdict | Meaning |
+| --- | --- |
+| **Pass** | Measured on this tree with no failure in the measured scope. The «Not measured» column says what the measurement did not cover |
+| **Fail** | At least one measured instance fails. The instance is named and reproducible |
+| **Not evaluated** | This pass did not measure the criterion. The reason is given. Earlier evidence for an older tree is not carried forward as a verdict |
+| **Not applicable** | The content the criterion governs does not exist. The check that showed this is named |
+
+No verdict rests on argument alone. Where a row cites a source search, the search is deterministic and its
+pattern is stated.
+
+## Current measurement — 2026-11-30
+
+### Environment
 
 | Item | Value |
 | --- | --- |
-| Baseline | `742e760` (`origin/dev`), branch `feat/g1-production-frontend` |
-| Date | 2026-11-25 |
-| Environment | Disposable Compose project `firewatch-g1-audit` (gateway 18380, identity 18381, static web 14375), real admin session through the local Keycloak realm |
-| Viewports | 1280×720, 390×844; 320×800 for reflow; 640 CSS px for 200% zoom |
-| Verification assets | Ignored scratch under `tmp/g1-browser-baseline/`; no repository dependency was added for any of them |
+| Baseline | First pass: `d63c697` (`origin/dev`, after PR #181). Second pass: the same tree plus the corrections of branch `fix/v1-d-04-wcag-aa`. Third pass (2026-11-30): this branch merged with `feat/pm-12-vegetation-map` (`f7614ba`, which carries `origin/dev` at `7a086ce`), so the PM-12 vegetation layer is measured with the corrections applied |
+| Stack | Disposable Compose project `firewatch-demo` (gateway `127.0.0.1:8080`, Keycloak `127.0.0.1:8081` with the `firewatch` login theme), seeded demo data |
+| Frontend | `npm run build:local` then `npm run serve` (`http://localhost:4173`, the registered redirect URI) |
+| Session | Real authorization-code + PKCE sign-in through Keycloak, driven by the probe. `demo-admin` at both widths. `demo-viewer` at 1280×720 for the role-restricted states. No token was forged or intercepted |
+| Viewports | 1280×720 and 390×844 for every probe; 320×800 for reflow |
+| Date | 2026-11-30 |
 
-## Tools
+### Tools
 
-| Tool | Version | Date | Decides |
+| Tool | Version | Decides |
+| --- | --- | --- |
+| Google Chrome, headless, over the DevTools Protocol | 158.0.8127.37 | Rendering, keyboard input (`Input.dispatchKeyEvent`), screenshots, Chrome's own accessibility tree |
+| axe-core | 4.10.3 | Automated rule set `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`. Unpacked under `tmp/axe/` (git-ignored) and injected into the page. It is not a repository dependency |
+| Focus-indicator pixel probe | `tmp/v1-d-04/audit.mjs` | For every Tab stop, a screenshot with focus and one with the element blurred (same clip, 8 px margin). It counts the changed pixels and computes the WCAG contrast between the focused and unfocused pixel at each changed position |
+| Backdrop pixel probe | `tmp/v1-d-04/audit.mjs` | For every node axe leaves `incomplete` for `color-contrast`, the element's own glyphs are made transparent (`color`, `-webkit-text-fill-color`, and `fill` for SVG text) and the page is re-captured. The declared text colour is compared with the pixel actually painted under each glyph pixel; the verdict uses the 5th percentile |
+| Text-only resize | Chrome `Page.setFontSizes` | Browser default font size 16 → 32 px, which doubles every `rem` |
+| Text-spacing override | Injected stylesheet | The 1.4.12 values: line height 1.5, letter spacing 0.12em, word spacing 0.16em, paragraph spacing 2em |
+
+**Why headless Chrome for focus.** The Orca embedded browser does not hold system focus, so
+`:focus-visible` never matches there and focus cannot be judged from it. Headless Chrome with
+`Emulation.setFocusEmulationEnabled` matches `:focus-visible` on keyboard focus: 100 % of the recorded stops
+reported `:focus-visible` true. Every indicator verdict below comes from pixels, not from the declared
+`outline`. A focused map commune can move the camera (an animated pan, see F2 and F3), so the probe waits 700 ms
+after reaching a commune before it captures; every other stop is captured 90 ms after the key press.
+
+### What was measured
+
+Figures are those of the second pass, after the corrections. The first pass ran the same probes on `d63c697`.
+
+| Probe | Volume |
+| --- | --- |
+| axe-core scans | 30 with `demo-admin` (15 pages × 2 widths) + 13 with `demo-viewer`. **0 violations** in all of them, in both passes |
+| Keyboard walks (Tab from the document start until the cycle closes) | 30 walks, **553 focus stops** with `demo-admin` (75 of them map communes), each with a pixel-measured indicator. 13 more walks (244 stops) with `demo-viewer` |
+| Reverse walks (Shift+Tab from the document end) | 12 routes at 1280×720: **0 stops fully hidden** under the product bar (first pass: 3) |
+| Keyboard journeys (activation, disclosure, roving tabs, skip link, scroll regions, validation) | 8 journeys × 2 widths, **16/16 pass** in both passes |
+| Backdrop pixel probe | 141 decided samples, **0 failures** (first pass: 8, all map labels at 390 px) |
+| Form controls | 94 visible control instances (both widths, Keycloak included), every one with a non-empty accessible name |
+| Reflow | 15 pages at 320 and 390 px: **0 px** horizontal overflow and no clipped content container |
+| Text spacing, text resize | 15 pages × 2 widths each: no overflow or clipped content at 1280 px; text spacing also clean at 390 px |
+
+### Failures found and corrected
+
+Each row gives what the first pass measured on `d63c697`, the correction, and the second pass on the corrected
+tree. Every correction is pinned by a test (frontend suite or `backend/scripts/test_keycloak_theme.py`).
+
+| # | Criterion | Found on `d63c697` | Correction | Measured after the correction |
+| --- | --- | --- | --- | --- |
+| F1 | 2.4.7 Focus Visible | `#overview` `#sector-coverage-table`, both widths: the ring (`3px`, offset `2px`) was clipped entirely by its parent `article.panel` (`overflow: hidden`, no padding, 1 px away). **0 changed pixels** on focus | `.table-wrap` / `.table-scroll` rings are inset (`outline-offset: -3px`, `app.css`), so no clipping parent can hide them | 0 of 553 stops without an indicator. The region's ring is painted inside its edge at both widths |
+| F2 | 2.4.7 Focus Visible (2.4.11 in WCAG 2.2) | Tab and Shift+Tab scrolled a control above the viewport to `top: 0`, under the 48 px sticky bar: `#observation-filter` (Tab from `#observation-submit`), `#data-status-notice` on `#history`, a `.button-text` control on `#actions` and `#simulator-zone` on `#simulator` were **fully covered** | The root scroller reserves the bar: `:root { scroll-padding-top: calc(var(--product-nav-h, 48px) + 8px) }`, and `ProductNav` writes the measured `height + 8px` on `html` when the bar wraps (`html` cannot read the property published on `body`) | Reverse walks: **0 fully hidden** on 12 routes. The only partly covered stops are the skip link, which paints above the bar, and the two regions taller than the viewport |
+| F3 | 1.4.11 Non-text Contrast | Map commune focus: dashed `#94dfda` stroke at **1.79:1** on the `medio` plate (11.69:1 on the ocean only); 35/38 communes below 3:1 at 1280, 36/38 at 390 | Two-colour indicator (technique C40). Since F11 made the commune boundary dark, a commune's focus is an `--ink` stroke (16:1 against the ocean) inside a `--canvas` halo (≥ 4.43:1 against every plate); the selected commune, which already wears the light `--accent` outline, takes the inverse pair (`--canvas` stroke, `--ink` halo). The island insets keep the `--focus` stroke (they border no plate) and ring their card with `figure:has(.zone-shape:focus-visible)`, because at 390 px the islands are sub-pixel. The HUD and layer buttons, which float over the map, get a `--canvas` band under their ring. A commune covered by a card, or smaller than 20×20 px, is brought into the clear part of the stage by the camera | All 75 commune stops pass: lowest 3.24:1, median 9.38 (1280) / 15.75 (390); the selected commune 11.69:1. HUD ring: 11.69:1 on its band, band median 8.88:1 on what it covers |
+| F4 | 1.4.3 Contrast (Minimum) | 3D map commune labels at 390×844 overlapped one another: 8 of 10 labels had a 5th-percentile glyph contrast of **1.96–2.86:1** | `placeCommuneLabels` (`projection.ts`) draws a name only when its estimated box clears the names already placed (selected and hovered communes first, then larger ones). The halo is `0.2em` instead of `2.6px`, so it keeps its weight when the label grows on a phone | 0 backdrop failures. Label 5th percentile ≥ 12.4:1 at 1280 and ≥ 8.95:1 at 390 |
+| F5 | 1.4.10 Reflow (and 1.4.12 at 390 px) | `#infrastructure-weighting` had no scroll wrapper inside `.infrastructure-panel` (`overflow: hidden`): **205 px clipped at 390, 261 px at 320** (297/353 px with the 1.4.12 spacing); the Alias, Peso and Radio columns were unreachable | The table sits in a named, focusable `TableWrap` region («Tabla ponderada de infraestructura crítica») | The region fits the panel at 390 and 320, is reached by Tab, and ArrowRight scrolls it to the last column (220 px at 390, 290 px at 320; 312/382 px with the spacing). Page overflow 0 |
+| F6 | 1.4.10 Reflow | `#notifications` scrolled horizontally by **209 px at 390, 279 px at 320**: the `.sr-only` note `#notifications-mark-note-<id>` (`position: absolute`) escaped `.table-wrap` | `.table-wrap` / `.table-scroll` are `position: relative`, the containing block of their absolutely positioned descendants | 0 px overflow at 320 and 390 on `#notifications` and on every other page |
+| F7 | 1.4.4 Resize Text | At a 32 px default size, `#zone-select` (`height: 32px`) and `#scenario-select` (`height: 34px`) cut their descenders (`scrollHeight 37` vs `clientHeight 30/32`) | The heights are minimums (`min-height`), so the box grows with its text | At 1280×720 and 32 px: 0 clipped text containers and 0 px overflow on 15/15 pages |
+| F8 | 2.5.3 Label in Name | `#data-status-notice` showed «Entrada sintética · aviso de alcance» but was named «Aviso de alcance: el servicio entrega entrada sintética…». `#history-query` had only a placeholder as visible label | The notice is named by its visible text and described (`aria-describedby`) by the longer explanation. `#history-query` has a visible `<label>` «Buscar», which its name «Buscar en el historial de la zona» begins with | Chrome's accessible name of the notice equals its visible text, and the description carries the detail. Both are pinned by DOM tests |
+| F9 | 1.3.5 Identify Input Purpose | Keycloak registration: `#firstName`, `#lastName` had no `autocomplete`. Keycloak 26.5.7 derives the token for `username` and `email` only (`AbstractUserProfileBean.Attribute#getAutocomplete`), so no realm setting can add it | The theme gains a fifth file, `resources/js/firewatch.js` (`scripts=js/firewatch.js`), which sets `given-name` / `family-name`. No template is overridden; the pitch overlay and `up.sh` carry the file | `#firstName=given-name`, `#lastName=family-name` on the rendered page at both widths |
+| F10 | 2.4.2 Page Titled | Keycloak registration was titled «Iniciar sesión · FireWatch» | `loginTitle` is «Acceso a FireWatch» (true of every theme page when scripts are off), and the same script titles each page from its heading | Sign-in «Inicia sesión en FireWatch», registration «Crea tu cuenta FireWatch» |
+
+**A defect found while correcting F3.** The island insets were projected with the main camera's pan, so any pan
+(«Enfocar comuna», a drag, and now a focused commune) pushed the islands out of their frames. The insets now turn
+and tilt with the camera but keep their own framing (`{ ...camera, panX: 0, panY: 0 }`).
+
+### Found in review and corrected
+
+| # | Criterion | Found | Correction | Measured after the correction |
+| --- | --- | --- | --- | --- |
+| F11 | 1.4.11 Non-text Contrast | `#overview` map, the line between two adjacent communes, both modes. Each plate was outlined in its own `--level-*-line`, a lighter tone of the same hue: **1.60:1** (`medio`), **1.77:1** (`bajo`), **1.75:1** (`alto`) against the plate it separates; the neutral and unknown plates carried `--edge-strong`, ~1:1 against the neutral plate. Adjacent plates measure 1.20–1.47:1 against each other, so they cannot carry the boundary either. T9 had measured the outlines only against the ocean, where the plate already separates itself | Every plate state (both maps, the reserved `extremo` included) is outlined in `--canvas`, 1.5 px so the line keeps a solid core wherever it falls between pixels. On the coast the plate carries the edge against the ocean. `tests/a11y/wcag-conformance.test.ts` now measures the outline against its own plate and against every plate that can border it, over each backdrop | Arithmetic: ≥ **4.43:1** against every plate (lowest `alto` over `--canvas`). Rendered, outlines removed vs present: boundary pixels over plates median 4.30–5.21:1, p90 8.57–8.86:1 at 1280 and 390, 3D and 2D; the lower decile (~1.6:1) is the anti-aliased fringe of the line, which 1.4.11 does not measure |
+
+**The selected commune.** Its `--accent` outline measures 1.08–1.79:1 against the plates, so the outline alone does
+not carry the state. The state is carried by the beacon over the commune: an `--accent` dot (9.89:1 against its
+ring) inside an `--aerial-water` ring that measures ≥ 3.75:1 against every plate, plus `aria-pressed` and the
+commune's name in the ficha. Measured by arithmetic on the shipped tokens; the beacon was seen in every rendered
+capture of this pass. Hover is a pointer affordance, not a state 1.4.11 requires.
+
+### Verdicts by criterion
+
+#### Perceivable
+
+| Criterion | Verdict | Measured | Not measured |
 | --- | --- | --- | --- |
-| axe-core | 4.10.3 | 2026-11-25 | Automated rule subset `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`, `wcag22aa`; 16 scans (eight views × two widths) |
-| Chromium | 149.0.7827.55 | 2026-11-25 | Rendered evidence: contrast, focus, keyboard, zoom, reflow, accessibility tree |
-| Rendered-pixel backdrop probe (`FW_MIXED_SURFACES`) | Repo harness, ignored | 2026-11-25 | 1.4.3 on composited and gradient surfaces; 93 samples |
-| @guidepup/virtual-screen-reader | 0.28.0 | 2026-11-25 | Document-order exposure and dynamic announcements |
-| Manual source review | — | 2026-11-25 | Token arithmetic, `aria-hidden` judgement, document metadata |
-| Vitest · jsdom (programmatic WCAG 2.1 gates) | 5.0.4 · 29.1.1 | 2026-11-27 | `tests/a11y/wcag-conformance.test.ts`: relative-unit gate over the 12 shipped stylesheets and `src/components/map/*.tsx` (SC 1.4.4), a 16 px-vs-32 px root size evaluator for every declared size, and relative-luminance contrast over every commune state × three surface roles, with translucent paint composited (SC 1.4.11) |
-| Chrome over the DevTools Protocol (rendered resize matrix) | 158.0.8127.38 | 2026-11-27 | Rendered 1.4.4 evidence: the built application at a 16 px and a 32 px root, 15 routes × 3 viewports plus the sign-in screen × 3, 756 text samples and the document's horizontal overflow at both roots. Served on an ephemeral 127.0.0.1 port from a temporary directory; `window.fetch` replaced by an empty-payload fixture table |
+| 1.1.1 Non-text Content (A) | Pass | axe image/SVG/role-img rules: 0 violations in 43 scans. 553 focus stops, 0 with an empty accessible name (map shapes included, named «Comuna (código)»). Decorative glyphs (`.session-mark`, `.zone-chip` glyph, `.product-nav__chevron`) are `aria-hidden` | Whether each text alternative is *adequate* was not judged |
+| 1.2.1–1.2.5 Time-based Media (A/AA) | Not applicable | Source search for `<video`, `<audio` in `src/`: no match | — |
+| 1.3.1 Info and Relationships (A) | Pass | axe: 0 violations (tables, lists, ARIA, form associations). Every one of the 15 pages has one `main`, and the 12 authenticated routes have one `nav` and one top-level `contentinfo`; one `h1` per page and no skipped heading level on any page | `#sources` `#source-review` puts `aria-labelledby` on a `div` with no role (axe «incomplete»: the label is not exposed). Semantic adequacy of data tables beyond axe's rules was not judged |
+| 1.3.2 Meaningful Sequence (A) | Not evaluated | — | DOM order was recorded in the walks but not compared with the visual reading order |
+| 1.3.3 Sensory Characteristics (A) | Not evaluated | — | Requires a copy review of instructions; not done on this tree |
+| 1.3.4 Orientation (AA) | Pass | Source search for `orientation:`, `screen.orientation` in `src/`: no match. Portrait 390×844 and landscape 1280×720 both render | Real-device rotation not exercised |
+| 1.3.5 Identify Input Purpose (AA) | Pass | F9 corrected: Keycloak registration sets `given-name` / `family-name`; `username`, `email`, `new-password` and `current-password` were already tokenised | The in-app forms collect no data about the user (zone, title, dates, free text), so no token is required there |
+| 1.4.1 Use of Color (A) | Not evaluated | — | The map legend, level plates and status chips were not re-reviewed for colour-only meaning on this tree |
+| 1.4.2 Audio Control (A) | Not applicable | No audio element (see 1.2) | — |
+| 1.4.3 Contrast (Minimum) (AA) | Pass | F4 corrected. axe `color-contrast` 0 violations in 43 scans, and 141 backdrop-probe samples on composited and gradient surfaces (map labels included) with no failure. The lowest non-map sample is 7.30:1 (`#auth-scope`). The Keycloak header's low pixels are the logo tile: the «F» is a `::before` in `#0c1b24` on `#94dfda`, not the measured text, and «FireWatch» measures a median of 12.5:1 | Hover, active, disabled and print states. Text inside the 3D canvas relief at other zoom levels |
+| 1.4.4 Resize Text (AA) | Pass | F7 corrected. At 1280×720 and 32 px, 0 px page overflow and 0 clipped text containers on 15/15 pages | At 390 px with doubled text there is further clipping (`#executive-panel`, `#history` filters, `#actions` `#retry-directory`, `#jobs-flow`). That combination is beyond the usual 1.4.4 test and is recorded for the follow-up |
+| 1.4.5 Images of Text (AA) | Pass | Source search for `<img` and stylesheet `url(` (other than inline SVG data): no match. Headings, labels and map names are live text | — |
+| 1.4.10 Reflow (AA) | Pass | F5 and F6 corrected. 15 pages: 0 px overflow at 320 and 390 and no clipped content container. Wide tables keep their own one-direction, keyboard-reachable scroll region | — |
+| 1.4.11 Non-text Contrast (AA) | Pass | F3 and F11 corrected. The line between two communes measures ≥ 4.43:1 against every plate it separates (rendered median 4.30–5.21:1); every plate measures ≥ 3:1 against the ocean (T9). Every one of the 553 measured focus indicators reaches ≥ 3:1 (communes ≥ 3.24:1, all other stops ≥ 5.15:1). The selected state is carried by the beacon (≥ 3.75:1), not by its outline | Input borders and other component boundaries outside the map were not swept |
+| 1.4.12 Text Spacing (AA) | Pass | F5 corrected. 15 pages at 1280 and 390 px: 0 px overflow and no clipped content with the 1.4.12 spacing | — |
+| 1.4.13 Content on Hover or Focus (AA) | Not evaluated | — | No hover probe was run. The 3D map has a hover stroke, which is a state change rather than added content; not verified |
 
-The rendered-pixel probe validates itself against independent arithmetic: it reproduces the documented active-navigation label at 10.32:1, table header at 5.01:1, neutral tag at 4.87:1 (10.51:1 in Actions), sign-in button at 11.65:1 and selected auth tab at 11.92:1.
+#### Operable
 
-## Perceivable
+| Criterion | Verdict | Measured | Not measured |
+| --- | --- | --- | --- |
+| 2.1.1 Keyboard (A) | Pass | Every visible interactive element on 15 pages × 2 widths was reached by Tab. The only element left out is the unselected sign-in tab (roving `tabindex`), which ArrowRight/ArrowLeft reach and select. No visible `cursor: pointer` element is outside the tab order. Journeys, 16/16: «Más destinos» opens with Enter, Tab enters the panel, Escape closes it and returns focus; a grouped destination activates with Enter and the route, title and `aria-current` follow; map shapes select with Enter and with Space; the `#history` table region scrolls with ArrowRight at 390 px (211 px) with `scrollX` 0 | Pointer-only gestures on the 3D canvas (drag to orbit) have button equivalents (rotate, tilt, zoom, centre); their parity was not checked one by one |
+| 2.1.2 No Keyboard Trap (A) | Pass | All 30 forward walks closed the cycle back to the first stop. The date inputs take one Tab per segment (day, month, year), which is native behaviour, and focus leaves them | — |
+| 2.1.4 Character Key Shortcuts (A) | Pass | Source search of every key handler (`onKeyDown`, `addEventListener('keydown')`): the map shapes (Enter, Space), the navigation (Escape) and the sign-in tabs (arrow keys). No single-character shortcut | — |
+| 2.2.1 Timing Adjustable (A) | Not evaluated | — | Session and token expiry were not exercised |
+| 2.2.2 Pause, Stop, Hide (A) | Not evaluated | — | Auto-updating content (polling and status refresh) was not audited |
+| 2.3.1 Three Flashes or Below Threshold (A) | Not evaluated | — | No flash analysis was run. No video or animated imagery was found (see 1.2) |
+| 2.4.1 Bypass Blocks (A) | Pass | At both widths the first Tab is «Saltar al contenido», which is visible on focus; Enter moves focus to `main#content` with the hash unchanged. The 3D map has its own «Saltar el mapa» link | — |
+| 2.4.2 Page Titled (A) | Pass | F10 corrected; the Keycloak pages are titled by their heading. The 13 FireWatch pages have distinct, descriptive titles (`<view title> \| FireWatch`, «Iniciar sesión \| FireWatch») | — |
+| 2.4.3 Focus Order (A) | Not evaluated | The sequences are recorded (and identical across routes for the shell, see 3.2.3) | Whether each sequence preserves meaning was not judged for the 15 pages. One case to review: `#observations` goes from the form's submit (bottom-left) to the list filter (top-right), which triggered F2 before its correction |
+| 2.4.4 Link Purpose (In Context) (A) | Pass | axe `link-name`: 0 violations; every link in the walks has a non-empty name | Purpose in context was not judged link by link |
+| 2.4.5 Multiple Ways (AA) | Not evaluated | — | No route-by-route check that each page is reachable by two mechanisms (the product bar plus in-page links exist for some) |
+| 2.4.6 Headings and Labels (AA) | Pass | No skipped heading level on 15 pages; every form control has a name, and all except the Keycloak language select have a visible `<label>` (`#history-query` gained one, F8) | Descriptiveness was not judged. The Keycloak language select's name is the English word «languages» on a Spanish page (upstream `aria-label`) |
+| 2.4.7 Focus Visible (AA) | Pass | F1 and F2 corrected. 553 of 553 stops change pixels on focus; Shift+Tab leaves no stop fully under the product bar on 12 routes; a commune covered by the map's own cards, or smaller than 20×20 px, is brought into view by the camera | Firefox and Safari scroll-into-view behaviour with `scroll-padding-top` |
+| 2.5.1 Pointer Gestures (A) | Not evaluated | — | No pointer input was exercised. Single-pointer buttons exist for rotate, tilt and zoom |
+| 2.5.2 Pointer Cancellation (A) | Not evaluated | — | Pointer down/up behaviour was not tested |
+| 2.5.3 Label in Name (A) | Pass | F8 corrected. Every stop with a text label has a name that contains it, compared against Chrome's accessible name. Icon-only buttons (⟲ ⟳ ⤒ ⤓ + −) have no text label to match | — |
+| 2.5.4 Motion Actuation (A) | Not applicable | Source search for `devicemotion`, `deviceorientation`: no match | — |
 
-| Criterion | Verdict | Evidence |
+#### Understandable
+
+| Criterion | Verdict | Measured | Not measured |
+| --- | --- | --- | --- |
+| 3.1.1 Language of Page (A) | Pass | `lang="es"` on all 15 pages, including both Keycloak pages | — |
+| 3.1.2 Language of Parts (AA) | Not evaluated | — | No passage review. Noted: the Keycloak language select is named «languages» |
+| 3.2.1 On Focus (A) | Pass | Focusing the next map shape changed neither the selection nor the hash (both widths) | Selects and the other form controls were not observed on focus one by one |
+| 3.2.2 On Input (A) | Not evaluated | — | Changing select values and inputs was not exercised |
+| 3.2.3 Consistent Navigation (AA) | Pass | On all 12 routes at each width, the first seven stops are identical: skip link, four shortcuts, «Más destinos», «Cerrar sesión» (one distinct sequence per width) | — |
+| 3.2.4 Consistent Identification (AA) | Not evaluated | — | No systematic comparison of repeated components |
+| 3.3.1 Error Identification (A) | Pass | `#actions` create form submitted empty with Enter at both widths: focus moved to the first invalid field (`#create-community`), the browser message «Completa este campo» appeared, and **0 POST** requests were sent | Server-side rejections, the other forms and the Keycloak error states were not exercised |
+| 3.3.2 Labels or Instructions (A) | Pass | 94 control instances, each with an accessible name; visible labels as in 2.4.6 (`#history-query` no longer relies on its placeholder) | Instruction copy beyond labels was not reviewed |
+| 3.3.3 Error Suggestion (AA) | Not evaluated | — | Error copy was not collected |
+| 3.3.4 Error Prevention (Legal, Financial, Data) (AA) | Not evaluated | — | No confirmation or reversal path was tested |
+
+#### Robust
+
+| Criterion | Verdict | Measured | Not measured |
+| --- | --- | --- | --- |
+| 4.1.1 Parsing (A) | Pass | The 2023 WCAG 2.1 erratum treats 4.1.1 as always satisfied for HTML. axe reported no duplicate-ID or ARIA-validity violation | — |
+| 4.1.2 Name, Role, Value (A) | Pass | axe: 0 violations. 553 stops, each with a role and a non-empty name. States were verified by the journeys: `aria-expanded` on «Más destinos», `aria-pressed` on map shapes, `aria-selected` on the sign-in tabs, `aria-current="page"` after navigation | `#source-review`'s label is not exposed (see 1.3.1). Keycloak sets an empty `aria-invalid=""` on its inputs (axe «incomplete»; ignored by assistive technology) |
+| 4.1.3 Status Messages (AA) | Not evaluated | Live regions exist on every page (1–12 per page) | No announcement was read. No screen reader or virtual reader ran in this pass |
+
+### PM-12 vegetation layer (third pass, 2026-11-30)
+
+PM-12 paints each commune with the environment class the synthetic vegetation layer declares (a colouring that
+replaces the risk colours while it is on, not an overlay), with a key and its attribution
+(«SINTÉTICO · SINTETICO_SEED_V1 · Capa de vegetación de demostración»). It is measured on the joined tree, with
+the corrections applied:
+
+| Criterion | Measurement | Result |
 | --- | --- | --- |
-| 1.1.1 Non-text Content (A) | Partly met | 16 accessibility-tree snapshots exposed no unnamed control in the sampled roles; decorative glyphs (`.session-mark`, `.lock-mark`, `.zone-chip` glyph) carry `aria-hidden="true"`. Icon-only controls were not exhaustively enumerated. |
-| 1.2.1–1.2.5 Time-based Media (A/AA) | Not applicable | No prerecorded audio or video, no captions, no audio description. |
-| 1.3.1 Info and Relationships (A) | Partly met | One `main`, one `navigation` and one `contentinfo` landmark per route, with the footer outside `main` so its landmark role survives; heading hierarchy corrected to h1→h2→h3; tables use `th` with a caption. axe leaves `th-has-data-cells` *incomplete* on `#actions-table` because the sampled state had no data rows. The corrected T1 navigation was confirmed in Chromium on 2026-11-26: exactly one `navigation`, named `Navegación del producto FireWatch`, a `button` disclosure (`aria-expanded`, `aria-controls`) and each group list labelled by its own visible group name. |
-| 1.3.2 Meaningful Sequence (A) | Meets (sampled) | Territory leads with the map in both rendered and DOM order, asserted by a public DOM test; reading order recorded by the virtual-screen-reader pass. |
-| 1.3.3 Sensory Characteristics (A) | Meets (source review) | Every instruction was reviewed for reliance on shape, size, position or colour, and none relies on one alone: the map legend names each level in text, the risk card states the level in words, and no copy points at a control by position. Colours never carry a meaning the text does not repeat. |
-| 1.3.4 Orientation (AA) | Meets (sampled) | No orientation lock and no orientation-conditioned style exists in the application; the audited widths cover the landscape and portrait layouts, and both rendered without restriction. |
-| 1.3.5 Identify Input Purpose (AA) | Partly met | Every audited input has a visible label; no `autocomplete` token audit was performed. |
-| 1.4.1 Use of Color (A) | Partly met | Risk levels, statuses and action states pair colour with text. Map fills encode level and the level is also stated in the risk card; the legend and inset text were not reviewed for colour-only reliance. |
-| 1.4.3 Contrast (Minimum) (AA) | Meets (sampled) | axe-core 4.10.3: zero violations across eight views at two widths. Rendered-pixel probe: 93 samples over the sign-in gradients, translucent sidebar surfaces, tags, table headers, eyebrows and navigation; every text surface meets 4.5:1, or 3:1 for large text. The single sub-threshold sample is the decorative `aria-hidden` `⌑` at 4.03:1. The corrected T1 navigation's rendered pairs measured 6.08:1–11.11:1 in Chromium on 2026-11-26; the panel is opaque, so the measured pair is the rendered pair (see the T1 table below). |
-| 1.4.4 Resize Text (AA) | Meets (Chromium 32 px-root pass + source gate) | Chromium tab zoom at 200% (1280→640 CSS px) passed on all eight routes on 2026-11-25. Text-only resizing is now measured, not argued: headless **Chrome 158.0.8127.38** rendered the built application at a 16 px and a 32 px root on 15 routes × 3 viewports plus the sign-in screen × 3 viewports, and **756 of 756 text samples doubled**, minimum ratio exactly `2.0000`, with **0 px horizontal overflow at either root in all 48 runs**. The type scale is **295** `font-size` declarations (293 baseline → 295 stepped `rem` declarations), none absolute and none fluid: the six `clamp()` headings became `rem` steps, because a `vw`/`dvh` preferred term cannot answer a root-font change (the sign-in hero computed 38.4 px at a 16 px root and only 48 px at 32 px — 1.25×; it now computes 38.4 → 76.8). `tests/a11y/wcag-conformance.test.ts` evaluates every declared size at both roots and fails below 2×, rejects any `px`/`pt`/`pc`/`in`/`cm`/`mm`/`q` token in a `font-size` or `font` value (including `13px !important` and `13 px`), and rejects an inline `fontSize` in `src/components/map/*.tsx`. |
-| 1.4.5 Images of Text (AA) | Meets (sampled) | No raster text in the shell or the audited views; the brand mark is a text glyph, and headings are real text. |
-| 1.4.10 Reflow (AA) | Meets (sampled) | At 320 CSS px all eight routes measured a 320 px document scroll width, and at 200% zoom a 640 px width. Pending, Session and Audit expose one internal horizontal scroller each, reachable with Tab and movable with ArrowRight. The T1 navigation was measured at 1440, 1280, 1024, 720, 390 and 320 CSS px on 2026-11-26 and produced no horizontal page overflow at any of them. |
-| 1.4.11 Non-text Contrast (AA) | Meets (measured arithmetic over every state) | Focus indicators pass (5.11:1, 44 instances). Every commune risk/state plate and its outline is now computed against the three surface roles the map composites on — `--canvas #0f1922`, `--aerial-water #152934` and the inset thumbnails' lightest gradient stop `--surface-raised #243341` — by `tests/a11y/wcag-conformance.test.ts`. Aerial stage, fill on canvas / water / raised: `bajo` 5.46 / 4.73 / 4.19, `medio` 6.54 / 5.65 / 4.98, `alto` 4.45 / 3.85 / 3.40, `desconocido` 10.83 / 9.16 / 7.88, `neutral` 4.76 / 4.03 / 3.47; outlines 4.99–13.71 for the level families, and 4.49 / 3.79 / 3.27 for the `--edge-strong` boundary the neutral and unread plates share (the lowest figure in the map, still above 3:1). The 2D map paints the same tokens opaque (`bajo` 7.20 / 6.09 / 5.24 … `neutral` 4.76 / 4.03 / 3.47), and the reserved `extreme` role measures 5.38 / 4.55 / 3.91. The two former gaps are closed: `.zone-neutral` measured 1.62 / 1.60 / 1.55 at `fill-opacity: .34` and `.level-desconocido` 1.68 / 1.71 / 1.67 at `.22`, and both now paint the measured token plate (T9). The corrected T1 navigation's disclosure boundary measures 4.84:1, its focus ring 5.66:1 on the bar and 5.17:1 on the panel; all were read from rendered pixels in Chromium on 2026-11-26. |
-| 1.4.12 Text Spacing (AA) | Meets (sampled) | The 1.4.12 override (line height 1.5, letter spacing 0.12em, word spacing 0.16em, paragraph spacing 2em) was applied in Chromium 149.0.7827.55 to the eight views at 1280×720 and 390×844: 16 of 16 samples kept `scrollWidth` equal to the viewport width and lost no content in any element that hides its overflow. Method limit: elements of 4 px or less, `sr-only` nodes and nodes inside a declared scroll container are excluded. |
-| 1.4.13 Content on Hover or Focus (AA) | Meets (source review) | No content appears on hover or on keyboard focus: there is no tooltip, popover or hover-revealed content in `src/`. The product navigation's grouped destinations are a native `<details>` disclosure that opens only on activation (pointer, Enter or Space), so it is not hover- or focus-triggered content. The only `title` attribute is the native tooltip on the map container, which the page does not position or dismiss. |
+| 1.4.11 Non-text Contrast | The four class plates measure ≥ 3.12:1 against the ocean and the inset surfaces (lowest `forestal-denso` over `--surface-raised`). PM-12 outlined each class in its own `--veg-*-line` tone, 1.22–1.32:1 against the plate — the F11 failure again — so the classes take the shared `--canvas` boundary: ≥ 4.06:1. `tests/a11y/wcag-conformance.test.ts` now measures nine plate states (57 plate × backdrop pairs). Rendered, outlines removed vs present: boundary pixels over the class plates median 3.50:1 (1280) and 3.90:1 (390), p90 5.90 / 6.00:1; the lower decile (~1.5:1) is the anti-aliased fringe | Pass |
+| 2.4.7 / 1.4.11 Focus Visible | With the layer on: 77 stops at 1280 and 76 at 390, every one with an indicator; the 38 / 37 communes measure ≥ 3.83:1 (median 10.77 at 1280, 15.75 at 390); `#map-vegetation-toggle` 9.65:1 / 11.31:1. The same route in risk mode after the merge: communes ≥ 3.24:1, no weak stop. The commune focus pair (`--ink` stroke, `--canvas` halo) holds on the class plates: the halo measures ≥ 4.06:1 against each | Pass |
+| 2.4.7 Focus Visible (cards) | The key floats over the map at 1280 px; the camera's reveal rule treats it as a card, so a focused commune is never left under it. At ≤ 720 px the key is a block under the map | Pass |
+| 1.4.3 / axe | 0 axe violations at both widths with the layer on; the backdrop probe decided 51 samples (28 at 1280, 23 at 390), key and attribution text included, with 0 failures | Pass |
+| 1.4.1 Use of Color | The key and the legend name every class in words, with the swatch `aria-hidden`; a commune's class is also in the sector table (`#sector-coverage-table`) and in the hover card. The commune shapes' accessible names do not include the class | Not evaluated (as the rest of 1.4.1) |
+| 2.1.1 Keyboard | `#map-vegetation-toggle` is a native `button` with `aria-pressed`, in the Tab order with the layer buttons; disabled with `aria-describedby` pointing at the reason while the layer cannot be shown | Pass |
 
-## Operable
+### `demo-viewer` pass
 
-| Criterion | Verdict | Evidence |
-| --- | --- | --- |
-| 2.1.1 Keyboard (A) | Partly met | Verified: the T1 product navigation (three shortcuts, a native disclosure opened with Enter, and a grouped destination activated with Enter — Chromium, 2026-11-26), skip link, History search/status/reset, Territory map shapes (Enter and Space), table scrollers, create-form validation. Not verified: every control on every view. |
-| 2.1.2 No Keyboard Trap (A) | Meets (sampled) | Tab cycles completed in each audited route without trapping focus; the skip link always returns to the top of the shell. |
-| 2.1.4 Character Key Shortcuts (A) | Meets (source review) | The binding surface is enumerated: two keyboard handlers exist, map shapes activated with `Enter` and `Space` (button activation, not a shortcut) and the `Tab` cycle in the sign-in form. No handler maps a single character, printable or not, so there is no shortcut to disable. |
-| 2.2.1 Timing Adjustable (A) | Not evaluated | Session and token expiry behaviour was not exercised. |
-| 2.2.2 Pause, Stop, Hide (A) | Partly met | The navigation background animation was removed to keep menu labels readable mid-route-change. No other auto-moving or auto-updating content was audited. |
-| 2.3.1 Three Flashes or Below Threshold (A) | Not applicable | No flashing content. |
-| 2.4.1 Bypass Blocks (A) | Meets (sampled) | **Saltar al contenido** focuses the visible `main` without changing the route, in 16 of 16 route/width samples. |
-| 2.4.2 Page Titled (A) | Meets (source) | `index.html` declares `FireWatch \| Centro de monitoreo`; `App.tsx:47` sets `${route.title} \| FireWatch` per route and `AuthView.tsx:95` for the public screens. |
-| 2.4.3 Focus Order (A) | Partly met | Skip link, primary navigation and the History workflow preserve a sensible order. Full route-by-route focus order was not asserted. In Chromium on 2026-11-26, at 1024×720, the corrected T1 order was: skip link → **Mapa · Territorio** → **Historial de lotes** → **Acciones preventivas** → **Más destinos** → brand → gateway refresh, with the closed panel's links out of the tab order. |
-| 2.4.4 Link Purpose (A) | Partly met | Navigation labels are textual and `aria-current` settles per route. In-page link purpose was not reviewed. T1: all fourteen navigation links expose their route's Spanish label as the accessible name (Chromium accessibility tree, 2026-11-26), and the current one is marked `aria-current="page"`. |
-| 2.4.5 Multiple Ways (AA) | Not evaluated | No second navigation mechanism (search, sitemap) exists; whether the inventory views require one is a product decision. |
-| 2.4.6 Headings and Labels (AA) | Meets (sampled) | No skipped heading levels in the four previously affected views; the Actions detail exposes a level-2 title with five level-3 subsections; section labels are text. |
-| 2.4.7 Focus Visible (AA) | Meets (sampled) | 44 measured focus indicators at 5.11:1 with a solid outline, including the canvas overrides. Settled and mid-transition menu states both keep a solid outline. |
-| 2.5.1 Pointer Gestures (A) | Not evaluated | No multi-point or path gesture exists in the audited views; the map was operated by keyboard only. |
-| 2.5.2 Pointer Cancellation (A) | Not evaluated | Pointer down/up behaviour was not tested. |
-| 2.5.3 Label in Name (A) | Not evaluated | Accessible names were compared to visible labels only for unnamed-control detection, not for containment. The T1 navigation is a sample: the three shortcuts and eleven grouped links use their visible label as the accessible name, and the disclosure is named by its visible **Más destinos** text. |
-| 2.5.4 Motion Actuation (A) | Not applicable | No device-motion or user-motion input. |
+`demo-viewer` ran at 1280×720 on the sign-in screen and the twelve routes, with the same probes. In the first pass
+it reproduced F1 (`#sector-coverage-table` changed 0 pixels on focus). In the second pass it recorded 0 axe
+violations in 13 scans, 244 focus stops with no keyboard trap and no stop without an indicator, every interactive
+element reached (except the roving sign-in tab, as with `demo-admin`), 0 unlabelled controls and 0 backdrop-probe
+failures. The role-restricted states add no failure of their own at this width.
 
-## Understandable
+### Limits of this pass
 
-| Criterion | Verdict | Evidence |
-| --- | --- | --- |
-| 3.1.1 Language of Page (A) | Meets (source) | `index.html:2` declares `<html lang="es">`; no route overrides it. |
-| 3.1.2 Language of Parts (AA) | Not applicable | No passage in a language other than the page language was identified in the audited views. |
-| 3.2.1 On Focus (A) | Meets (sampled) | Focusing a map shape does not change the selection; activation requires Enter or Space. Focusing the skip link does not navigate. |
-| 3.2.2 On Input (A) | Partly met | The History query filters results and the status selector does not change the total; native validation returns focus to the invalid field without submitting. Other form controls were not exercised. |
-| 3.2.3 Consistent Navigation (AA) | Meets (sampled) | The same fourteen destinations appear in the same order on every authenticated route — three shortcuts plus eleven grouped links in the out-of-flow panel — with a single settled `aria-current="page"`. The corrected T1 navigation was measured in Chromium on 2026-11-26: menu selection closes the panel on arrival, Back to a different grouped route reopens it on the new current destination, and a same-route re-render does not reopen what the reader closed. The full fourteen-route loop is asserted by the router suite. |
-| 3.2.4 Consistent Identification (AA) | Partly met | Repeated controls reuse the same labels across views; no systematic comparison was run. |
-| 3.3.1 Error Identification (A) | Meets (sampled) | Submitting the create form with an empty title returned focus to the field and exposed the browser's validation message, with zero requests sent. |
-| 3.3.2 Labels or Instructions (A) | Partly met | Audited create-form fields have visible labels; the directory-unavailable state shows the failure and a retry action. Instruction copy on the remaining views was not reviewed. |
-| 3.3.3 Error Suggestion (AA) | Not evaluated | Server-rejection copy was not collected across the error states. |
-| 3.3.4 Error Prevention (AA) | Not evaluated | No confirmation or reversal path was tested for lifecycle transitions. |
+- No assistive technology (NVDA, JAWS, VoiceOver, TalkBack) and no virtual screen reader was used.
+- Chrome only. Firefox and Safari focus rendering and their `:focus-visible` heuristics were not checked.
+- The demo data puts every commune at `medio`, so F3 was measured on that plate. The two-colour indicator's
+  stroke is `--canvas`, so against the other plates it measures what T9 measured for each plate against the
+  canvas (≥ 4.45:1); that is arithmetic, not a rendered sample of those plates.
+- Forced colours, print, hover and the `demo-analista` role were not sampled.
+- The probes live in `tmp/v1-d-04/` at the repository root: git-ignored, and outside the frontend's `eslint .`. They need the
+  `firewatch-demo` stack, the local build on `:4173` and `backend/.env` for the demo passwords, which the probe
+  reads at run time and never writes out.
 
-## Robust
+### How to reproduce
 
-| Criterion | Verdict | Evidence |
-| --- | --- | --- |
-| 4.1.1 Parsing (A) | Meets (sampled) | axe-core reports no parsing, duplicate-id or ARIA misuse violation in 16 scans. Obsolete in WCAG 2.2. |
-| 4.1.2 Name, Role, Value (A) | Meets (sampled) | 16 accessibility-tree snapshots: one named `main`, one named `navigation`, no unnamed control among the sampled roles; axe-core zero violations. Custom controls expose `role="button"` with `aria-pressed` and a name. T1 added a `button` disclosure named `Más destinos`, with `aria-expanded` true/false and `aria-controls` resolving to the panel; its links are ordinary `link` nodes named by their route labels. |
-| 4.1.3 Status Messages (AA) | Meets (sampled) | The filtered-result count in History exposes itself as `role="status" aria-live="polite"`; with one row and a non-matching query the virtual reader logged `polite: 0 de 1` at 1280×720 and 390×844 while focus stayed put, and the harness reported no unannounced change. The same pattern already covers shell readiness, map progress, Actions notices and Audit status copy. Only the History filter change was exercised as a dynamic announcement. T1 added a polite live region on the `Estás en` navigation line so a hash route change names the new location; the attribute and its text are asserted by the DOM test, and the announcement itself was not read by a screen reader or the virtual reader. |
+```
+docker compose -p firewatch-demo up -d                 # from backend/, with backend/.env
+cd frontend && npm run build:local && npm run serve     # http://localhost:4173
+cd tmp/v1-d-04                                         # from the repository root
+FW_ENV_FILE=../../backend/.env node audit.mjs                                   # demo-admin, both widths
+FW_ENV_FILE=../../backend/.env FW_USER=demo-viewer FW_VIEWPORTS=1280x720 node audit.mjs
+FW_ENV_FILE=../../backend/.env FW_KEYCLOAK=1 node audit.mjs                    # Keycloak pages
+FW_ENV_FILE=../../backend/.env node flows.mjs                                  # keyboard journeys
+FW_ENV_FILE=../../backend/.env node probe-reverse.mjs                          # Shift+Tab under the bar
+```
 
-## T1 evidence — global product navigation (2026-11-26, corrected)
+`audit.mjs` expects axe-core 4.10.3 at `tmp/axe/package/axe.min.js` (`npm pack axe-core@4.10.3`, then unpack). Reports
+are written to `tmp/v1-d-04/out/`.
+
+---
+
+## Earlier evidence (2026-11-25 → 2026-11-27, superseded)
+
+The sections below are the evidence of the earlier tasks (G1 baseline, T1–T9), kept as history. They were
+measured on earlier trees, some of them with fixtures instead of a live session, and several name views that no
+longer exist (`#pending`, `#session`, `#status`). Their «Meets» verdicts are **not** carried into the table above.
+The criterion table they produced was replaced by the 2026-11-30 measurement.
+
+### T1 evidence — global product navigation (2026-11-26, corrected)
 
 The corrected T1 change puts the navigation in a thin horizontal bar above and outside the workspace, with three always-visible shortcuts, an out-of-flow **Más destinos** panel for the other eleven destinations, and an **Estás en** line naming the open route. (T4 later added the fourth shortcut, `Panel` → `#executive`, and the route it points at; the table below records the T1 state that was measured.) Routing, titles, the session gate, the store and the role policy did not change. The evidence below is scoped to that navigation; it does not restate or replace the earlier per-criterion measurements.
 
@@ -115,7 +263,7 @@ The corrected T1 change puts the navigation in a thin horizontal bar above and o
 
 **Not measured for T1.** No axe scan, virtual screen reader, text-spacing override, browser zoom pass or real assistive technology was run on this change, and no screenshot was written. The fixture answers `403` to every gateway read, so navigation was exercised over permission-denied states. The button disclosure's announcement and the `Estás en` live region in NVDA, JAWS, VoiceOver or TalkBack remain unverified, as does the tab order inside the panel on every view. These gaps are additions to, not subtractions from, the open items below.
 
-## T2 evidence — aerial workspace (2026-11-26)
+### T2 evidence — aerial workspace (2026-11-26)
 
 The overview now composes the map as its canvas, a workstation rail beside it and the published-batch card as the reading; the stylesheet is [`src/styles/aerial-workspace.css`](src/styles/aerial-workspace.css) and every selector is scoped to `#overview`. Structure, names and focus were measured in Chromium **158.0.8127.38** (headless) against the locally built application with an isolated fixture — a locally generated unsigned token and every gateway read intercepted in the browser session. No real credential, realm or gateway was used. The DOM contract is additionally pinned by `tests/views/overview.test.tsx`.
 
@@ -134,7 +282,7 @@ The overview now composes the map as its canvas, a workstation rail beside it an
 
 **Not measured for T2.** No axe scan, text-spacing override, browser-zoom pass, virtual screen reader or real assistive technology was run for this change. The type scale is still absolute, so the **1.4.4** gap this report already records is unchanged, and the map's non-text contrast findings are untouched: T2 grew the canvas but kept its `#eef2e8` surface and its fills. The 390 px first screen still begins with the shell chrome the T1/T2 scope leaves in place, and whether the sticky rail reads well with a long real catalogue was not tested.
 
-## T3 evidence — territorial coverage board (2026-11-26)
+### T3 evidence — territorial coverage board (2026-11-26)
 
 `#infrastructure` now composes the catalogue map as the canvas of a coverage stage, a comuna rail beside it and two reading panels under the unchanged table; the stylesheet is [`src/styles/territorial-coverage.css`](src/styles/territorial-coverage.css) and every selector is scoped to `#infrastructure`. Structure, names, focus and contrast were measured in Chromium **148.0.7778.96** (headless) against the locally built application with an isolated fixture — a locally generated unsigned token and every gateway answer intercepted in the browser session. No real credential, realm or gateway was used. The DOM contract is additionally pinned by `tests/views/infrastructure.test.tsx`.
 
@@ -156,7 +304,7 @@ The overview now composes the map as its canvas, a workstation rail beside it an
 
 **Not measured for T3.** No axe scan, text-spacing override, browser-zoom pass, virtual screen reader or real assistive technology was run for this change. The type scale is still absolute, so the **1.4.4** gap this report already records is unchanged, and the map's non-text contrast findings are untouched. The hover and selected surfaces of the rail were not re-measured (their declared pairs are recorded in [`design/system.md`](../design/system.md)). The 390 px first screen still begins with the shell chrome the T1/T2 scope leaves in place, and print preview was not rendered. These gaps are additions to, not subtractions from, the open items below.
 
-## T4 evidence — decision workspace (2026-11-26)
+### T4 evidence — decision workspace (2026-11-26)
 
 T4 adds the `#executive` route with the bar's fourth shortcut and recomposes `#compare` and `#notifications` as the approved decision boards (07/08/09). The evidence below is scoped to those three screens and the overview's unchanged executive section. It does not restate or replace the earlier per-criterion measurements, and it is not a conformance claim.
 
@@ -194,7 +342,7 @@ T4 adds the `#executive` route with the bar's fourth shortcut and recomposes `#c
 
 **Not measured for T4.** No axe scan, text-spacing override, browser-zoom pass, virtual screen reader or real assistive technology ran for this change, and the workspace was not opened with a live authenticated session: the composition fixtures carry the real components' markup but not the shell, the gate or a real token (the verifier correction below adds a shell-level fixture that runs the real gate against a local token fixture; no identity provider or gateway was contacted). **1.4.4** is unchanged (the type scale is still absolute and this change adds `font-size` declarations in absolute units). The shell's link targets and the map's fill contrast are untouched by this task. The executive panel was not rendered with a long real critical-zone list, and the notification table's own scroll region at 390 px is unchanged rather than fixed here.
 
-## T5 evidence — history, export and model data (2026-11-26)
+### T5 evidence — history, export and model data (2026-11-26)
 
 T5 ports boards 05/12/20 into `#history` and the model panel `#overview` already renders. The evidence below is
 scoped to those two screens and does not restate or replace earlier per-criterion measurements; it is not a
@@ -233,18 +381,17 @@ improved: the change adds `font-size` declarations in absolute `px`, as the rest
 disabled and print states were not re-measured. The table's touch-drag scrolling was not exercised, and long real
 content (a 100-row history, many series zones, a 64-character zone id) was not rendered.
 
-## Open findings from the reader pass
+### Open findings from the reader pass
 
 Three defects were found by reading the live accessibility tree, not by automated rules:
 
 1. **4.1.3 — the History result count was not announced.** Filtering from one row to none changed the count from `1 de 1` to `0 de 1` with no live region and no focus change, so a reader user received no confirmation that the action emptied the table. **Fixed and verified:** the view now exposes the count as a status message, matching the `role="status" aria-live="polite"` convention the shell, map, Actions and Audit views already use, and the reader logs `polite: 0 de 1` at both widths.
 2. **Landmark nesting.** The shell footer rendered `contentinfo` inside `main`, which is not a valid landmark structure and made the footer part of the main region for navigation. **Fixed and verified:** the footer now sits after `main`, and the Chromium accessibility tree exposes exactly one `contentinfo` on all eight routes at both widths (16 of 16 samples).
 3. **Unlabelled count.** The History count badge spoke only its bare number, so its meaning depended on visual position rather than on an accessible name. **Fixed and verified:** a visually hidden label precedes the badge in document order, and the virtual screen reader records `Lotes devueltos:` before the number at both widths.
-4. **4.1.3 — the History result count was not announced.** Filtering from one row to none changed the count from `1 de 1` to `0 de 1` with no live region and no focus change, so a reader user received no confirmation that the action emptied the table. **Fixed and verified:** the view now exposes the count as a status message, matching the `role="status" aria-live="polite"` convention the shell, map, Actions and Audit views already use, and the reader logs `polite: 0 de 1` at both widths.
 
-All four findings are closed. The shell controls the three that share markup; none of them changed a route or a contract.
+All three findings are closed. The shell controls the three that share markup; none of them changed a route or a contract.
 
-## What still blocks a conformance claim
+### What blocked a conformance claim on 2026-11-27
 
 Both code conditions this report used to carry are closed (T9, 2026-11-27): the type scale is relative and
 gated against absolute units (**1.4.4**), and every commune plate and outline measures at least 3:1 against
@@ -256,11 +403,11 @@ criterion. What remains is evidence breadth, not a defect:
 3. **No assistive technology.** A DOM virtual screen reader shows what the accessibility tree exposes and what a mutation announces; it is not NVDA, JAWS, VoiceOver or TalkBack. The same boundary applies to the T9 contrast arithmetic: it is the WCAG 2.1 formula applied to the shipped declarations, not a pixel sample of a composited canvas.
 4. **Rendered text-only resize.** 1.4.4 is now closed on rendered evidence: Chrome 158.0.8127.38 measured every route at a 16 px and a 32 px root (T9), 756 of 756 samples doubling with no horizontal overflow. The fixture set behind that pass answers the gateway with empty payloads, so the views render their empty/unknown states rather than populated tables — a populated, long-content run at a 32 px root has not been made. Browser zoom at 200% was measured in Chromium on 2026-11-25 and is unaffected by this change.
 
-## How to reproduce
+### How the 2026-11-25 probes were reproduced
 
 Every row above is backed by an ignored probe in `tmp/g1-browser-baseline/workspace-audit.mjs`, gated by an `FW_*` environment variable (`FW_AXE_AUDIT`, `FW_MIXED_SURFACES`, `FW_VIRTUAL_READER`, `FW_KEYBOARD_NAV`, `FW_SKIP_AUDIT`, `FW_REFLOW_AUDIT`, `FW_BROWSER_ZOOM`, `FW_ZOOM_TABLES`, `FW_STRUCTURE_AUDIT`, `FW_FOCUS_GATE`, `FW_NAV_CONTRAST`, `FW_HISTORY_KEYBOARD`, `FW_MAP_KEYBOARD`, `FW_POPULATED`). Reports land beside it as `axe-*.json`, `mixed-surfaces.json` and `vo-audit/virtual-reader.json`. The probes need a disposable Compose stack and a Chromium build; they are deliberately not part of the repository test suite. The T1 navigation table was produced by a separate inline DevTools-protocol script against the local build and its intercepted fixture; it is not one of these probes and left no report file.
 
-## T6 evidence — prevention, simulation and observations (2026-11-26)
+### T6 evidence — prevention, simulation and observations (2026-11-26)
 
 T6 ports boards 06/10/11 into `#actions`, `#simulator` and `#observations`. The evidence below is scoped to those
 three screens and does not restate or replace earlier per-criterion measurements; it is not a conformance claim.
@@ -298,7 +445,7 @@ did). **Superseded by T9 (2026-11-27), which converted the whole scale to `rem` 
 Long real content and the touch-drag gesture on the internal scroll regions were not exercised, and 2.4.11 was not
 re-measured because the fixtures carry no shell.
 
-## T7 evidence — access and operations (2026-11-26)
+### T7 evidence — access and operations (2026-11-26)
 
 T7 ports boards 14–19 into the AUTH gate and `#sources`, `#status`, `#jobs`, `#session`, `#audit` and `#pending`.
 The evidence below is scoped to those screens; it does not restate or replace earlier per-criterion measurements
@@ -338,7 +485,7 @@ used. Only 1440×900, 1024×768 and 390×844 were sampled. Long real content, ho
 blocks and landscape phones were not exercised. **1.3.4 Orientation**, **1.4.12 Text Spacing** and **1.4.13 Content
 on Hover or Focus** are unchanged by this presentation-only change and were not re-run.
 
-## T8 evidence — integrated proof and the retired sidebar rule (2026-11-27)
+### T8 evidence — integrated proof and the retired sidebar rule (2026-11-27)
 
 T8 removes the dead `.sidebar nav` rule from the shared stylesheet, replaces the source-gate assertion that read it
 with the active product-bar/menu contract, and re-measures the whole built application. The evidence below is
@@ -392,9 +539,9 @@ configuration. Landscape phones, 768 px and 1280 px were not sampled. **1.3.4 Or
 Spacing**, **1.4.13 Content on Hover or Focus**, forced colors and print were not re-run: this is a
 presentation-only removal in a rule with no rendered consumer.
 
-## T9 evidence — relative type scale and measured map contrast (2026-11-27)
+### T9 evidence — relative type scale and measured map contrast (2026-11-27)
 
-T9 closes the two code conditions §«What still blocks a conformance claim» carried. It changes no markup, no
+T9 closes the two code conditions §«What blocked a conformance claim on 2026-11-27» carried. It changes no markup, no
 route, no id and no ARIA attribute: it converts the type scale and lifts two map plates, and it adds the gate
 that keeps both measurable. Environment: the repository's own runner — **Vitest 5.0.4** on **jsdom 29.1.1**,
 TypeScript 6.0.3, no browser, no credential, no gateway and no backend. Base branch
@@ -433,7 +580,7 @@ rewritten from `fill-opacity < 0.5` to the measured `>= 0.88` contract, and the 
 `0.6875rem`) — no assertion was weakened or removed. Whole suite: `63 files / 870 passed (870)`;
 `npm run verify` exit 0.
 
-### Correction pass — what the browser found that the source gate could not (2026-11-27)
+#### Correction pass — what the browser found that the source gate could not (2026-11-27)
 
 An independent verification pass ran the built application in Chromium at a 32 px root and reported four
 blockers. All four were reproduced, fixed here, and are now regression-tested.

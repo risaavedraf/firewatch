@@ -91,6 +91,10 @@ export function ProductNav({ route }: { route: RouteDefinition }) {
       // instead of reserving zero and letting the bar cover content.
       if (height <= 0) return;
       scope.style.setProperty('--product-nav-h', `${height}px`);
+      // The root scroller reads its own `scroll-padding-top` and cannot see a
+      // property published on `body`, so the measured reservation is written on
+      // `html` too: Tab and Shift+Tab never scroll a control under a wrapped bar.
+      document.documentElement.style.setProperty('scroll-padding-top', `${height + 8}px`);
     };
     publish();
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publish);
@@ -100,6 +104,7 @@ export function ProductNav({ route }: { route: RouteDefinition }) {
       observer?.disconnect();
       window.removeEventListener('resize', publish);
       scope.style.removeProperty('--product-nav-h');
+      document.documentElement.style.removeProperty('scroll-padding-top');
     };
   }, []);
 

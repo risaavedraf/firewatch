@@ -318,9 +318,10 @@ test('the infrastructure breakdown is a named, focusable scroll region', async (
 
   const table = document.getElementById('infrastructure-zones') as HTMLElement;
   scrollRegionOf(table, 'Desglose por zona de infraestructura');
-  // The ratified table is rendered without a scroll wrapper (five rows fit), so
-  // the zone breakdown stays the view's only keyboard-reachable table region.
-  expectAllWrappersNamed(1);
+  // V1-D-04: the ratified table's four columns do not fit 390 or 320 px (the panel
+  // clipped 205–261 px of it), so it has its own named region beside the breakdown.
+  scrollRegionOf(document.getElementById('infrastructure-weighting') as HTMLElement, 'Tabla ponderada de infraestructura crítica');
+  expectAllWrappersNamed(2);
   expect(document.querySelectorAll('#infrastructure-rows tr')).toHaveLength(1);
 });
 

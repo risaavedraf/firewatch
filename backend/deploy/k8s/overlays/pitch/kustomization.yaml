@@ -90,6 +90,7 @@ patches:
                     - {key: messages_es.properties, path: login/messages/messages_es.properties}
                     - {key: messages_en.properties, path: login/messages/messages_en.properties}
                     - {key: firewatch.css, path: login/resources/css/firewatch.css}
+                    - {key: firewatch.js, path: login/resources/js/firewatch.js}
   # The public API host replaces the reserved `.invalid` one. TLS for the public
   # name is terminated by Caddy on the VM host, so the Ingress carries no `tls`
   # block; the hop from the controller to the gateway stays HTTPS and verified,

@@ -33,9 +33,11 @@ import type { ObservationZone, RiskLevel } from '../types/api';
 //   3. a zone whose assessment is null says so. A null assessment means no batch
 //      was ever stored, and `desconocido` is a stored answer, so the two are never
 //      collapsed into an invented level;
-//   4. there is NO priority axis. PM-11 has no accepted weights yet, so a fourth
-//      axis would be fabricated data; the view says that in writing instead of
-//      rendering an empty measure.
+//   4. there is NO priority axis yet. The service does serve the territorial
+//      priority (PM-11, ratified weights: 70 % risk, 30 % exposure) and marks a zone
+//      `insufficient` when its published batch cannot be scored; whether the
+//      comparator adds it as a fourth axis is PM-05's open decision. Until then the
+//      view says so in writing instead of rendering an empty measure.
 
 const GRANULARITY_LABELS: Record<ComparisonGranularity, string> = {
   hour: 'Hora',
@@ -553,8 +555,9 @@ export function CompareView() {
           </div>
 
           <UnimplementedNote>
-            Prioridad: se sumará a la comparación cuando la prioridad territorial tenga pesos aceptados. Hoy esa medida no existe en el
-            servicio, así que esta vista no ofrece un cuarto eje vacío.
+            Prioridad: el servicio ya calcula la prioridad territorial de cada comuna con los pesos ratificados (70 % riesgo, 30 %
+            exposición de la infraestructura) y la declara insuficiente cuando el lote publicado de la comuna no basta para
+            puntuarla. Esta vista todavía no la suma como eje de la comparación.
           </UnimplementedNote>
         </article>
       </div>

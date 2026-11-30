@@ -31,6 +31,12 @@
      48px here is the fallback for the first frame and for an environment that
      cannot measure (the DOM test suite's jsdom). */
   --product-nav-h: 48px;
+  /* V1-D-04 (2.4.7 / 2.4.11). The bar is sticky, so a control reached with Tab or
+     Shift+Tab from below or above the viewport was scrolled to `top: 0`, under the
+     bar, and its focus ring was covered. The root scroller reserves the bar plus a
+     margin; `ProductNav` overwrites this inline with the bar's measured height when
+     the bar wraps onto two rows. */
+  scroll-padding-top: calc(var(--product-nav-h, 48px) + 8px);
 }
 
 .product-nav {

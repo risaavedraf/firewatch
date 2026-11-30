@@ -339,7 +339,7 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 /* ── Territorial map ────────────────────────────────────────────────────── */
 .map-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .map-toolbar label { color: var(--accent); font-size: 0.75rem; font-weight: 800; letter-spacing: .06em; }
-.map-toolbar select { min-width: 220px; max-width: 100%; height: 34px; padding: 0 9px; border: 1px solid var(--edge-strong); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 0.8125rem; }
+.map-toolbar select { min-width: 220px; max-width: 100%; min-height: 34px; padding: 0 9px; border: 1px solid var(--edge-strong); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 0.8125rem; }
 .map-summary { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin: 0; }
 .map-summary strong { font-size: 0.8125rem; }
 .map-summary span { color: var(--muted); font-size: 0.75rem; }
@@ -358,18 +358,28 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 .map-inset figcaption { margin-top: 4px; color: var(--accent); font-size: 0.75rem; font-weight: 700; line-height: 1.35; }
 .map-inset-note { margin: 8px 0 0; color: var(--muted); font-size: 0.75rem; line-height: 1.5; }
 
-/* Order matters: the neutral and level rules must win over the base fill. */
-.zone-shape { stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+/* Order matters: the neutral and level rules must win over the base fill.
+   V1-D-04 (F11, 1.4.11): the line between two communes is `--canvas`, not a lighter
+   tone of the plate's own hue. The `--level-*-line` tones measured 1.60–1.77:1
+   against the plate they separate, and two adjacent plates measure 1.20–1.47:1
+   against each other, so nothing told one commune from the next. A dark boundary
+   measures against every plate what that plate measures against the ocean
+   (≥ 4.43:1, `alto` at `.84` over `--canvas`); on the coast the plate itself
+   carries the edge against the ocean. 1.5 px, not 1, so the line keeps a solid core
+   wherever it falls between pixels. Measured by `tests/a11y/wcag-conformance.test.ts`. */
+.zone-shape { stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .zone-shape[role="button"] { cursor: pointer; }
-.zone-neutral { fill: var(--level-neutral-fill); stroke: var(--level-neutral-line); }
-.level-bajo { fill: var(--level-low-fill); stroke: var(--level-low-line); }
-.level-medio { fill: var(--level-medium-fill); stroke: var(--level-medium-line); }
-.level-alto { fill: var(--level-high-fill); stroke: var(--level-high-line); }
-.level-desconocido { fill: var(--level-unknown-fill); stroke: var(--level-unknown-line); }
-.environment-forestal-denso { fill: var(--veg-forestal-denso-fill); stroke: var(--veg-forestal-denso-line); }
-.environment-mixto-rural { fill: var(--veg-mixto-rural-fill); stroke: var(--veg-mixto-rural-line); }
-.environment-periurbano { fill: var(--veg-periurbano-fill); stroke: var(--veg-periurbano-line); }
-.environment-wui-alta { fill: var(--veg-wui-alta-fill); stroke: var(--veg-wui-alta-line); }
+.zone-neutral { fill: var(--level-neutral-fill); stroke: var(--canvas); }
+.level-bajo { fill: var(--level-low-fill); stroke: var(--canvas); }
+.level-medio { fill: var(--level-medium-fill); stroke: var(--canvas); }
+.level-alto { fill: var(--level-high-fill); stroke: var(--canvas); }
+.level-desconocido { fill: var(--level-unknown-fill); stroke: var(--canvas); }
+/* PM-12 — the vegetation classes share the commune boundary (F11): their own
+   `--veg-*-line` tones measured 1.22–1.32:1 against the plate they outline. */
+.environment-forestal-denso { fill: var(--veg-forestal-denso-fill); stroke: var(--canvas); }
+.environment-mixto-rural { fill: var(--veg-mixto-rural-fill); stroke: var(--canvas); }
+.environment-periurbano { fill: var(--veg-periurbano-fill); stroke: var(--canvas); }
+.environment-wui-alta { fill: var(--veg-wui-alta-fill); stroke: var(--canvas); }
 .zone-selected { stroke-width: 3; stroke: var(--accent); }
 /* The focus indicator of a map shape is the same 5 px dashed stroke the retired
    light page used, dark-adapted: the dark ink reads against every light risk fill,
@@ -435,8 +445,13 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 .factor-track span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 
 /* ── Tables ─────────────────────────────────────────────────────────────── */
-.table-wrap, .table-scroll { overflow: auto; }
-.table-wrap:focus-visible, .table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* V1-D-04 (2026-11-30). `position: relative` makes the scroll region the containing
+   block of the `.sr-only` notes inside its cells: without it an absolutely positioned
+   note escaped the region and widened the page by 209–279 px at 390/320 px (F6).
+   The ring is inset because `.panel` clips with `overflow: hidden` and has no padding:
+   an outset ring on a region that fills the panel was clipped entirely (F1). */
+.table-wrap, .table-scroll { position: relative; overflow: auto; }
+.table-wrap:focus-visible, .table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { padding: 11px 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--soft); color: var(--muted); font-size: 0.75rem; font-weight: 550; letter-spacing: .4px; text-transform: uppercase; white-space: nowrap; }
 td { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); color: var(--ink); font-size: 0.8125rem; vertical-align: middle; }
@@ -539,7 +554,7 @@ input::placeholder { color: var(--muted); font-size: 0.8125rem; }
 .jobs-panel { margin-top: 0; }
 .scenario-field { display: grid; gap: 6px; margin: 0 0 12px; }
 .scenario-field label { color: var(--accent); font-size: 0.75rem; font-weight: 800; letter-spacing: .06em; }
-.scenario-field select { max-width: 100%; height: 34px; padding: 0 9px; font-size: 0.8125rem; }
+.scenario-field select { max-width: 100%; min-height: 34px; padding: 0 9px; font-size: 0.8125rem; }
 .scenario-field .panel-note { margin: 0; }
 .job-layout { display: grid; grid-template-columns: minmax(200px, .8fr) minmax(300px, 1.2fr); gap: 20px; margin-top: 13px; }
 .job-layout > div:first-child { padding-right: 16px; border-right: 1px solid var(--line); }
