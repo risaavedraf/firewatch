@@ -236,7 +236,7 @@ func TestManualRunPersistsEveryCatalogueZoneThroughTheManualSeam(t *testing.T) {
 			t.Errorf("zone %q was recorded with actor %q, want the verified subject", publication.zone, publication.actor)
 		}
 	}
-	if writer.assessment.RiskLevel != string(classify.LevelAlto) || writer.assessment.Policy == nil {
+	if writer.assessment.RiskLevel != string(classify.LevelMedio) || writer.assessment.Policy == nil {
 		t.Fatalf("the manual path skipped the shared assessment checks: %+v", writer.assessment)
 	}
 }

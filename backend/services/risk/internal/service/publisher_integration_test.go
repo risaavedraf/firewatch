@@ -92,8 +92,18 @@ func TestPublisherPersistsAndReadsBackTheFixtureAssessment(t *testing.T) {
 			if persisted == nil {
 				t.Fatalf("the published job %s was not read back", request.JobID)
 			}
-			if persisted.RiskLevel != string(classify.LevelAlto) {
-				t.Fatalf("persisted risk level is %q, want %q", persisted.RiskLevel, classify.LevelAlto)
+			// The fixture scores 0.485 on the academic rule, inside the middle band. It
+			// scored 0.895 and landed in the high band while the sample was a hot, dry,
+			// windy day. The sample is demonstration data whose values now have to sit
+			// inside the declared domain of the artifact the demonstration serves, and
+			// that domain starts humidity at 35.7 %, so the humidity term can no longer
+			// saturate and the high band is unreachable for an in-domain sample. What
+			// this test proves is the composition - the real fixture, the real rule and
+			// the real store agreeing on one persisted assessment - not which band it
+			// lands in: the band the demo must show is the artifact's business, and the
+			// artifact path is exercised by the demo, not by this rule.
+			if persisted.RiskLevel != string(classify.LevelMedio) {
+				t.Fatalf("persisted risk level is %q, want %q", persisted.RiskLevel, classify.LevelMedio)
 			}
 			if persisted.ModelVersion != classify.AcademicRuleV1ID {
 				t.Fatalf("persisted model version is %q, want %q", persisted.ModelVersion, classify.AcademicRuleV1ID)

@@ -213,3 +213,177 @@ operator surface.
   completion re-emitted for the batch that already exists. The duplicate *work* -
   one extra assessment when the request really was in flight - is bounded but not
   prevented.
+
+## 11. Running the demo against the synthetic artifact (`T4`)
+
+`inference` mounts its artifact from a file instead of baking it into the image
+(`docker-compose.yml`), so the artifact a container serves is swapped by pointing
+that mount somewhere else and recreating that one service. The committed default
+is the fixture and stays the fixture: with no environment set, `docker compose
+config` resolves the volume source to `services/inference/testdata/logistic.json`,
+which is what a fresh clone, CI and `deploy/k8s/base/inference.yaml` all expect.
+The mount *target* is fixed at `/models/logistic.json`, because
+`FIREWATCH_MODEL_PATH` names it.
+
+### 11.1 Bring the demo up with the synthetic artifact
+
+`backend/training/out/` is gitignored (`backend/training/.gitignore:12`). The
+artifact is a local, regenerable product, never a versioned file: the three
+commands in `backend/training/README.md` ("The synthetic front, in the order it
+runs") rebuild it from the declared seed, and `backend/training/REPORT-synthetic.md`
+records the run those commands produced. The artifact states its own provenance in
+its bytes: `format: firewatch-model/v1`, `version:
+synthetic-provenance-rehearsal-v1`, `metrics.provenance: synthetic`,
+`thresholds.medium: 0.115829`, `thresholds.high: 0.167131`.
+
+```bash
+# From backend/, with the stack already running.
+INFERENCE_MODEL_PATH=./training/out/synthetic-model/artifact.json \
+  docker compose up -d --no-deps inference
+```
+
+`inference` publishes no host port (S3), so the host-side check is its own startup
+line, which names the artifact it loaded through the same code path it serves:
+
+```bash
+docker compose logs inference | grep inference_ready
+# "model_version":"synthetic-provenance-rehearsal-v1","data_hash":"d7e554de…",
+# "kind":"logistic","features":7
+```
+
+The line that names `valparaiso-logistic-v1` with hash `9f2c41d7…` is the fixture.
+The service's `-validate` healthcheck loads the same file, so a container reported
+healthy is one that accepted this artifact rather than one that never read it.
+
+### 11.2 The artifact is synthetic, and a synthetic artifact is not evidence
+
+Every number it produces - probability, band, PR-AUC, Brier - measures the
+generator that made its inputs, not the phenomenon: the generator draws fires from
+the same day's synthetic weather, without lag. It is never registered in `models`
+and never activated as the real model, which is why this front is reported as
+*partial* and why `V1-F-02`, `V1-F-12` and `V1-F-13` keep their criteria. What a run
+like this exercises is the engineering path - export, contract validation, HTTP
+scoring, a published band - and nothing beyond it.
+
+### 11.3 Wiring `risk` to it: the sample has to be inside the artifact's domain
+
+By default `risk` runs `firewatch-rule-v2` and classifies in this binary: it never
+sends a prediction, because only `ml-fixture-v1` is executed by the inference
+service. It is not fully detached from that service, though: the default Compose
+still sets `INFERENCE_URL`, and startup builds the model path whenever that address
+is present (`INFERENCE_URL: http://inference:8080` in `backend/docker-compose.yml`),
+so even a rule-mode start reads the artifact's feature list once with
+`GET /v1/model` (`backend/services/risk/cmd/server/main.go:352-389`) and fails
+startup by name if the service is down or its document cannot be served. The model
+path is selected with:
+
+```bash
+MODEL_ID=ml-fixture-v1 docker compose up -d --no-deps risk
+```
+
+`risk` reads the artifact's feature list from `GET /v1/model` at startup and
+accepts it - all seven declared names and units are ones its mapping answers - and
+the demo's own sample now lands inside the domain that list declares, so the cycle
+publishes a level again. Observed with `risk` rebuilt from this tree and wired to
+`ml-fixture-v1`, one cycle over 39 zones:
+
+```text
+{"msg":"risk_assessed","provider_id":"fixture-sample","synthetic":true,
+ "model_version":"ml-fixture-v1","risk_level":"alto",
+ "observed_at":"2026-10-02T15:00:00Z","temperatura_c":22.4,
+ "humedad_relativa_pct":48,"viento_kmh":22,"cobertura_vegetal_pct":65,
+ "incendios_historicos":4}
+```
+
+The stored batch's rationale names the artifact that answered and the number it
+returned, which is the part a rule path cannot produce:
+
+```text
+El servicio de inferencia ml-fixture-v1 (artefacto
+"synthetic-provenance-rehearsal-v1") respondió probabilidad 0.1894 y el artefacto
+la clasifica como "high".
+```
+
+0.1894 sits above `high` (0.167131) and above `medium` (0.115829), so the level is
+the artifact's calibrated probability and not a score of this service's own. A
+stored level under this wiring also carries the registry row's `params_hash`, which
+describes the fixture, while the artifact that actually answered is named in the
+batch's `rationale`.
+
+**The guard is not what moved, and it must not be moved.** The artifact is
+unchanged - same bytes, same `version`, same declared ranges - and a sample
+outside those ranges is still refused with `out_of_range`, at prediction time:
+the ranges guard each scoring request, so `POST /predict` answers
+`400 out_of_range` instead of clamping. Startup never compares a sample against
+them; it validates the artifact document itself - format, finite and ordered
+`min`/`max` per feature, impute values inside their declared range. What changed
+is the sample: `fixture-sample` now publishes
+`temperatura` 22.4 °C, `humedad_relativa` 48 %, `viento` 22 km/h (6.11 m/s),
+`direccion_viento` 225°, `radiacion_solar` 420 W/m2 and a measured
+`precipitacion` of 0 mm, all inside the declared domain, and a test in the source
+package pins those values against the declared ranges so the sample cannot drift
+back out. `cobertura_vegetal` and `incendios_historicos` stay as they were: they
+feed the rule classifiers and the artifact does not declare them.
+
+**Two findings made the change bigger than "three values".**
+
+1. `temp_max` and `temp_min` are not readings the provider sends: `internal/features`
+derives them from the temperature readings of the civil day. The sample holds one
+instant, so that single reading is both the day's maximum and its minimum, and
+`temp_min`'s declared range [-4.7, 22.9] is the narrower of the two. The previous
+32 °C was inside `temp_max`'s [5.7, 36.3] and outside `temp_min`'s, which is why
+rejecting on humidity first hid it: fixing only the three features the refusal
+named would have moved the refusal to `temp_min` on the next cycle.
+2. The readings history is append-only and idempotent by (zone, variable, instant),
+and the conflict is resolved with `ON CONFLICT ... DO NOTHING`. A corrected value
+at an instant already stored is discarded, by design. Observed in the demo database
+before this change: the former day still holds `temperatura = 32` at
+`2026-10-01T12:00:00Z`, and the aggregate kept reading it. The corrected sample
+therefore arrives at its own instant, `2026-10-02T15:00:00Z`, which is what makes
+the fix take effect without deleting a row, resetting a volume or rewriting
+history. That instant is what the stored `readings` row is keyed by, and the same
+instant is what the `risk_assessed` line reports as `observed_at`; the `batches`
+table has no such column - it stores `requested_at`, `evaluated_at` and
+`published_at`.
+
+`precip_sum` is the one feature the artifact imputes here rather than receives. A
+demo that observes a single instant cannot cover the seven civil days the
+accumulation requires - the window reports 2 of 7 days with a reading - so the
+feature is declared null and the artifact fills in its training value. That is the
+contract's "declared but unobserved" path, not a refusal: nothing about it is
+outside a domain.
+
+A recreate without the variable returns `risk` to `firewatch-rule-v2`, which
+classifies the same in-domain sample as `bajo`: that rule saturates its humidity
+term only at 25 % or less and the sample sits at 48 %.
+
+Scoring the artifact directly is still the independent check, and the one that does
+not depend on any service's mapping. The container has no shell and no host port,
+so the client is a throwaway one on the project's internal network - this file
+declares `name: firewatch`, so it is `firewatch_backend`, and `<project>_backend`
+under a `-p` override:
+
+```bash
+docker run --rm --network firewatch_backend curlimages/curl:8.12.1 -sS \
+  -X POST http://inference:8080/predict -H 'Content-Type: application/json' \
+  -d '{"features":{"temp_max":36.0,"temp_min":20.0,"humidity_rel":36.0,
+       "wind_speed":9.8,"wind_dir":270.0,"precip_sum":0.0,"radiation_sol":480.0}}'
+# {"level":"high","probability":0.5350341305180273,
+#  "model_version":"synthetic-provenance-rehearsal-v1"}
+```
+
+The artifact's own centring point - the training mean, the vector
+`sigmoid(intercept)` scores - answers `0.020244457423205707`, level `low`. The two
+answers straddle both thresholds, which is the calibrated scale doing its job: one
+vector of feature values moves the probability across `medium` (0.115829) and
+`high` (0.167131) instead of sitting in one band.
+
+### 11.4 Returning to the defaults
+
+```bash
+docker compose up -d --no-deps risk        # MODEL_ID falls back to firewatch-rule-v2
+docker compose up -d --no-deps inference   # the source falls back to the fixture
+```
+
+None of this writes anything: the artifact stays untracked under `training/out/`,
+the registry is untouched, and no volume is involved.

@@ -171,11 +171,20 @@ func TestPublishPersistsARealAssessmentFromTheFixture(t *testing.T) {
 	if assessment.ModelVersion != classify.AcademicRuleV1ID {
 		t.Fatalf("model version is %q, want %q", assessment.ModelVersion, classify.AcademicRuleV1ID)
 	}
-	// The fixture scores 0.895 on the academic rule (temperature 0.85,
-	// humidity 1.0, wind 0.875, vegetation 0.9167, historical fires 0.8 after
-	// weighting), which is inside the high band. This is asserted, not assumed.
-	if assessment.RiskLevel != string(classify.LevelAlto) {
-		t.Fatalf("risk level is %q, want %q", assessment.RiskLevel, classify.LevelAlto)
+	// The fixture scores 0.485 on the academic rule (temperature 0.37, humidity
+	// 0.30, wind 0.30, vegetation 0.9167, historical fires 0.8 after weighting),
+	// which is inside the middle band. This is asserted, not assumed.
+	//
+	// It used to score 0.895 and land in the high band, while the sample was a hot,
+	// dry, windy day. The sample is demonstration data whose values now have to sit
+	// inside the declared domain of the artifact the demonstration serves, and that
+	// domain starts humidity at 35.7 %, so the humidity term can no longer saturate
+	// and the high band is unreachable for any in-domain sample. What this test
+	// protects is that the publication path runs the real rule over the real
+	// fixture; the band the demo must show is the artifact's business, and the
+	// artifact path is exercised by the demo, not by this rule.
+	if assessment.RiskLevel != string(classify.LevelMedio) {
+		t.Fatalf("risk level is %q, want %q", assessment.RiskLevel, classify.LevelMedio)
 	}
 	if len(assessment.Factors) != 5 {
 		t.Fatalf("assessment carries %d factors, want the 5 canonical ones", len(assessment.Factors))
@@ -213,7 +222,7 @@ func TestPublishScheduledUsesTheScheduledSeamAndNeverTheCompletionSeam(t *testin
 		t.Fatalf("the scheduled request was not preserved: %+v", writer.scheduledRequest)
 	}
 	assessment := writer.scheduledAssessment
-	if assessment.ModelVersion != classify.AcademicRuleV1ID || assessment.RiskLevel != string(classify.LevelAlto) {
+	if assessment.ModelVersion != classify.AcademicRuleV1ID || assessment.RiskLevel != string(classify.LevelMedio) {
 		t.Fatalf("scheduled assessment = %+v, want the real fixture assessment", assessment)
 	}
 	if len(assessment.Factors) != 5 || assessment.Rationale == "" || !assessment.Demo {
@@ -937,10 +946,13 @@ func TestPublisherReportsTheOutcomeOnlyAfterPersistence(t *testing.T) {
 	}).Publish(context.Background(), sampleRequest()); err != nil {
 		t.Fatalf("publish the built-in fixture: %v", err)
 	}
-	// The fixture scores inside the high band, so the reported level is Alto,
-	// which ties the counter to the same value the persisted row carries.
-	if len(observer.levels) != 1 || observer.levels[0] != classify.LevelAlto {
-		t.Fatalf("the observer recorded %v, want exactly one %q", observer.levels, classify.LevelAlto)
+	// The fixture scores 0.485 on the academic rule, inside the middle band, so the
+	// reported level is Medio, which ties the counter to the same value the
+	// persisted row carries. It reported Alto while the sample was a hot, dry,
+	// windy day; the sample now has to sit inside the artifact's declared domain,
+	// where the humidity term cannot saturate.
+	if len(observer.levels) != 1 || observer.levels[0] != classify.LevelMedio {
+		t.Fatalf("the observer recorded %v, want exactly one %q", observer.levels, classify.LevelMedio)
 	}
 }
 
@@ -1147,7 +1159,7 @@ func TestPublishManualRecordsTheVerifiedActorThroughTheManualSeam(t *testing.T) 
 		t.Fatalf("the store received actors %v, want exactly the verified subject %q", writer.actors, "operator-ana")
 	}
 	assessment := writer.assessment
-	if assessment.ModelVersion != classify.AcademicRuleV1ID || assessment.RiskLevel != string(classify.LevelAlto) {
+	if assessment.ModelVersion != classify.AcademicRuleV1ID || assessment.RiskLevel != string(classify.LevelMedio) {
 		t.Fatalf("manual assessment = %+v, want the real fixture assessment", assessment)
 	}
 	if len(assessment.Factors) != 5 || assessment.Rationale == "" || assessment.Policy == nil {

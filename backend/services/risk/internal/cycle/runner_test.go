@@ -183,7 +183,12 @@ func TestRunnerDrivesTheRealPublisherOverTheFixture(t *testing.T) {
 	if !result.Complete || writer.scheduled != 1 {
 		t.Fatalf("result = %+v, persisted = %d", result, writer.scheduled)
 	}
-	if writer.assessment.ModelVersion != classify.AcademicRuleV1ID || writer.assessment.RiskLevel != string(classify.LevelAlto) {
+	// The in-domain demonstration sample scores 0.485 on academic-rule-v1, inside
+	// the middle band. The band is not a product requirement here: what is asserted
+	// is that the cycle runs the real rule over the real fixture, and the demo's
+	// own level comes from the artifact, whose declared domain is what the sample's
+	// values now respect.
+	if writer.assessment.ModelVersion != classify.AcademicRuleV1ID || writer.assessment.RiskLevel != string(classify.LevelMedio) {
 		t.Fatalf("persisted assessment = %+v", writer.assessment)
 	}
 	if writer.request.ZoneID != "05101" {
@@ -220,7 +225,7 @@ func TestAutomaticCyclePublicationNeverReportsAJobCompletion(t *testing.T) {
 	if writer.completions != 0 {
 		t.Fatalf("the automatic cycle reported %d job completions, want 0: no job row exists for a cycle-minted id", writer.completions)
 	}
-	if writer.assessment.RiskLevel != string(classify.LevelAlto) || writer.assessment.Policy == nil {
+	if writer.assessment.RiskLevel != string(classify.LevelMedio) || writer.assessment.Policy == nil {
 		t.Fatalf("the scheduled path skipped the shared assessment checks: %+v", writer.assessment)
 	}
 }
@@ -325,7 +330,7 @@ func TestManualRunPublishesTheVerifiedActorThroughTheManualSeam(t *testing.T) {
 	if writer.request.ActorID != "cycle-scheduler" {
 		t.Fatalf("the request's descriptive actor changed to %q; it must never be the provenance", writer.request.ActorID)
 	}
-	if writer.assessment.RiskLevel != string(classify.LevelAlto) || writer.assessment.Policy == nil {
+	if writer.assessment.RiskLevel != string(classify.LevelMedio) || writer.assessment.Policy == nil {
 		t.Fatalf("the manual path skipped the shared assessment checks: %+v", writer.assessment)
 	}
 }

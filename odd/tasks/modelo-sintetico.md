@@ -1,7 +1,7 @@
 # Modelo de riesgo con datos sintéticos — frente 2
 
 **Qué es:** construye el camino de ingeniería completo del modelo de riesgo —generador de datos sintéticos con la forma que exige S3, panel comuna-día, entrenamiento contra el contrato `firewatch-model/v1`, exportación verificada contra el lector Go y métricas contra climatología— sin presentar el resultado como validación del fenómeno real.
-**Estado:** abierto — T1 en curso.
+**Estado:** cerrado en lo planificado — T1, T2, T2c, T3 y T4 cerradas en `feat/modelo-sintetico`; T2b (clima real) queda opcional y el frente sigue **parcial** por `L3`, porque la etiqueta real continúa bloqueada.
 
 ## Specs
 
@@ -38,7 +38,7 @@ El generador declara sus parámetros y su semilla, y no inventa un esquema: usa 
 | T2 | Panel comuna-día desde lo sintético y entrenamiento contra `firewatch-model/v1`, con métricas y línea base de climatología; artefacto con procedencia sintética y rechazo de registro/activación. | S3, S4, S6 | worker | `2308e55` |
 | T2c | Calibración de la probabilidad: la media predicha debe parecerse a la tasa observada, el Brier debe batir a climatología y los umbrales `medium`/`high` deben separar; el ranking no puede empeorar. | S4, S6 | worker | `59551f8` |
 | T3 | Documentación del frente: qué mide el sintético, qué no, y cómo se regenera. | S4, S6 | worker | `a658804` |
-| T4 | Reponer el artefacto del servicio de demostración, solo si el responsable lo pide. | S4, S5 | pendiente | pendiente |
+| T4 | Reponer el artefacto del servicio de demostración, solo si el responsable lo pide. | S4, S5 | worker | `d76b06d` |
 
 ## Log
 
@@ -57,6 +57,20 @@ Consecuencia: `V1-F-02`, `V1-F-12` y `V1-F-13` conservan su criterio literal y s
 - `backend/training/ANALYSIS-delivered-data.md`: §4 «The cascade» (`:513-529`) mide propiedad por propiedad qué archivo la satisface —solo la cobertura de estaciones responde `yes`— y `### What to ask for, in order` (`:531-548`) enumera cinco pedidos: registro de eventos por comuna CUT con fecha local; clima diario en todos los días, incluidos los sin incendio; unidad y período de agregación por variable más elevación por estación; flag de calidad por lectura con código documentado; CUT post-2018 en todas las filas y varias temporadas para un split temporal.
 - `odd/tasks/plan-produccion/aws-ml-delivery.md`: T9 (`:43`) es «Solicitar acceso al DOI y escribir a CONAF por el producto 2010–2025», bloqueada; `L5` (`:76`) mide la barrera: el DOI `10.71578/UXAUN5` es Dataverse real con 19 archivos por temporada, todos `"restricted": true`, y `GET /api/access/datafile/5234` devuelve 403 anónimo —**requiere cuenta, condiciones de uso y solicitud de acceso**—; el Geoportal expone la ficha `01d06ae3-122e-41fc-9512-1dd2b5067112` con contacto `jorge.faundez@conaf.cl` pero sin distribución, WFS ni descarga; el repositorio FONDEF (`github.com/cvidalmsu/FONDEF-IDEA-`) es abierto CC BY 4.0 pero solo cubre Maule 2018-09-03 → 2019-05-28 con 951 eventos, y sirve como plantilla de esquema, no como etiqueta.
 - `backend/training/tests/fixtures/meteo/PROVENANCE.md:23`: la meteorología que el paquete ya consume procede de Open-Meteo sobre el archivo ERA5, sin cuenta ni solicitud; el clima en días sin incendio es, por tanto, la mitad obtenible hoy, y la etiqueta real es el único bloqueo duro.
+
+**L10** — CI en rojo en el PR #185, y la lección es sobre el comando de verificación, no sobre el código. `TestPublisherPersistsAndReadsBackTheFixtureAssessment` falló en las 39 zonas con `publisher_integration_test.go:96: persisted risk level is "medio", want "alto"`. La prueba es de integración y **no se ejecuta con `go test ./...`**: necesita Postgres y RabbitMQ reales y se levanta con el perfil `test` de Compose. Por eso el worker y yo vimos verde: corrimos el conjunto que no la incluye.
+
+Corregida en `fd82421`, con barrido del resto de las pruebas de integración: se dejaron intactos los `LevelAlto` que son datos arbitrarios de `publishTestBatch`, el escenario `dry-windy` —cuyos valores no se tocaron y siguen dando 0,895— y el de simulación, que usa features fijas y no el fixture. Verificación con el comando del workflow sobre un proyecto Compose distinto: 17/17 paquetes ok.
+
+Regla que queda escrita para este frente: el comando que verifica es el del workflow, no el más cómodo. Un `go test ./...` verde no dice nada sobre las pruebas de integración.
+
+**L9** — T4 y T4b cerradas en `d76b06d`. El mecanismo: el montaje del artefacto en `backend/docker-compose.yml` acepta `${INFERENCE_MODEL_PATH:-fixture}`, así que el valor por defecto no cambia y la demo carga el artefacto entrenado sin versionar datos generados. Estado verificado por el orquestador: app en 200, `out_of_range` en 0, `cycle_complete` de 39 zonas, `source` y `cycle` en verde.
+
+**Dos descubrimientos que solo aparecieron al ejecutar.** (1) `temp_min` también estaba fuera de dominio: una sola lectura instantánea es máximo y mínimo del día, y su techo (22,9) es el más estrecho. (2) La tabla `readings` es *append-only* e idempotente por (zona, variable, instante): corregir valores en el lugar no hace nada, así que `SampleInstant` se movió a `2026-10-02T15:00Z` y la fecha visible de la demo se movió con él.
+
+**Dictamen sobre las nueve expectativas movidas.** Pasan de `LevelAlto` a `LevelMedio` porque fijan el valor de la muestra bajo el clasificador de reglas (`academic-rule-v1` da 0,485). No son un requisito de producto: el requisito es que la demo publique el nivel por el camino del artefacto, y eso se observa con probabilidad 0,1894 sobre el umbral alto 0,167131. La guarda del artefacto **no se ensanchó**.
+
+**Verificación independiente (ítem 5).** Siete puntos en `PASS`: Compose por defecto intacto, inferencia sirviendo `synthetic-provenance-rehearsal-v1`, `risk` publicando por el artefacto, sha256 y `data_hash` coincidentes con el informe, entradas dentro de las siete rangos con recomputación propia 0,189398, nueve expectativas honestas, y nada generado versionado. **Un `FAIL`**: §11.3 de `backend/docs/operations.md` tenía cuatro afirmaciones falsas —que el `risk` por defecto no lee el artefacto, el nombre de campo `source_id` en vez de `provider_id`, el rechazo por dominio situado al arrancar en vez de en predicción, y un `observed_at` que `batches` no tiene—. Las cuatro están corregidas contra el código que citan.
 
 **L8** — T3 cerrada en `a658804`: `backend/training/README.md` con la sección «The synthetic front», los tres módulos y el informe en la tabla de archivos, y los tres comandos copiados byte a byte del informe. Evidencia observada por el orquestador: los tres comandos del informe aparecen verbatim en el README (comprobación propia), `python -m pytest -q` en el paquete da `1 failed, 364 passed`, y `python -B odd/tools/check_md_links.py` sigue en `BROKEN: 17` sin entradas nuevas bajo `backend/training/`.
 
