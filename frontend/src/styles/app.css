@@ -374,6 +374,12 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 .level-medio { fill: var(--level-medium-fill); stroke: var(--canvas); }
 .level-alto { fill: var(--level-high-fill); stroke: var(--canvas); }
 .level-desconocido { fill: var(--level-unknown-fill); stroke: var(--canvas); }
+/* PM-12 — the vegetation classes share the commune boundary (F11): their own
+   `--veg-*-line` tones measured 1.22–1.32:1 against the plate they outline. */
+.environment-forestal-denso { fill: var(--veg-forestal-denso-fill); stroke: var(--canvas); }
+.environment-mixto-rural { fill: var(--veg-mixto-rural-fill); stroke: var(--canvas); }
+.environment-periurbano { fill: var(--veg-periurbano-fill); stroke: var(--canvas); }
+.environment-wui-alta { fill: var(--veg-wui-alta-fill); stroke: var(--canvas); }
 .zone-selected { stroke-width: 3; stroke: var(--accent); }
 /* The focus indicator of a map shape is the same 5 px dashed stroke the retired
    light page used, dark-adapted: the dark ink reads against every light risk fill,
@@ -390,6 +396,10 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 .swatch-alto { background: var(--level-high-fill); border-color: var(--level-high-line); }
 .swatch-desconocido { background: var(--level-unknown-fill); border-color: var(--level-unknown-line); }
 .swatch-neutral { background: var(--level-neutral-fill); border-color: var(--level-neutral-line); }
+.swatch-forestal-denso { background: var(--veg-forestal-denso-fill); border-color: var(--veg-forestal-denso-line); }
+.swatch-mixto-rural { background: var(--veg-mixto-rural-fill); border-color: var(--veg-mixto-rural-line); }
+.swatch-periurbano { background: var(--veg-periurbano-fill); border-color: var(--veg-periurbano-line); }
+.swatch-wui-alta { background: var(--veg-wui-alta-fill); border-color: var(--veg-wui-alta-line); }
 .map-legend-note { margin: 7px 0 0; color: var(--muted); font-size: 0.75rem; line-height: 1.55; }
 .map-source { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .map-source p { margin: 0 0 5px; color: var(--muted); font-size: 0.75rem; line-height: 1.55; }

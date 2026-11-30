@@ -204,7 +204,9 @@ test('the route paints the console with the measured roles, on the map surface (
       expect(contrast(token('canvas'), token('accent')), 'the stroke against the accent it replaces').toBeGreaterThanOrEqual(3);
       continue;
     }
-    if (rule.selector.includes('.zone-shape') && !rule.selector.includes('.map-insets')) {
+    // The inset islands use the same pairs since they are framed on their inhabited
+    // island; the card ring (`figure:has(...)`) stays the plain `--focus` outline.
+    if (rule.selector.includes('.zone-shape') && !rule.selector.includes('figure:has')) {
       expect(colour(declared.get('stroke')), `${rule.selector} inner colour`).toBe(token('ink'));
       expect(declared.get('filter'), `${rule.selector} halo`).toMatch(/drop-shadow\([^)]*var\(--canvas\)/);
       expect(contrast(token('ink'), token('canvas')), 'halo against the stroke and the ocean').toBeGreaterThanOrEqual(3);

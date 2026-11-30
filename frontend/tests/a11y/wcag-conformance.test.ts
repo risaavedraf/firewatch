@@ -654,6 +654,11 @@ const SERVED_STATES: ReadonlyArray<MapState> = [
   { level: 'alto', selector: '.level-alto' },
   { level: 'desconocido', selector: '.level-desconocido' },
   { level: 'neutral', selector: '.zone-neutral' },
+  // PM-12 — the four classes the vegetation layer paints the communes with.
+  { level: 'forestal-denso', selector: '.environment-forestal-denso' },
+  { level: 'mixto-rural', selector: '.environment-mixto-rural' },
+  { level: 'periurbano', selector: '.environment-periurbano' },
+  { level: 'wui-alta', selector: '.environment-wui-alta' },
 ];
 
 interface Sample {
@@ -745,7 +750,9 @@ test('every map zone state measures at least 3:1 against every map backdrop (SC 
   // 11 samples — five served states on both maps plus the reserved top severity —
   // against three backdrops, for a fill and an outline each. A shorter list means
   // the scan stopped reading a surface.
-  expect(SAMPLES.length * BACKDROPS.length).toBe(33);
+  // 19 samples since PM-12 — nine plate states on both maps plus the reserved top
+  // severity — against three backdrops.
+  expect(SAMPLES.length * BACKDROPS.length).toBe(57);
 
   const measured: string[] = [];
   for (const sample of SAMPLES) {
@@ -756,7 +763,7 @@ test('every map zone state measures at least 3:1 against every map backdrop (SC 
       measured.push(`${sample.what} ${sample.level} on ${surface}: fill ${plate.toFixed(2)}:1 · outline on its plate ${outline.toFixed(2)}:1`);
     }
   }
-  expect(measured.length).toBe(33);
+  expect(measured.length).toBe(57);
 
   const violations = measureSamples(SAMPLES, BACKDROPS);
   expect(

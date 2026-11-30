@@ -5,7 +5,7 @@
 
 ## Specs
 
-**S1 — Criterio de PM-05 (plan 16, textual).** «Dos o tres zonas se comparan en riesgo, variables e historial por una sola llamada; la prioridad se suma cuando exista PM-11 y la fila lo dice; la vista no ofrece un cuarto eje vacío.»
+**S1 — Criterio de PM-05 (plan 16, textual).** «Dos o tres zonas se comparan en riesgo, variables e historial por una sola llamada; el cuarto eje no se ofrece vacío: la vista no dibuja el eje de prioridad y explica por qué —la ruta de comparación no expone la prioridad; el servicio la calcula para los lotes que puede puntuar (`priority_status: ranked`) y deja `priority_score` nulo para los lotes que no puede puntuar (`insufficient`)—.»
 
 **S2 — Backend ya entregado.** `6790377` añade `GET /v1/risk/compare` con `zone_ids` (2–3 distintas, separadas por coma), `from`, `to`, `granularity ∈ {hour,day,week}`; devuelve `{from,to,granularity,zones:[{zone_id,assessment|null,history:[bucket]}]}` conservando el orden pedido. Límites: 48 h para `hour`, 31 días para `day`/`week`; `[from,to)` sobre `requested_at`; errores `invalid_comparison_query`/`invalid_zone`; viewer/admin. No se modifica el backend ni el contrato; si la página descubre una discrepancia, se detiene y la reporta.
 
@@ -14,7 +14,7 @@
 - Selector de granularidad `hour`/`day`/`week`; la ventana es la del tope del endpoint (48 h/31 d) y se declara en texto; no se interpolan buckets ni se rellenan huecos.
 - Por zona: nivel de riesgo, variables/factores que el `assessment` traiga, e historial de intervalos con `bucket_start`, nivel, lote y marca sintética. Si `assessment` es `null`, se dice «sin evaluación publicada», no se inventa un nivel.
 - Estados: sin sesión, cargando, menos de 2 zonas, vacío real, error de transporte y éxito. Un fallo no rompe el resto de la aplicación.
-- **Sin prioridad**: PM-11 solo tiene un demo sintético sin pesos aceptados, así que no se ofrece un cuarto eje vacío. La vista dice por escrito que la prioridad llega cuando PM-11 tenga pesos aceptados.
+- **Sin prioridad**: no se ofrece un cuarto eje vacío porque la ruta de comparación no expone la prioridad; el servicio la calcula para los lotes que puede puntuar (`priority_status: ranked`) y deja `priority_score` nulo para los lotes que no puede puntuar (`insufficient`). La vista no dibuja el eje y explica por qué por escrito.
 - Accesibilidad: selección etiquetada, tablas/listas semánticas, foco visible, texto además de color.
 
 **S4 — Contrato de la página.** La llamada se hace una sola vez por comparación (no una por zona); el cliente valida 2–3 zonas distintas antes de leer, rechaza un cuerpo inválido y un eco de otra ventana/granularidad/zonas. No se toca `HistoryView`, el CSV ni el panel ejecutivo.

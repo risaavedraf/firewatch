@@ -156,7 +156,11 @@
 
 #overview .map-3d .level-bajo,
 #overview .map-3d .level-medio,
-#overview .map-3d .level-alto {
+#overview .map-3d .level-alto,
+#overview .map-3d .environment-forestal-denso,
+#overview .map-3d .environment-mixto-rural,
+#overview .map-3d .environment-periurbano,
+#overview .map-3d .environment-wui-alta {
   fill-opacity: 0.84;
 }
 
@@ -194,30 +198,25 @@
   filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
 }
 
-/* Los insulares no tocan ninguna placa: se dibujan solos sobre la tarjeta oscura, y a
-   390 px miden menos de un píxel. Un trazo oscuro los borraba; el trazo `--focus`
-   mide ~9:1 contra esa tarjeta y es el que conservan (V1-D-04, medido a 390 px). */
-/* Los insulares no limitan con ninguna comuna, así que no llevan el borde oscuro
-   entre comunas (F11): sobre islas de menos de un píxel ese borde las borraba. Su
-   contorno es el propio relleno del nivel, ancho, para que cada isla se lea al menos
-   como un punto del color de su nivel; la placa mide ≥ 3:1 contra el fondo del
-   insular (T9). */
-#overview .map-3d .map-insets .zone-shape { stroke-width: 4; }
-#overview .map-3d .map-insets .zone-neutral { stroke: var(--level-neutral-fill); }
-#overview .map-3d .map-insets .level-bajo { stroke: var(--level-low-fill); }
-#overview .map-3d .map-insets .level-medio { stroke: var(--level-medium-fill); }
-#overview .map-3d .map-insets .level-alto { stroke: var(--level-high-fill); }
-#overview .map-3d .map-insets .level-desconocido { stroke: var(--level-unknown-fill); }
-
+/* Los insulares encuadran su isla habitada, así que la isla ya no es un punto: su
+   foco es el mismo par de dos colores que el de las comunas (trazo `--ink`, halo
+   `--canvas`), y la seleccionada el par inverso. Con un solo trazo `--focus` medía
+   1.9–2.8:1 sobre la placa (V1-D-04, tercera pasada). Va con más especificidad que el
+   contorno del nivel de los insulares, que si no lo pisaría. */
 #overview .map-3d .map-insets .zone-shape:focus-visible {
-  stroke: var(--focus);
-  stroke-dasharray: 7 3;
-  filter: none;
+  stroke: var(--ink);
+  stroke-width: 3.5;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 1.5px var(--canvas)) drop-shadow(0 0 1.5px var(--canvas));
+}
+#overview .map-3d .map-insets .zone-shape.zone-selected:focus-visible {
+  stroke: var(--canvas);
+  filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
 }
 
-/* A 390 px las islas quedan por debajo de un píxel y no se pintan, con o sin trazo: el
-   foco de un insular se marca también en su tarjeta, que lleva el nombre de la
-   comuna. El anillo va hacia dentro porque el contenedor de insulares recorta. */
+/* El foco de un insular se marca también en su tarjeta, que lleva el nombre de la
+   comuna: el lector ve qué recuadro está enfocado aunque la isla quede en un borde.
+   El anillo va hacia dentro porque el contenedor de insulares recorta. */
 #overview .map-3d .map-insets figure:has(.zone-shape:focus-visible) {
   outline: 3px solid var(--focus);
   outline-offset: -3px;
@@ -737,3 +736,31 @@
   outline-offset: 2px;
 }
 #overview .aerial-rail:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* PM-12 — the vegetation layer's key, over the map while the layer is on. It is the
+   same glass plate the attribution uses, so the provenance travels with the colours. */
+#overview .map-3d-vegetation-key {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  z-index: 4;
+  max-width: min(280px, 46%);
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: rgb(8 21 32 / 88%);
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+#overview .map-3d-vegetation-key strong { display: block; font-size: 0.8125rem; }
+#overview .map-3d-vegetation-key ul { display: grid; gap: 3px; margin: 6px 0; padding: 0; list-style: none; }
+#overview .map-3d-vegetation-key li { display: flex; align-items: center; gap: 6px; }
+#overview .map-3d-vegetation-key .map-3d-vegetation-note { display: block; color: var(--muted); }
+
+/* At phone width the key would cover the map: it becomes a block right under it. It
+   sits after the base rule on purpose, so the override wins at equal specificity. */
+@media (max-width: 720px) {
+  #overview .map-3d-vegetation-key { position: static; max-width: none; margin: 8px 0 0; }
+}
