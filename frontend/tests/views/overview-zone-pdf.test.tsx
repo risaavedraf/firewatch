@@ -270,7 +270,7 @@ test('saves a real PDF of the selected zone without issuing a request (PM-14)', 
   expect(saved.text).toContain('Cómo lo calculó la regla');
   expect(saved.text).toContain('Recomendaciones preventivas');
   // The commune polygon travels as vector geometry, not as a placeholder.
-  expect(saved.text).toContain('Trazado vectorial del polígono servido por /v1/risk/zones');
+  expect(saved.text).toContain('Trazado vectorial del polígono que sirve el catálogo de comunas');
 
   // The ficha is composed locally: no read, no write, no action.
   expect(fetchStub.calls.length).toBe(before);

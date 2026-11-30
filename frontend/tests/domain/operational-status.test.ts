@@ -155,7 +155,7 @@ describe('the operational verdict', () => {
     );
 
     expect(verdict.state).toBe('blocked');
-    expect(verdict.limitations).toContain('gateway sin respuesta');
+    expect(verdict.limitations).toContain('API sin respuesta');
   });
 
   test('an unconsulted input is named, never treated as healthy', () => {
@@ -167,7 +167,7 @@ describe('the operational verdict', () => {
     expect(verdict.limitations).toEqual([
       'servicio de riesgo sin consultar',
       'servicio de trabajos sin consultar',
-      'gateway sin consultar',
+      'API sin consultar',
       'regla activa sin consultar',
       'procedencia sin consultar',
       'la entrada no se declara como real ni sintética',

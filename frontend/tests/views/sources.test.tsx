@@ -347,9 +347,11 @@ test('a service is verified only when its own snapshot earns it, and the gateway
 
   expect(text('pipeline-risk')).toMatch(/verificado/i);
   expect(text('pipeline-jobs')).toMatch(/verificado/i);
-  expect(text('pipeline-status')).toMatch(/no participa de esta verificación/i);
-  expect(text('pipeline-gateway')).toMatch(/204/);
-  expect(text('pipeline-gateway')).toMatch(/no acredita el pipeline/i);
+  expect(text('pipeline-status')).toMatch(/no forma parte de esta verificación/i);
+  // Review 2026-11-29: the probe is stated in product words, without the code or "gateway".
+  expect(text('pipeline-gateway')).toMatch(/La API respondió/);
+  expect(text('pipeline-gateway')).not.toMatch(/gateway|\b204\b/i);
+  expect(text('pipeline-gateway')).toMatch(/no acredita que el procesamiento esté al día/i);
 });
 
 test('a stale snapshot is unknown, never reported as verified', async () => {
@@ -556,7 +558,7 @@ test('registry rows never verify, even when a row looks activated (PM-16)', asyn
   expect(text('operational-rule')).not.toContain('academic-rule-v1');
   expect(text('operational-rule-evidence')).not.toContain('academic-rule-v1');
   expect(text('operational-rule-evidence')).not.toContain(RULE_HASH);
-  expect(text('operational-rule-evidence')).toMatch(/no publica el objeto/i);
+  expect(text('operational-rule-evidence')).toMatch(/no informó cuál es la regla vigente/i);
 });
 
 test('a hostile effective rule with a non-canonical hash shows no identity (PM-16)', async () => {
@@ -570,7 +572,8 @@ test('a hostile effective rule with a non-canonical hash shows no identity (PM-1
   await waitFor(() => expect(text('operational-rule')).toBe('No verificable'));
 
   expect(text('operational-rule-hash')).toBe('No acreditado');
-  expect(text('operational-rule-evidence')).toMatch(/SHA-256/i);
+  expect(text('operational-rule-evidence')).toMatch(/huella de configuración no es válida/i);
+  expect(text('operational-rule-evidence')).not.toMatch(/SHA-256|params_hash/i);
   expect(text('operational-rule-evidence')).not.toContain(RULE_HASH);
   expect(document.getElementById('sources')?.textContent ?? '').not.toContain(RULE_HASH.toUpperCase());
 });
@@ -617,7 +620,7 @@ test('a denied registry read is named as a permission and never as a model (PM-1
   await waitFor(() => expect(text('operational-rule')).toBe('No verificable'));
 
   expect(text('operational-rule-hash')).toBe('No acreditado');
-  expect(text('operational-rule-evidence')).toContain('403');
+  expect(text('operational-rule-evidence')).not.toMatch(/\b403\b/);
   expect(text('operational-rule-evidence')).toMatch(/permiso/i);
 });
 
@@ -636,11 +639,12 @@ test('a failed gateway probe is its own evidence and cannot green the pipeline (
   await flush();
 
   answerReads(fetchStub, { gatewayStatus: 503 });
-  await waitFor(() => expect(text('pipeline-status')).toMatch(/ambos servicios reportan ready/i));
+  await waitFor(() => expect(text('pipeline-status')).toMatch(/ambos servicios informan que están listos/i));
 
   expect(text('pipeline-badge')).toBe('VERIFICADO');
-  expect(text('pipeline-gateway')).toContain('503');
-  expect(text('pipeline-gateway')).toMatch(/no acredita el pipeline/i);
+  expect(text('pipeline-gateway')).toMatch(/La API no respondió/);
+  expect(text('pipeline-gateway')).not.toContain('503');
+  expect(text('pipeline-gateway')).toMatch(/no acredita que el procesamiento esté al día/i);
   // The explicit verdict does not ignore a probe that did not answer.
   expect(text('operational-verdict-badge')).toBe('NO ACREDITA');
 });
@@ -673,7 +677,7 @@ test('overlapping shell and sources gateway probes both settle on a healthy gate
 
   // The cycle paints from the first round instead of discarding the whole read.
   await waitFor(() => expect(text('sources-badge')).toBe('PUBLICADA'));
-  expect(text('pipeline-gateway')).toContain('204');
+  expect(text('pipeline-gateway')).toMatch(/La API respondió/);
   expect(fetchStub.callsFor(RISK_STATUS_URL)).toHaveLength(1);
 
   // S8.3 — a healthy probe is not news: the shell paints no permanent availability

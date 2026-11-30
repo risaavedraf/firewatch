@@ -109,7 +109,9 @@ describe('service readiness', () => {
     expect(mixed.verified).toBe(false);
     expect(mixed.status).toMatch(/servicio de riesgo verificado/);
     expect(mixed.status).toMatch(/servicio de trabajos no autorizado para comprobar/);
-    expect(mixed.status).toMatch(/Gateway/);
+    // The API's front door is named in product words and never accredits this state.
+    expect(mixed.status).toMatch(/Que la API responda no acredita este estado/);
+    expect(mixed.status).not.toMatch(/gateway/i);
   });
 });
 
@@ -206,16 +208,19 @@ describe('the gateway availability probe', () => {
     const decision = evaluateGatewayProbe({ ok: true });
 
     expect(decision.answered).toBe(true);
-    expect(decision.label).toMatch(/204/);
-    expect(decision.label).toMatch(/no acredita el pipeline/i);
+    expect(decision.label).toMatch(/La API respondió/);
+    expect(decision.label).toMatch(/no acredita que el procesamiento esté al día/i);
+    // Review 2026-11-29: no wire vocabulary on the reader's screen.
+    expect(decision.label).not.toMatch(/gateway|\b204\b|health\/ready/i);
   });
 
-  test('a failed probe names the HTTP status it observed', () => {
+  test('a failed probe states that the API did not answer, without a status code', () => {
     const decision = evaluateGatewayProbe({ ok: false, status: 502 });
 
     expect(decision.answered).toBe(false);
-    expect(decision.label).toContain('502');
-    expect(decision.label).toMatch(/no acredita el pipeline/i);
+    expect(decision.label).toMatch(/La API no respondió/);
+    expect(decision.label).not.toContain('502');
+    expect(decision.label).toMatch(/no acredita que el procesamiento esté al día/i);
     expect(decision.label).not.toMatch(/ca[ií]do|down/i);
   });
 

@@ -65,6 +65,7 @@ import {
 } from '../core/api';
 import { timing } from '../config';
 import { isSessionExpired, type SessionState } from '../core/session';
+import { factorLabel, readerDateTime } from '../domain/reader-copy';
 import {
   batchProvenance,
   computeFactorBars,
@@ -100,7 +101,7 @@ import type { RiskBatch, VegetationCatalogue, ZoneCollection, ZoneFeature } from
 // Copy reproduced from the retired page. The operational-validity label and the
 // synthetic-input notice are deliberately separate: a `published_at` timestamp
 // is not observation freshness, and only the first one may say "Vigente".
-const DEMO_ORIGIN = 'Sintético · Synthetic';
+const DEMO_ORIGIN = 'Sintético';
 const DISCREPANT_ORIGIN = 'Procedencia discrepante con este entorno sintético';
 // The synthetic notice is the catalogue's own constant: the recommendation panel
 // marks the same batch with the same literal, so the two can never drift.
@@ -299,9 +300,12 @@ interface FactorRow {
 function factorRowText(bar: FactorBar): string {
   const { factor } = bar;
   if (factor.known !== true) {
-    return `${factor.name}: ${NO_READING}${isNonEmpty(factor.note) ? ` · ${factor.note}` : ''}`;
+    return `${factorLabel(factor.name)}: ${NO_READING}${isNonEmpty(factor.note) ? ` · ${factor.note}` : ''}`;
   }
-  return `${factor.name}: ${factor.value} · contribución ${contributionText(factor.contribution)} · ${factor.note}`;
+  // The note is appended only when there is one: an empty note used to leave a
+  // dangling "·" at the end of every row.
+  const note = isNonEmpty(factor.note) ? ` · ${factor.note}` : '';
+  return `${factorLabel(factor.name)}: ${factor.value} · contribución ${contributionText(factor.contribution)}${note}`;
 }
 
 // S11.5 — la contribución es una fracción de la regla y se lee con dos decimales
@@ -337,7 +341,7 @@ function overviewFactorRows(bars: FactorBar[]): FactorRow[] {
   const rows = CANONICAL_FACTORS.map((name): FactorRow => {
     const bar = canonical.get(name);
     return bar === undefined
-      ? { key: `canonical-${name}`, text: `${name}: ${NO_READING} · ${NOT_INFORMED_BY_BATCH}`, widthPercent: null }
+      ? { key: `canonical-${name}`, text: `${factorLabel(name)}: ${NO_READING} · ${NOT_INFORMED_BY_BATCH}`, widthPercent: null }
       : factorRow(bar, `canonical-${name}`);
   });
   return [...rows, ...extras];
@@ -544,7 +548,11 @@ function evaluationCopy(batchData: RiskBatch | null): EvaluationCopy {
   const provenance = batchProvenance(batchData);
   if (!provenance.reported) return { mode: 'no informada', actor: 'no informado' };
   if (provenance.trigger === 'manual') return { mode: 'manual', actor: provenance.actor };
-  return { mode: 'programado', actor: 'nadie: la generó el ciclo automático' };
+  // `scheduler` covers both the automatic cycle and every batch delivered through
+  // the job queue — including the one «Solicitar datos» asks for, whose requester the
+  // service does not record. "Nadie: la generó el ciclo automático" was false for
+  // those, so the actor states only what the service knows.
+  return { mode: 'programado', actor: 'sin operador registrado por el servicio' };
 }
 
 // S11.4 — la solicitud que la ficha puede disparar, con sus desenlaces separados:
@@ -1175,10 +1183,11 @@ export function OverviewView() {
   };
 
   const originText = batchData === null ? 'Sin consultar' : batchData.demo === true ? DEMO_ORIGIN : DISCREPANT_ORIGIN;
+  // The service's own notice is required (its absence is stated), but it is written
+  // in English for API clients: the page states the same fact in its own words
+  // instead of printing it next to the Spanish one.
   const noticeText =
-    batchData === null
-      ? SYNTHETIC_NOTICE
-      : `${SYNTHETIC_NOTICE} ${isNonEmpty(batchData.notice) ? batchData.notice : MISSING_NOTICE}`;
+    batchData === null || isNonEmpty(batchData.notice) ? SYNTHETIC_NOTICE : `${SYNTHETIC_NOTICE} ${MISSING_NOTICE}`;
   const rationaleText =
     batchData === null
       ? 'Sin consultar'
@@ -1197,6 +1206,8 @@ export function OverviewView() {
         : 'Política ausente o inválida';
   // After a batch settles, a field the service omitted is labelled in place.
   const batchField = (value: string | undefined): string => (batchData === null ? 'Sin consultar' : orUninformed(value));
+  const batchTime = (value: string | undefined): string =>
+    batchData === null ? 'Sin consultar' : value === undefined || value === '' ? 'No informado' : readerDateTime(value);
 
   // T13 — the active model version and its `synthetic` mark. The mark is shown
   // only when the registry declares it: an undeclared mark is its own state, and
@@ -1272,7 +1283,7 @@ export function OverviewView() {
             </span>
             <div>
               <strong id="risk-level">{risk.level}</strong>
-              <small>Clasificación informada por el backend</small>
+              <small>Clasificación informada por el servicio</small>
             </div>
           </div>
           <DataList
@@ -1289,7 +1300,7 @@ export function OverviewView() {
                 publicación, sin reformatear y sin sustituirla por la del navegador;
                 el modo y el actor salen del par que el lote ya trae.
               */
-              { label: 'Publicado', value: <span id="batch-published">{batchField(batchData?.published_at)}</span> },
+              { label: 'Publicado', value: <span id="batch-published">{batchTime(batchData?.published_at)}</span> },
               { label: 'Evaluación', value: <span id="batch-evaluation-mode">{evaluation.mode}</span> },
               { label: 'Evaluada por', value: <span id="batch-evaluated-by">{evaluation.actor}</span> },
             ]}
@@ -1356,7 +1367,7 @@ export function OverviewView() {
           <p id="risk-policy">{policyText}</p>
           {/*
             V1-P-02 / PM-11 — la prioridad regional. Es la única parte de la ficha
-            que no proviene del clasificador: la calcula el backend sobre el lote
+            que no proviene del clasificador: la calcula el servicio sobre el lote
             publicado, con la tabla ponderada ratificada, y aquí solo se muestra.
           */}
           <h4>Prioridad regional</h4>
@@ -1404,7 +1415,7 @@ export function OverviewView() {
             items={[
               { label: 'Estado del dato', value: <span id="data-status">{batchField(batchData?.data_status)}</span> },
               { label: 'Versión', value: <span id="model-version">{batchField(batchData?.model_version)}</span> },
-              { label: 'Vigencia hasta', value: <span id="valid-until">{batchField(batchData?.valid_until)}</span> },
+              { label: 'Vigencia hasta', value: <span id="valid-until">{batchTime(batchData?.valid_until)}</span> },
               { label: 'Identificador', value: <span id="batch-id">{batchField(batchData?.id)}</span> },
             ]}
           />
@@ -1565,8 +1576,8 @@ export function OverviewView() {
                 {currentExplain.result.factors.map((factor) => (
                   <li key={factor.name}>
                     {factor.known
-                      ? `${factor.name}: ${factor.value} · contribución ${contributionText(factor.contribution)}`
-                      : `${factor.name}: ${NO_READING}`}
+                      ? `${factorLabel(factor.name)}: ${factor.value} · contribución ${contributionText(factor.contribution)}`
+                      : `${factorLabel(factor.name)}: ${NO_READING}`}
                   </li>
                 ))}
               </ul>

@@ -153,7 +153,7 @@ describe('factor composition', () => {
     ]);
     // Only the absent reading is named: a zero contribution was read, it simply
     // does not participate.
-    expect(noticeText(plan, 'sin-lectura')).toBe('Sin lectura: cobertura_vegetal.');
+    expect(noticeText(plan, 'sin-lectura')).toBe('Sin lectura: Cobertura vegetal.');
   });
 
   test('takes at most two factor items when all five variables contribute', () => {
@@ -205,7 +205,7 @@ describe('factor composition', () => {
     expect(texts(plan)).not.toContain(RECOMMENDATION_TEXTS['R-07']);
     expect(texts(plan)).not.toContain(RECOMMENDATION_TEXTS['R-08']);
     expect(noticeText(plan, 'sin-lectura')).toBe(
-      'Sin lectura: humedad_relativa, incendios_historicos.',
+      'Sin lectura: Humedad relativa, Incendios históricos.',
     );
   });
 
@@ -231,7 +231,7 @@ describe('factor composition', () => {
     );
 
     expect(noticeText(plan, 'sin-lectura')).toBe(
-      'Sin lectura: temperatura, humedad_relativa, viento, cobertura_vegetal.',
+      'Sin lectura: Temperatura, Humedad relativa, Viento, Cobertura vegetal.',
     );
   });
 
@@ -249,7 +249,7 @@ describe('factor composition', () => {
     // entry is not a reading either.
     expect(ids(plan)).toEqual(['R-06', 'R-01', 'R-02']);
     expect(noticeText(plan, 'sin-lectura')).toBe(
-      'Sin lectura: humedad_relativa, viento, cobertura_vegetal, incendios_historicos.',
+      'Sin lectura: Humedad relativa, Viento, Cobertura vegetal, Incendios históricos.',
     );
   });
 });

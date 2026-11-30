@@ -151,7 +151,9 @@ test('an analista token is a token fact the pages read without verifying the sig
   render(<ObservationsView />);
   // The role only decides affordances; no page claims it granted a permission.
   const note = document.getElementById('observation-role-note')?.textContent ?? '';
-  expect(note).toMatch(/no se verifica aquí/i);
+  // The page still says it reads the role without verifying it, now without "token".
+  expect(note).toMatch(/lee tu rol sin verificarlo/i);
+  expect(note).not.toMatch(/token/i);
   expect(note).toMatch(/servidor/i);
   act(() => {
     resetSession();

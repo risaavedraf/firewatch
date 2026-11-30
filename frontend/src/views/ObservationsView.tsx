@@ -82,7 +82,7 @@ function failureMessage(failure: Failure, action: string): string {
       break;
   }
   if (failure.kind === 'forbidden') {
-    return `La API denegó el permiso para ${action} (${detail}). El servidor decide los permisos; solicita acceso a un administrador.`;
+    return `No tienes permiso para ${action}. El servidor decide los permisos; solicita acceso a un administrador.${failure.requestId !== undefined ? ` Referencia: ${failure.requestId}.` : ''}`;
   }
   if (failure.kind === 'unauthorized') {
     // S5.4 — the expired flow states the outcome, never the internal refusal.
@@ -158,7 +158,7 @@ function listFromOutcome(outcome: Outcome<Observation[]>, filterType: string): L
     return {
       phase: 'read',
       badge: 'LEÍDO',
-      message: `Observaciones devueltas por /v1/prevention/observations (${outcome.data.length})${filter}.`,
+      message: `Observaciones registradas en el servicio (${outcome.data.length})${filter}.`,
       observations: outcome.data,
     };
   }
@@ -389,16 +389,16 @@ export function ObservationsView() {
   const roleNote = !signedIn
     ? 'Conecta una sesión para registrar observaciones: la página no concede permisos.'
     : tactical
-      ? 'Tu token declara el rol analista o admin, así que esta página ofrece el registro y la adopción de observaciones, que son operación táctica. La firma del token no se verifica aquí: el servidor fija el autor desde el token verificado y decide cada permiso; su respuesta se muestra tal cual.'
+      ? 'Tu cuenta tiene el rol analista o admin, así que esta página ofrece el registro y la adopción de observaciones, que son operación táctica. Esta página lee tu rol sin verificarlo: el servidor, que sí lo verifica, registra cada observación a nombre de tu cuenta y decide cada permiso; su respuesta se muestra tal cual.'
       : session.roles === null
-        ? 'Tu token no declara un rol utilizable, así que el registro queda deshabilitado. Puedes leer las observaciones; el servidor sigue siendo la única autoridad y su negativa se mostraría tal cual.'
-        : 'Tu token declara el rol viewer, así que esta página queda en modo lectura: registrar y adoptar observaciones requiere el rol analista o admin. La página no concede permisos; el servidor decide cada uno y su negativa se mostraría tal cual.';
+        ? 'Tu cuenta no tiene un rol asignado, así que el registro queda deshabilitado. Puedes leer las observaciones; el servidor sigue siendo la única autoridad y su negativa se mostraría tal cual.'
+        : 'Tu cuenta tiene el rol viewer, así que esta página queda en modo lectura: registrar y adoptar observaciones requiere el rol analista o admin. La página no concede permisos; el servidor decide cada uno y su negativa se mostraría tal cual.';
 
   return (
     <section className="view" id="observations" data-view="observations" aria-labelledby="observations-title">
       <div className="intro-row">
         <div>
-          <p className="eyebrow">PREVENCIÓN · PM-09</p>
+          <p className="eyebrow">PREVENCIÓN · TERRENO</p>
           <h2 id="observations-title">Observaciones de campo</h2>
         </div>
         <span className="neutral-tag" id="observations-badge">
@@ -407,7 +407,7 @@ export function ObservationsView() {
       </div>
       <p className="subheading" id="observations-lede">
         Una observación exige zona, tipo, fecha y descripción. El tipo sale de un catálogo cerrado, la zona del
-        catálogo real del servicio y el autor lo toma el servidor del token verificado: el cliente no lo envía.
+        catálogo real del servicio y el autor es tu cuenta: lo registra el servidor, no un campo de este formulario.
       </p>
       <p
         id="observations-status"
@@ -521,8 +521,8 @@ export function ObservationsView() {
 
             <div className="author-note" id="observation-author-note">
               <p>
-                <strong>AUTOR</strong> Lo toma el servidor del token verificado y el cliente no lo envía. La
-                observación queda atribuida a la sesión conectada, no a un nombre escrito aquí.
+                <strong>AUTOR</strong> Lo registra el servidor a partir de tu cuenta; esta página no lo envía. La
+                observación queda atribuida a tu sesión, no a un nombre escrito aquí.
               </p>
             </div>
 
@@ -584,7 +584,7 @@ export function ObservationsView() {
           </div>
 
           <p className="panel-note" id="observation-list-note">
-            La lista se lee de <code>/v1/prevention/observations</code>, más reciente primero. El filtro es una
+            La lista son las observaciones registradas en el servicio, más reciente primero. El filtro es una
             consulta al servicio, no un filtro local, y la atribución de cada fila es la que guardó el servidor. La
             asociación con un trabajo preventivo la registra el rol analista o admin y el servicio la devuelve en cada lectura.
           </p>

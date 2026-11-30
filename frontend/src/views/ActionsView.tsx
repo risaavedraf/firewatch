@@ -286,7 +286,9 @@ function failureMessage(failure: Failure, action: string): string {
       break;
   }
   if (failure.kind === 'forbidden') {
-    return `La API denegó el permiso para ${action} (${detail}). Solicita acceso a un administrador.`;
+    // A denied permission names the action and the way out; the status code is not
+    // the reader's (review 2026-11-29: 401/403 never reach the screen).
+    return `No tienes permiso para ${action}. Solicita acceso a un administrador.${failure.requestId !== undefined ? ` Referencia: ${failure.requestId}.` : ''}`;
   }
   if (failure.kind === 'unauthorized') {
     // S5.4 — the expired flow states the outcome, never the internal refusal.

@@ -696,7 +696,7 @@ export function SourcesView() {
                 <dd id="operational-rule">{ruleVersion}</dd>
               </div>
               <div>
-                <dt>Hash de parámetros</dt>
+                <dt>Huella de la configuración</dt>
                 <dd id="operational-rule-hash">{ruleHash}</dd>
               </div>
               <div>

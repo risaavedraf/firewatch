@@ -14,6 +14,7 @@ import { idleCopy } from '../../src/app/sessionCopy';
 import { clearZoneState, getSelectedZone, getSelectedZoneLabel, getZoneLevels, reportJobProgress } from '../../src/app/store';
 import { completeLogin, getAccessToken, getSessionSnapshot, isSessionExpired, resetSession } from '../../src/core/session';
 import type { RiskBatch, ZoneCollection, ZoneFeature, ZoneLandCover, ZonePriority } from '../../src/types/api';
+import { factorLabel, readerDateTime } from '../../src/domain/reader-copy';
 import { OverviewView } from '../../src/views/OverviewView';
 import { createFetchStub, createStorageStub, flush, jwt } from '../core/harness';
 
@@ -615,7 +616,7 @@ test('synthetic warning independent of notice; unknown factor never displays zer
   // The unknown entry is found by name, not by position: the row list names the
   // five canonical inputs in a fixed order (PM-02).
   const unknownViento = Array.from(element('risk-factors').children).find((row) =>
-    (row.textContent ?? '').startsWith('viento:'),
+    (row.textContent ?? '').startsWith('Viento:'),
   );
   expect(unknownViento).toBeDefined();
   expect(unknownViento?.textContent).not.toMatch(/0/);
@@ -658,7 +659,7 @@ test('factor bars use the real contribution and a factor without data draws no b
   const items = Array.from(element('risk-factors').children);
   expect(items).toHaveLength(6);
   const rowOf = (name: string): Element => {
-    const matches = items.filter((item) => (item.textContent ?? '').startsWith(`${name}:`));
+    const matches = items.filter((item) => (item.textContent ?? '').startsWith(`${factorLabel(name)}:`));
     expect(matches, `row ${name}`).toHaveLength(1);
     return matches[0];
   };
@@ -695,12 +696,13 @@ test('the factor list names the five canonical inputs, states every missing read
   const rows = Array.from(element('risk-factors').children);
   expect(rows).toHaveLength(5);
   const names = rows.map((row) => (row.textContent ?? '').split(':')[0]);
+  // Review 2026-11-29: the five inputs in the reader's words, never the wire keys.
   expect(names).toEqual([
-    'temperatura',
-    'humedad_relativa',
-    'viento',
-    'cobertura_vegetal',
-    'incendios_historicos',
+    'Temperatura',
+    'Humedad relativa',
+    'Viento',
+    'Cobertura vegetal',
+    'Incendios históricos',
   ]);
 
   // D-D: the note names the label and denies causality and forecast in the same
@@ -710,7 +712,7 @@ test('the factor list names the five canonical inputs, states every missing read
   expect(ruleNote.textContent).toMatch(/no es una causa del incendio ni un pronóstico/);
   expect(ruleNote.textContent).not.toMatch(/por qué se quemaría|predicción/);
   const rowOf = (name: string): Element => {
-    const matches = rows.filter((row) => (row.textContent ?? '').startsWith(`${name}:`));
+    const matches = rows.filter((row) => (row.textContent ?? '').startsWith(`${factorLabel(name)}:`));
     expect(matches, `row ${name}`).toHaveLength(1);
     return matches[0];
   };
@@ -720,13 +722,13 @@ test('the factor list names the five canonical inputs, states every missing read
   };
 
   // Measured inputs keep their actual value, contribution, note and bar.
-  expect(rowOf('temperatura').textContent).toContain('temperatura: 31');
+  expect(rowOf('temperatura').textContent).toContain('Temperatura: 31');
   expect(rowOf('temperatura').textContent).toContain('contribución 0.4');
   expect(rowOf('temperatura').textContent).toContain('máxima del día');
   expect(widthOf('temperatura')).toBe('100%');
-  expect(rowOf('cobertura_vegetal').textContent).toContain('cobertura_vegetal: 62');
+  expect(rowOf('cobertura_vegetal').textContent).toContain('Cobertura vegetal: 62');
   expect(widthOf('cobertura_vegetal')).toBe('50%');
-  expect(rowOf('incendios_historicos').textContent).toContain('incendios_historicos: 4');
+  expect(rowOf('incendios_historicos').textContent).toContain('Incendios históricos: 4');
   expect(widthOf('incendios_historicos')).toBe('25%');
 
   // Explicitly unknown: a readable status and the service's own note, never the
@@ -744,7 +746,7 @@ test('the factor list names the five canonical inputs, states every missing read
   expect(absent.textContent).toMatch(/sin lectura/);
   expect(absent.textContent).not.toMatch(/\d/);
   expect(absent.querySelector('.factor-track')).toBeNull();
-  expect(screen.getByText(/^viento: sin lectura/)).toBeInTheDocument();
+  expect(screen.getByText(/^Viento: sin lectura/)).toBeInTheDocument();
 
   // A batch with no usable factor entry stays explicitly unavailable: the only
   // list entry is the pre-existing omission notice, never a fabricated canonical
@@ -1222,7 +1224,7 @@ test('the zone card suggests from the catalogue with exact text, source and limi
   ]);
 
   const notices = listTexts('recommendation-notices').join(' ');
-  expect(notices).toMatch(/Sin lectura: cobertura_vegetal\./);
+  expect(notices).toMatch(/Sin lectura: Cobertura vegetal\./);
   expect(notices).toMatch(/no son una alerta oficial, ni una clasificación oficial de riesgo, ni una orden/i);
   expect(notices).toMatch(/autoridad/i);
 
@@ -2072,7 +2074,7 @@ test('the zone detail states the land cover the batch carried (V1-P-01 / PM-12)'
   // The rule is untouched: `cobertura_vegetal` is still the batch's scalar factor
   // and no land-cover value leaked into the factor list.
   const factors = document.getElementById('risk-factors')?.textContent ?? '';
-  expect(factors).toMatch(/cobertura_vegetal: 62/);
+  expect(factors).toMatch(/Cobertura vegetal: 62/);
   expect(factors).not.toMatch(/wui_alta|forestal_denso|sintetico_seed/i);
 });
 
@@ -2165,8 +2167,8 @@ test('the assistant asks only on explicit submission and renders the verified an
   // All five canonical variables are cited, and the unmeasured ones carry no figure.
   const cited = listTexts('assistant-factors');
   expect(cited).toHaveLength(5);
-  expect(cited[0]).toContain('temperatura: 30');
-  expect(cited[1]).toMatch(/humedad_relativa: sin lectura/);
+  expect(cited[0]).toContain('Temperatura: 30');
+  expect(cited[1]).toMatch(/Humedad relativa: sin lectura/);
   // A verified answer carries no rejection block at all.
   expect(document.getElementById('assistant-rejected')).toBeNull();
 });
@@ -2283,7 +2285,9 @@ test('hacer clic en una comuna abre su ficha con nombre, nivel y hora (S11.2)', 
   // the batch behind it, never the previous selection's reading.
   expect(textOf('zone-name')).toBe('Casablanca');
   expect(textOf('risk-level')).toBe('ALTO');
-  expect(textOf('batch-published')).toBe(published);
+  // Review 2026-11-29: the time a reader reads, never the wire timestamp.
+  expect(textOf('batch-published')).toBe(readerDateTime(published));
+  expect(textOf('batch-published')).not.toBe(published);
 });
 
 test('la ficha dice quién evaluó el lote y de qué modo, en palabras de producto (S11.3)', async () => {
@@ -2297,9 +2301,12 @@ test('la ficha dice quién evaluó el lote y de qué modo, en palabras de produc
   );
 
   // A scheduled run has no operator to attribute, and the card says so with the
-  // product word instead of the contract's spelling.
+  // product word instead of the contract's spelling. Review 2026-11-29: it no longer
+  // claims "the automatic cycle" — a batch requested through «Solicitar datos» is
+  // recorded the same way, and the service does not record who asked for it.
   expect(textOf('batch-evaluation-mode')).toBe('programado');
-  expect(textOf('batch-evaluated-by')).toMatch(/nadie/i);
+  expect(textOf('batch-evaluated-by')).toMatch(/sin operador registrado/i);
+  expect(textOf('batch-evaluated-by')).not.toMatch(/ciclo automático/i);
 
   await choose('05102');
   await serveZone(

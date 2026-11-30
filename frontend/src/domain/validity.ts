@@ -1,5 +1,6 @@
 import { timing } from '../config';
 import { isNonEmptyString, isRecord } from './guards';
+import { readerDateTime } from './reader-copy';
 
 // Operational validity is a property of the batch window (`published_at` /
 // `valid_until`), deliberately separate from any synthetic-input recency notice:
@@ -39,8 +40,11 @@ export function evaluateValidity(batch: unknown, now: number): ValidityResult {
 
 export function validityLabel(result: ValidityResult): string {
   const published =
-    result.publishedAt !== null ? `publicado ${result.publishedAt}` : 'publicación sin fecha informada';
-  const until = result.deadline !== null ? `válido hasta ${result.validUntil}` : 'sin vencimiento informado';
+    result.publishedAt !== null ? `publicado ${readerDateTime(result.publishedAt)}` : 'publicación sin fecha informada';
+  const until =
+    result.deadline !== null && result.validUntil !== null
+      ? `válido hasta ${readerDateTime(result.validUntil)}`
+      : 'sin vencimiento informado';
   if (result.state === 'missing') {
     return `Vigencia operacional del lote: sin información (${published}; ${until}).`;
   }

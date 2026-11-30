@@ -783,11 +783,12 @@ test('the catalogue is the real one, and a failed catalogue read is stated', asy
 
   expect(picker()).toBeDisabled();
   fetchStub.answer(CATALOGUE_URL, [], 403);
-  await waitFor(() => expect(document.getElementById('compare-catalogue-status')).toHaveTextContent('403'));
-
-  expect(document.getElementById('compare-catalogue-status')).toHaveTextContent(
-    'La API denegó el permiso para leer el catálogo de zonas',
+  await waitFor(() =>
+    expect(document.getElementById('compare-catalogue-status')).toHaveTextContent(
+      'No tienes permiso para leer el catálogo de zonas',
+    ),
   );
+  expect(document.getElementById('compare-catalogue-status')).not.toHaveTextContent('403');
   expect(picker()).toBeDisabled();
   expect(document.getElementById('compare-catalogue-retry')).not.toBeNull();
 });
