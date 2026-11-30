@@ -28,7 +28,7 @@ Los anexos no se editan nunca a mano. Cualquier número del informe que no esté
 
 ## 2. Decisiones pendientes
 
-Ninguna de las cinco bloquea la entrega de E1. Todas bloquean la versión 1.0. **D1 quedó resuelta el 2026-11-09 y se registra en el §7**; las otras cuatro siguen sin responsable asignado a la fecha de esta acta.
+Ninguna de las cinco bloquea la entrega de E1. **D1 quedó resuelta el 2026-11-09 y se registra en el §7, y D5 quedó resuelta el 2026-11-30 y se registra en el §8**: ninguna de las dos bloquea ya la versión 1.0. Las tres que siguen abiertas —D2, D3 y D4— sí la bloquean, y siguen sin responsable asignado a la fecha de esta acta.
 
 | # | Decisión | Bloquea | Quién decide |
 | --- | --- | --- | --- |
@@ -36,7 +36,7 @@ Ninguna de las cinco bloquea la entrega de E1. Todas bloquean la versión 1.0. *
 | D2 | Registry, llaves de firma y acceso al clúster | Frente 7 y la ejecución del 6 | Infraestructura |
 | D3 | Responsables de gobierno y aprobación de controles U1 | Frente 8 — 41 de los 132 IDs | Cliente / jefe de proyecto |
 | D4 | Qué subconjunto de los 132 IDs es requisito real | Todo el marcado de IDs | Cliente |
-| D5 | Alcance de accesibilidad: ¿WCAG AA? ¿lector de pantalla? | Cierre del frente 9 | Producto |
+| D5 | Alcance de accesibilidad: ¿WCAG AA? ¿lector de pantalla? | Cierre del frente 9 — la decisión está cerrada desde el 2026-11-30; lo que sigue bloqueando el cierre es la medición, no la decisión | **Resuelta el 2026-11-30: ver §8.** La decide el responsable del proyecto |
 
 ## 3. Tareas abiertas al momento de esta acta
 
@@ -240,3 +240,15 @@ Se mantiene lo construido: PostGIS `geography` para zonas y su GeoJSON, `uuid` p
 **Cómo se lee esta subsección.** Es parcial, con el mismo mecanismo del §7.3: no borra ni reescribe nada de lo anterior, cambia lo que se lee como vigente y lo declara. Todo lo que este §7 dice del motor, de las migraciones, de la persistencia, de la política de backups y del SLA sigue como está escrito; lo único sustituido es el proveedor y los nombres de sus servicios. La tabla del §3 no se reescribe: describe el 2026-11-09 y su fila A5 sigue nombrando EC2 y los roles de AWS porque eso era lo que estaba abierto entonces.
 
 **Nota de ubicación.** Esta subsección se agrega **al final del §7** y no entre el §7.3 y «Impacto en migraciones» a propósito: las citas por número de línea que hoy apuntan a `:185-212` de este archivo —en `backend/deploy/k8s/README.md` y en L24 de [`../tasks/kubernetes-deployment.md`](../tasks/kubernetes-deployment.md), que es un Log con fecha y no se reescribe— siguen resolviendo al mismo contenido.
+
+## 8. D5 resuelta — alcance de accesibilidad (2026-11-30)
+
+**Decisión del responsable del proyecto: 2026-11-30.** Cierra D5, la quinta de las decisiones del §2. Es una decisión de alcance: fija contra qué se mide la accesibilidad y no acredita ninguna medición.
+
+**Objetivo: WCAG 2.1 AA.** Es la meta contra la que se evalúan los criterios aplicables.
+
+**Los criterios que no se cumplan se nombran por número, con su razón.** El informe que registre la evaluación nombra cada criterio incumplido por su número y escribe por qué no se cumple; ninguno queda «sin evaluar».
+
+**La prueba con lector de pantalla cubre tres flujos, no las ocho vistas.** Entrada y sesión; mapa → ficha de comuna; comparador de zonas. Esos tres y ningún otro, para que el alcance no se lea como una pasada completa.
+
+**Lo que este §8 no cierra.** La medición por criterio y la prueba con lector de pantalla siguen pendientes: esta sección fija el alcance contra el que se miden, no su resultado. `V1-F-09` conserva su estado y su criterio, que ya pedía medir «dentro del alcance que D5 fije por escrito».

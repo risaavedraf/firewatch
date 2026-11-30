@@ -3,7 +3,7 @@ Backend only; stacked locally on PM-04 (`4713e8d`). Publishing and frontend coor
 
 ## Specs
 - S1 — “**PM-05 comparador multi-zona** — ninguna ruta acepta lista de zonas.”
-- S2 — “Dos o tres zonas se comparan en riesgo, variables e historial por una sola llamada; la prioridad se suma cuando exista PM-11 y la fila lo dice; la vista no ofrece un cuarto eje vacío.” Backend portion only.
+- S2 — “Dos o tres zonas se comparan en riesgo, variables e historial por una sola llamada; el cuarto eje no se ofrece vacío: la vista no dibuja el eje de prioridad y explica por qué —la ruta de comparación no expone la prioridad; el servicio la calcula para los lotes que puede puntuar (`priority_status: ranked`) y deja `priority_score` nulo para los lotes que no puede puntuar (`insufficient`)—.” Backend portion only.
 - S3 — “Una capacidad a la vez, cada una con su contrato en el OpenAPI y su prueba de contrato, como hicieron #118–#121.”
 - S4 — “No inventes datos ni cambies rutas existentes”.
 - S5 — “Último lote anterior al fin del período (recomendado)” — “Todas las zonas se comparan al mismo corte. Si la zona no publicó dentro del período, puede mostrar una evaluación anterior con su fecha.”

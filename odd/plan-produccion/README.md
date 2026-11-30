@@ -319,11 +319,11 @@ Sigue en pie lo que este documento ya declara fuera: frentes 6, 7, 8, 12, 13, 14
 | D2 | Registry, llaves de firma y acceso al clúster | Frente 7 y la ejecución del 6 | Infraestructura |
 | D3 | Responsables de gobierno y aprobación de controles U1 | Frente 8 — **41 de los 132 IDs** | Cliente / jefe de proyecto |
 | D4 | Qué subconjunto de los 132 es requisito real | Todo el marcado de IDs | Cliente |
-| D5 | Alcance de accesibilidad: ¿WCAG AA? ¿lector de pantalla? | Cierre del frente 9 | Producto |
+| D5 | Alcance de accesibilidad: ¿WCAG AA? ¿lector de pantalla? | Cierre del frente 9 — la decisión está cerrada desde el 2026-11-30; lo que sigue bloqueando el cierre es la medición, no la decisión | Producto — **resuelta el 2026-11-30: [acta §8](../entrega/acta-cierre.md)** |
 
 Salida de la fase: acta con nombre, fecha y criterio por decisión. D3 y D4 son las de mayor retorno: 41 IDs dependen de la primera y, sin la segunda, ningún cierre es defendible.
 
-**Corrección posterior (2026-11-17): D1 ya no es una decisión por resolver.** Se resolvió el 2026-11-09 ([`../entrega/acta-cierre.md`](../entrega/acta-cierre.md) §7) y su sustrato de entrega se enmendó a Kubernetes el 2026-11-17 (§7.3 del acta); el Compose en una VM no es la forma de producción. El mismo 2026-11-17 se enmendó su dimensión de **proveedor** a **Google Cloud con GKE** (§7.4): GKE en lugar de una VM, Artifact Registry en lugar de ECR, Cloud Storage en lugar de S3, IAM de Google en lugar de los roles de AWS, y la región `southamerica-west1` (Santiago, Chile) en lugar del compromiso temporal de São Paulo, con lo que la residencia del §7.2 deja de ser un compromiso y pasa a ser una elección de región. La fila se conserva como el plan del 2026-10-20. D2, D3, D4 y D5 siguen abiertas.
+**Corrección posterior (2026-11-17): D1 ya no es una decisión por resolver.** Se resolvió el 2026-11-09 ([`../entrega/acta-cierre.md`](../entrega/acta-cierre.md) §7) y su sustrato de entrega se enmendó a Kubernetes el 2026-11-17 (§7.3 del acta); el Compose en una VM no es la forma de producción. El mismo 2026-11-17 se enmendó su dimensión de **proveedor** a **Google Cloud con GKE** (§7.4): GKE en lugar de una VM, Artifact Registry en lugar de ECR, Cloud Storage en lugar de S3, IAM de Google en lugar de los roles de AWS, y la región `southamerica-west1` (Santiago, Chile) en lugar del compromiso temporal de São Paulo, con lo que la residencia del §7.2 deja de ser un compromiso y pasa a ser una elección de región. La fila se conserva como el plan del 2026-10-20. D2, D3 y D4 siguen abiertas.
 
 ### 12.2 Fase 1 — Cerrar lo que ya está escrito, días 2–3
 
@@ -333,7 +333,7 @@ Salida de la fase: acta con nombre, fecha y criterio por decisión. D3 y D4 son 
 | 6 Autoscaling | Correr k6, aplicar HPA, comparar p95 contra <500 ms y medir RTO | Benchmark reproducible con pasa/falla |
 | 11 Hardening | BH-02 (inventario + scan de imágenes con daemon Docker) y BH-04/05/06/10/11 según entorno | Scan y suites por unidad |
 | 4 DLQ/replay | E2E: interrumpir PostgreSQL, agotar reintentos, restaurar, reiniciar consumidores; `-race` | Corrida registrada |
-| 9 Login/a11y | Certificación WCAG y prueba con lector, si D5 lo incluye | Informe de medición |
+| 9 Login/a11y | Medición de WCAG 2.1 AA con resultado pasa/falla por criterio —cada criterio incumplido, nombrado por número y con su razón— y prueba con lector de pantalla en tres flujos, según el alcance que fijó D5 el 2026-11-30 ([acta §8](../entrega/acta-cierre.md)) | Informe de medición |
 | 1 y 2 | `T6` de cada frente: prueba de sustitución y fixture adversarial | Sustitución sin cambios fuera del adaptador (README §5.1) |
 | 3, 4, 10 | Ya cerrados | No reabrir |
 
