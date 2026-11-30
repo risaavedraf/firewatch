@@ -70,12 +70,12 @@ bash up.sh
 Reconstruye las imágenes, las vuelve a cargar y reinicia los Deployments. El
 clúster, los Secrets, el realm y los certificados se reutilizan.
 
-## CD automático, dormido
+## CD, ya ejecutado
 
 `CD.md` describe el workflow que despliega `main` reejecutando este mismo `up.sh`.
-Queda dormido hasta que se configure: la activación, los valores de conexión y lo que
-hay que observar antes de encenderlo están ahí, y no hace falta tocar este README ni
-el script para activarlo.
+Ya no está dormido: el 2026-11-30 corrió dos veces. `46490191051` falló a las 18:58:55Z
+sin error en el log y `46493135119`, `workflow_dispatch` sobre `main`, salió `success`
+a las 19:15:02Z con `answered 204` en el borde; la activación sigue en `CD.md`.
 
 La CI que ese CD exige para un SHA de `main` es `pitch-main-ci.yml`: corre en cada
 push a `main`, sin filtro de `paths`, y llama a los ocho workflows de cobertura. Los
@@ -322,9 +322,10 @@ bloque no hereda ni deja variables: la shell donde se pega conserva las suyas.
 
 ## Lo que no se ha ejecutado
 
-Este overlay se escribió sin un clúster ni acceso a red: no se ha renderizado con
-`kubectl kustomize`, ni aplicado, ni probado el login, ni ejecutado el par de
-sondas de NetworkPolicy. Lo verificado es estático:
-sintaxis de los scripts, que cada parche apunta a un objeto que existe en `base/`
-con la forma esperada, y la sustitución del realm. La primera corrida de `up.sh`
-en la VM es la prueba real.
+Este overlay se escribió sin un clúster ni acceso a red; lo verificado antes de
+aplicarlo era estático: sintaxis de los scripts, cada parche apuntando a un objeto
+que existe en `base/` con la forma esperada, y la sustitución del realm.
+**Corregido el 2026-11-30:** lo aplicó *Pitch VM CD* run `46493135119`: `rollout status`
+verde en `gateway`, `jobs`, `risk`, `prevention` e `inference` y `answered 204` en el
+borde, así que «ni aplicado» ya no rige; siguen sin observarse el login y el par de
+sondas de NetworkPolicy.
