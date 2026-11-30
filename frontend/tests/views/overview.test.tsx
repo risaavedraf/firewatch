@@ -2416,3 +2416,74 @@ test('«Saltar el mapa» precedes the commune shapes and moves focus to the work
   expect(document.activeElement).toBe(document.getElementById('aerial-rail'));
   expect(window.location.hash).toBe(hashBefore);
 });
+
+// PM-12 — the map leg of the vegetation layer. The criterion asks the MAP to show the
+// layer with its attribution; until now it lived only in the sector table and the
+// commune card. The layer is painted as one declared class per commune (never a
+// raster), the key and the attribution travel with it, and the risk colours come
+// back when it is switched off.
+function shapeOf(code: string): Element {
+  const shape = document.querySelector(`#map-svg path.zone-shape[data-zone="${code}"]`);
+  if (shape === null) throw new Error(`no shape for ${code}`);
+  return shape;
+}
+
+test('PM-12 the map offers the vegetation layer only once it is read, and says why before', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca')]));
+
+  const toggle = document.getElementById('map-vegetation-toggle') as HTMLButtonElement;
+  expect(toggle).not.toBeNull();
+  expect(toggle).toBeDisabled();
+  expect(textOf('map-vegetation-status')).toMatch(/se está consultando/);
+
+  await serveVegetation([landCover(), landCover({ zone_id: '05102', zone_name: 'Casablanca', environment_class: 'FORESTAL_DENSO' })]);
+  expect(toggle).toBeEnabled();
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  expect(document.getElementById('map-vegetation-status')).toBeNull();
+});
+
+test('PM-12 switching the layer on paints each commune by its declared class, with key and attribution', async () => {
+  await openSignedIn();
+  await serveCatalogue(
+    catalogue([feature('05101', 'Valparaíso'), feature('05102', 'Casablanca'), feature('05103', 'Concón')]),
+  );
+  await serveZone('05101', batch('05101', 'b', 'j'), 200, [batch('05101')]);
+  await serveVegetation([
+    landCover(),
+    landCover({ zone_id: '05102', zone_name: 'Casablanca', environment_class: 'FORESTAL_DENSO' }),
+    // 05103 (Concón) is in the catalogue but the layer does not describe it.
+  ]);
+  expect(shapeOf('05101').getAttribute('class')).toMatch(/level-/);
+
+  act(() => {
+    (document.getElementById('map-vegetation-toggle') as HTMLButtonElement).click();
+  });
+
+  expect(document.getElementById('map-vegetation-toggle')).toHaveAttribute('aria-pressed', 'true');
+  expect(shapeOf('05101').getAttribute('class')).toContain('environment-wui-alta');
+  expect(shapeOf('05102').getAttribute('class')).toContain('environment-forestal-denso');
+  // Never a guessed class for a commune the layer does not describe.
+  expect(shapeOf('05103').getAttribute('class')).toContain('zone-neutral');
+  for (const code of ['05101', '05102', '05103']) expect(shapeOf(code).getAttribute('class')).not.toMatch(/level-/);
+
+  // The key on the map carries the provenance and the limits.
+  const key = textOf('map-vegetation-key');
+  expect(key).toContain('Capa de vegetación sintética · SINTETICO_SEED_V1');
+  expect(key).toContain('Interfaz urbano-forestal alta');
+  expect(key).toMatch(/no es una medición satelital/);
+  expect(key).toMatch(/no es riesgo/);
+  expect(textOf('map-vegetation-attribution')).toContain('SINTETICO_SEED_V1');
+  // The legend under the map follows the colouring and says the colour is not risk.
+  expect(document.getElementById('map-vegetation-legend')).not.toBeNull();
+  expect(textOf('map-vegetation-note')).toMatch(/no su nivel de riesgo/);
+  // The catalogue's synthetic declaration is untouched.
+  expect(textOf('sector-coverage-note')).toMatch(/sintética y declarada como datos de demostración/);
+
+  act(() => {
+    (document.getElementById('map-vegetation-toggle') as HTMLButtonElement).click();
+  });
+  expect(shapeOf('05101').getAttribute('class')).toMatch(/level-/);
+  expect(document.getElementById('map-vegetation-key')).toBeNull();
+  expect(document.getElementById('map-vegetation-legend')).toBeNull();
+});

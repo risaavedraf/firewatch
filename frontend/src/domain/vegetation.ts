@@ -232,3 +232,40 @@ export function environmentDistribution(catalogue: VegetationCatalogue | null): 
     count: counts.get(environmentClass) ?? 0,
   }));
 }
+
+// PM-12 — the map leg of the layer. The map colours each commune by the environment
+// class the layer DECLARES for it, at commune granularity: it is a classification
+// the synthetic seed carries, never a satellite raster or a land-cover map, so it is
+// painted as one flat class per commune and nothing finer.
+//
+// Only the zones whose payload passes the same invariants the table and the card use
+// are mapped; a commune the layer does not describe (or describes contradictorily)
+// gets no class and the map paints it as unread.
+export function environmentByZone(catalogue: VegetationCatalogue | null): ReadonlyMap<string, EnvironmentClass> {
+  const classes = new Map<string, EnvironmentClass>();
+  if (catalogue === null) return classes;
+  for (const zone of catalogue.zones) {
+    if (landCoverView(zone).kind === 'absent') continue;
+    classes.set(zone.zone_id, zone.environment_class);
+  }
+  return classes;
+}
+
+// The CSS hook of each class, shared by the map's shapes and the legend swatches so
+// the two cannot disagree.
+export const ENVIRONMENT_CLASS_SLUGS: Record<EnvironmentClass, string> = {
+  WUI_ALTA: 'wui-alta',
+  FORESTAL_DENSO: 'forestal-denso',
+  MIXTO_RURAL: 'mixto-rural',
+  PERIURBANO: 'periurbano',
+};
+
+// What the map states next to the layer. The provenance is the declared seed, and the
+// limits are said in the same breath so the colours cannot be read as cartography.
+export const VEGETATION_MAP_ATTRIBUTION = `Capa de vegetación sintética · ${VEGETATION_SOURCE_LABEL}`;
+export const VEGETATION_MAP_NOTE =
+  'Una clase de entorno declarada por comuna en datos de demostración: no es una medición satelital, no es un mapa de cobertura y no es riesgo.';
+
+// What colours the communes on the map: their risk level (the default) or the
+// environment class the vegetation layer declares.
+export type MapColorMode = 'riesgo' | 'vegetacion';

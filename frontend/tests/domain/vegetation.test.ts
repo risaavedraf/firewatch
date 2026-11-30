@@ -6,6 +6,7 @@
 // tie-break, and the layer never claims to replace the scalar `cobertura_vegetal`.
 
 import {
+  environmentByZone,
   ENVIRONMENT_CLASS_LABELS,
   LAND_COVER_ABSENT_COPY,
   LAND_COVER_BADGE,
@@ -257,4 +258,26 @@ test('the exported split helpers are total too: a broken breakdown yields nothin
   expect(dominantShare(null as never)).toBeNull();
   const extra = { ...breakdown(), suelo_urbano_pct: 0 } as unknown as LandCoverBreakdown;
   expect(sharesOf(extra)).toEqual([]);
+});
+
+// PM-12 — the map paints one declared class per commune, and only for zones that pass
+// the same invariants the table and the card use.
+describe('environmentByZone', () => {
+  test('maps each described commune to its declared class', () => {
+    const catalogue: VegetationCatalogue = {
+      source: 'SINTETICO_SEED_V1',
+      zones: [landCover(), landCover({ zone_id: '05102', zone_name: 'Casablanca', environment_class: 'PERIURBANO' })],
+    };
+    const classes = environmentByZone(catalogue);
+    expect(classes.get('05101')).toBe(landCover().environment_class);
+    expect(classes.get('05102')).toBe('PERIURBANO');
+    expect(classes.has('05103')).toBe(false);
+  });
+
+  test('a zone that fails the invariants gets no class, and no catalogue gives no classes', () => {
+    const broken = landCover({ zone_id: '05109', ndvi_mean: 7 });
+    const classes = environmentByZone({ source: 'SINTETICO_SEED_V1', zones: [broken] });
+    expect(classes.size).toBe(0);
+    expect(environmentByZone(null).size).toBe(0);
+  });
 });

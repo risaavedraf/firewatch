@@ -38,7 +38,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { canonicalLevel, levelLabel } from '../../domain/risk-level';
-import type { RiskLevel } from '../../types/api';
+import {
+  ENVIRONMENT_CLASS_LABELS,
+  ENVIRONMENT_CLASS_SLUGS,
+  VEGETATION_MAP_ATTRIBUTION,
+  VEGETATION_MAP_NOTE,
+  type MapColorMode,
+} from '../../domain/vegetation';
+import { ENVIRONMENT_CLASSES, type EnvironmentClass, type RiskLevel } from '../../types/api';
 import {
   AERIAL_DEFAULT_BEARING,
   AERIAL_DEFAULT_PITCH,
@@ -67,7 +74,7 @@ import {
   type ProjectedAerialPoint,
   type ProjectedZone,
 } from './projection';
-import { zoneShapeClasses } from './zone-classes';
+import { ZONE_NEUTRAL_CLASS, ZONE_SELECTED_CLASS, ZONE_SHAPE_CLASS, zoneShapeClasses } from './zone-classes';
 
 
 // The catalogue lookup the panel hands down. Declared structurally so this module
@@ -84,6 +91,14 @@ export interface AerialMap3DProps {
   onSelect: (code: string) => void;
   emptyMessage: string;
   showEmpty: boolean;
+  // PM-12 — what colours the communes. In `vegetacion` each commune is painted with
+  // the environment class the vegetation layer declares for it (one flat class per
+  // commune, never a raster), and the layer's key and attribution sit on the map.
+  colorMode?: MapColorMode;
+  environments?: ReadonlyMap<string, EnvironmentClass>;
+  onColorModeChange?: (mode: MapColorMode) => void;
+  // Why the vegetation layer cannot be shown yet, or null when it can.
+  vegetationUnavailable?: string | null;
 }
 
 const MAINLAND_SVG_LABEL = 'Comunas seleccionables: clic, Enter o Espacio';
@@ -111,7 +126,8 @@ const DRAG_THRESHOLD = 4;
 // acknowledged as the SAME gesture instead of a second selection.
 const CLICK_AFTER_GESTURE_MS = 320;
 // The elements that own their own pointer (a control is not a map drag).
-const STAGE_CONTROL_SELECTOR = '.map-3d-hud, .map-3d-layers, .map-3d-attribution, .map-3d-tooltip, .map-insets, .map-3d-beacon';
+const STAGE_CONTROL_SELECTOR =
+  '.map-3d-hud, .map-3d-layers, .map-3d-attribution, .map-3d-tooltip, .map-insets, .map-3d-beacon, .map-3d-vegetation-key';
 
 // The ocean the scene is built from. These are the stage's own art colours: the
 // palette that carries MEANING (risk levels, ink, accent, boundaries) is read from
@@ -126,6 +142,7 @@ const RELIEF_HIGH = '#46585b';
 
 interface AerialPalette {
   levels: Record<RiskLevel, string>;
+  environments: Record<EnvironmentClass, string>;
   neutral: string;
   accent: string;
   ink: string;
@@ -147,6 +164,12 @@ function readPalette(): AerialPalette {
       medio: readToken('--level-medium-fill', '#d7b16a'),
       alto: readToken('--level-high-fill', '#d97962'),
       desconocido: readToken('--level-unknown-fill', '#c4cbd1'),
+    },
+    environments: {
+      FORESTAL_DENSO: readToken('--veg-forestal-denso-fill', '#5f9a3f'),
+      MIXTO_RURAL: readToken('--veg-mixto-rural-fill', '#a8a35b'),
+      PERIURBANO: readToken('--veg-periurbano-fill', '#8b96cf'),
+      WUI_ALTA: readToken('--veg-wui-alta-fill', '#c07dc6'),
     },
     neutral: readToken('--level-neutral-fill', '#71879a'),
     accent: readToken('--accent', '#94dfda'),
@@ -209,6 +232,9 @@ interface SceneCommune {
   depth: number;
   lift: number;
   level: RiskLevel | '';
+  // `null` in risk mode; in vegetation mode the declared class, or '' when the layer
+  // does not describe this commune.
+  environment: EnvironmentClass | '' | null;
   selected: boolean;
   bbox: { minX: number; minY: number; maxX: number; maxY: number };
 }
@@ -257,9 +283,11 @@ function buildScene(
   levels: AerialZoneLevels,
   layers: { relieve: boolean },
   view: AerialViewport,
+  environments: ReadonlyMap<string, EnvironmentClass> | null,
 ): SceneCommune[] {
   return communes.map(({ shape, rings }) => {
     const level = canonicalLevel(levels.levelFor(shape.code));
+    const environment = environments === null ? null : (environments.get(shape.code) ?? '');
     const selected = shape.code !== '' && shape.code === selectedCode;
     const reliefLift = layers.relieve ? shape.relief * AERIAL_RELIEF_LIFT : 0;
     const lift = reliefLift + (selected ? AERIAL_SELECTED_LIFT : 0);
@@ -275,6 +303,7 @@ function buildScene(
       depth: center.depth,
       lift,
       level,
+      environment,
       selected,
       bbox: ringBBox(top.rings),
     };
@@ -418,7 +447,26 @@ function paintShoreline(context: CanvasRenderingContext2D, scene: AerialScene): 
   context.restore();
 }
 
+// The shape's CSS classes: the level ones in risk mode, the environment ones in
+// vegetation mode (an undescribed commune is neutral, never a guessed class).
+function shapeClasses(level: RiskLevel | '', environment: EnvironmentClass | '' | null, selected: boolean): string[] {
+  if (environment === null) return zoneShapeClasses(level, selected);
+  const classes = [
+    ZONE_SHAPE_CLASS,
+    environment === '' ? ZONE_NEUTRAL_CLASS : `environment-${ENVIRONMENT_CLASS_SLUGS[environment]}`,
+  ];
+  if (selected) classes.push(ZONE_SELECTED_CLASS);
+  return classes;
+}
+
 function communePlate(commune: SceneCommune, palette: AerialPalette): string {
+  // Vegetation mode: the declared class, or the unread relief plate for a commune the
+  // layer does not describe — never a guessed class.
+  if (commune.environment !== null) {
+    return commune.environment === ''
+      ? mixHex(RELIEF_LOW, RELIEF_HIGH, Math.min(1, commune.shape.relief * 1.15))
+      : palette.environments[commune.environment];
+  }
   // `desconocido` is a PUBLISHED level meaning the information is insufficient; it
   // is never a severity, and the stage paints it with the same dark relief plate as
   // an unread comuna so no pale plate implies a reading that does not exist.
@@ -496,7 +544,8 @@ function paintCommune(context: CanvasRenderingContext2D, commune: SceneCommune, 
     gradient.addColorStop(0.52, plate);
     gradient.addColorStop(1, darken(plate, 0.26));
     context.fillStyle = gradient;
-    if (commune.selected || hovered || commune.level !== '') {
+    const painted = commune.environment !== null ? commune.environment !== '' : commune.level !== '';
+    if (commune.selected || hovered || painted) {
       context.shadowColor = rgba(commune.selected || hovered ? palette.accent : plate, commune.selected ? 0.55 : hovered ? 0.32 : 0.2);
       context.shadowBlur = commune.selected ? 22 : hovered ? 12 : 6;
     }
@@ -627,10 +676,23 @@ export function AerialMap3D({
   onSelect,
   emptyMessage,
   showEmpty,
+  colorMode = 'riesgo',
+  environments,
+  onColorModeChange,
+  vegetationUnavailable = null,
 }: AerialMap3DProps) {
+  // The vegetation colours are shown only while the layer can be: an unavailable
+  // layer falls back to the risk colours instead of painting every commune unread.
+  const vegetationMode = colorMode === 'vegetacion' && vegetationUnavailable === null && environments !== undefined;
+  const sceneEnvironments = vegetationMode ? environments : null;
   const [camera, setCamera] = useState<AerialCamera>(DEFAULT_AERIAL_CAMERA);
   const [layers, setLayers] = useState({ ...DEFAULT_LAYERS });
-  const [hover, setHover] = useState<{ code: string; name: string; level: RiskLevel | '' } | null>(null);
+  const [hover, setHover] = useState<{
+    code: string;
+    name: string;
+    level: RiskLevel | '';
+    environment: EnvironmentClass | '' | null;
+  } | null>(null);
   const [focusCode, setFocusCode] = useState('');
   const [dragging, setDragging] = useState<'pan' | 'orbit' | null>(null);
   const [cssScale, setCssScale] = useState(1);
@@ -676,8 +738,9 @@ export function AerialMap3D({
     [insets],
   );
   const communes = useMemo(
-    () => buildScene(simplifiedMainland, camera, selectedCode, zoneLevels, { relieve: layers.relieve }, view),
-    [simplifiedMainland, camera, selectedCode, zoneLevels, layers.relieve, view],
+    () =>
+      buildScene(simplifiedMainland, camera, selectedCode, zoneLevels, { relieve: layers.relieve }, view, sceneEnvironments),
+    [simplifiedMainland, camera, selectedCode, zoneLevels, layers.relieve, view, sceneEnvironments],
   );
   const ordered = useMemo(() => painterOrder(communes, hoveredCode), [communes, hoveredCode]);
   const selectedCommune = communes.find(commune => commune.selected) ?? null;
@@ -1000,7 +1063,7 @@ export function AerialMap3D({
   const renderShape = (commune: SceneCommune, key: string) => {
     const selected = commune.selected;
     const hovered = hoveredCode !== '' && hoveredCode === commune.shape.code;
-    const classes = zoneShapeClasses(commune.level, selected);
+    const classes = shapeClasses(commune.level, commune.environment, selected);
     if (hovered) classes.push('zone-hovered');
     return (
       <path
@@ -1013,7 +1076,7 @@ export function AerialMap3D({
         aria-label={commune.shape.label}
         aria-pressed={selected}
         onPointerEnter={event => {
-          setHover({ code: commune.shape.code, name: commune.shape.name, level: commune.level });
+          setHover({ code: commune.shape.code, name: commune.shape.name, level: commune.level, environment: commune.environment });
           // Show the glass card at the pointer immediately, so it never flashes at
           // the stage origin before the first move of the pointer.
           updateTooltip(event.clientX, event.clientY);
@@ -1037,7 +1100,8 @@ export function AerialMap3D({
     const projected = projectAerialRings(shape.rings, reliefLift, camera, insetView);
     const level = canonicalLevel(zoneLevels.levelFor(shape.code));
     const selected = shape.code !== '' && shape.code === selectedCode;
-    const classes = zoneShapeClasses(level, selected);
+    const environment = sceneEnvironments === null ? null : (sceneEnvironments.get(shape.code) ?? '');
+    const classes = shapeClasses(level, environment, selected);
     return (
       <figure className="map-inset" key={`${shape.code}-${frameIndex}`}>
         <svg
@@ -1073,7 +1137,16 @@ export function AerialMap3D({
 
   const scaleBar = scaleBarFor(mainland, view);
   const barWidth = scaleBar === null ? 0 : scaleBar.width * cssScale;
-  const hoverStatus = hover === null ? '' : hover.level === '' ? 'Sin lote publicado' : levelLabel(hover.level);
+  const hoverStatus =
+    hover === null
+      ? ''
+      : hover.environment !== null
+        ? hover.environment === ''
+          ? 'Sin clase de entorno declarada'
+          : ENVIRONMENT_CLASS_LABELS[hover.environment]
+        : hover.level === ''
+          ? 'Sin lote publicado'
+          : levelLabel(hover.level);
 
   const hiddenAttribute: { hidden?: boolean } = mainland === null ? { hidden: true } : {};
   const labels = ordered.filter(
@@ -1085,6 +1158,7 @@ export function AerialMap3D({
   );
 
   return (
+    <>
     <div
       className="map-3d"
       data-projection-mode={mode}
@@ -1262,7 +1336,23 @@ export function AerialMap3D({
                   {layer === 'relieve' ? 'Relieve' : layer === 'nombres' ? 'Nombres' : 'Grilla'}
                 </button>
               ))}
+              {/* PM-12 — the vegetation layer is a colouring, not an overlay: it
+                  replaces the risk colours while it is on, and says so in its key. */}
+              {onColorModeChange === undefined ? null : (
+                <button
+                  type="button"
+                  id="map-vegetation-toggle"
+                  aria-pressed={vegetationMode}
+                  disabled={vegetationUnavailable !== null}
+                  aria-describedby={vegetationUnavailable !== null ? 'map-vegetation-status' : undefined}
+                  onClick={() => onColorModeChange(vegetationMode ? 'riesgo' : 'vegetacion')}
+                >
+                  Vegetación
+                </button>
+              )}
             </div>
+
+
           </>
         )}
 
@@ -1283,6 +1373,7 @@ export function AerialMap3D({
         </div>
       </div>
 
+
       {mainland === null ? null : (
         <p className="map-3d-attribution" id="map-3d-attribution">
           <span className="map-3d-attribution-line">{ATTRIBUTION}</span>
@@ -1290,5 +1381,27 @@ export function AerialMap3D({
         </p>
       )}
     </div>
+      {/* PM-12 — the layer's key travels with the map: over it on a wide screen, as a
+          block directly under it at phone width, never hidden. It is a sibling of
+          `.map-3d`, so in flow it never moves the stage's own bottom-anchored plates. */}
+      {vegetationMode ? (
+        <div className="map-3d-vegetation-key" id="map-vegetation-key" role="note" aria-label="Leyenda de la capa de vegetación">
+          <strong id="map-vegetation-attribution">{VEGETATION_MAP_ATTRIBUTION}</strong>
+          <ul>
+            {ENVIRONMENT_CLASSES.map(environmentClass => (
+              <li key={environmentClass}>
+                <span className={`legend-swatch swatch-${ENVIRONMENT_CLASS_SLUGS[environmentClass]}`} aria-hidden="true" />
+                {ENVIRONMENT_CLASS_LABELS[environmentClass]}
+              </li>
+            ))}
+            <li>
+              <span className="legend-swatch swatch-neutral" aria-hidden="true" />
+              Sin clase declarada
+            </li>
+          </ul>
+          <span className="map-3d-vegetation-note">{VEGETATION_MAP_NOTE}</span>
+        </div>
+      ) : null}
+    </>
   );
 }

@@ -154,7 +154,11 @@
 
 #overview .map-3d .level-bajo,
 #overview .map-3d .level-medio,
-#overview .map-3d .level-alto {
+#overview .map-3d .level-alto,
+#overview .map-3d .environment-forestal-denso,
+#overview .map-3d .environment-mixto-rural,
+#overview .map-3d .environment-periurbano,
+#overview .map-3d .environment-wui-alta {
   fill-opacity: 0.84;
 }
 
@@ -678,3 +682,31 @@
   outline-offset: 2px;
 }
 #overview .aerial-rail:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* PM-12 — the vegetation layer's key, over the map while the layer is on. It is the
+   same glass plate the attribution uses, so the provenance travels with the colours. */
+#overview .map-3d-vegetation-key {
+  position: absolute;
+  top: 56px;
+  left: 10px;
+  z-index: 4;
+  max-width: min(280px, 46%);
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: rgb(8 21 32 / 88%);
+  color: var(--ink);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+#overview .map-3d-vegetation-key strong { display: block; font-size: 0.8125rem; }
+#overview .map-3d-vegetation-key ul { display: grid; gap: 3px; margin: 6px 0; padding: 0; list-style: none; }
+#overview .map-3d-vegetation-key li { display: flex; align-items: center; gap: 6px; }
+#overview .map-3d-vegetation-key .map-3d-vegetation-note { display: block; color: var(--muted); }
+
+/* At phone width the key would cover the map: it becomes a block right under it. It
+   sits after the base rule on purpose, so the override wins at equal specificity. */
+@media (max-width: 720px) {
+  #overview .map-3d-vegetation-key { position: static; max-width: none; margin: 8px 0 0; }
+}

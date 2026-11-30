@@ -161,6 +161,18 @@
   --level-neutral-surface: #22303b;
   --level-neutral-text: #c9d6de;
 
+  /* PM-12 — the four environment classes of the synthetic vegetation layer. A hue
+     family of its own (leaf, khaki, periwinkle, orchid) so the map in vegetation
+     mode never borrows a risk colour: teal, amber and red stay the levels'. */
+  --veg-forestal-denso-fill: #5f9a3f;
+  --veg-forestal-denso-line: #82bb60;
+  --veg-mixto-rural-fill: #a8a35b;
+  --veg-mixto-rural-line: #c6c27b;
+  --veg-periurbano-fill: #8b96cf;
+  --veg-periurbano-line: #adb6e3;
+  --veg-wui-alta-fill: #c07dc6;
+  --veg-wui-alta-line: #d9a2dd;
+
   /* Semantic text roles the sheets paint as words, never as the only signal. */
   --danger: #f4b6a6;
   --success: #8ee0b4;
