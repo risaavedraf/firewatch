@@ -6,7 +6,7 @@ aggregation windows that `risk` sends to the inference service. Python, because
 training is the one place the project allows it; the rest of the backend stays Go, and
 nothing here is imported by a Go service.
 
-**The panel half of this package does not train a model and the sample it ships is not a
+**The CONAF panel half of this package does not train a model and the sample it ships is not a
   training set.** The project's training label is the access-gated CONAF product (DOI
 `10.71578/UXAUN5`, 19 seasons, `"restricted": true` on every file). What is downloadable
 today is the FONDEF repository's open sample -- **one season of one region**, Maule
@@ -14,12 +14,16 @@ today is the FONDEF repository's open sample -- **one season of one region**, Ma
 name-to-CUT join, the event-to-day aggregation and the window machinery. Say that
 wherever a reader might mistake a panel for a model's training data.
 
-The exception is `train_delivered.py`, and it is a small, deliberate one: it trains two
-models on the 90-day regional dashboard export the owner delivered, to **measure what that
-data can and cannot support** and to prove the artifact exporter against the Go reader.
-Its most likely honest outcome is that no model beats climatology, and that outcome is
-the deliverable -- see [A rehearsal on the delivered data](#a-rehearsal-on-the-delivered-data-train_deliveredpy).
+The first exception is `train_delivered.py`, and it is a small, deliberate one: it trains
+two models on the 90-day regional dashboard export the owner delivered, to **measure what
+that data can and cannot support** and to prove the artifact exporter against the Go
+reader. Its most likely honest outcome is that no model beats climatology, and that
+outcome is the deliverable -- see [A rehearsal on the delivered data](#a-rehearsal-on-the-delivered-data-train_deliveredpy).
 Nothing it writes may ever be registered in `models` or activated.
+
+The second exception is the synthetic front: it trains on values nobody observed, to build
+the engineering path end to end and to prove it is not evidence about fire, and its own
+bytes say so -- see [The synthetic front](#the-synthetic-front-syntheticpy-synthetic_panelpy-train_syntheticpy).
 
 ## Commands
 
@@ -69,6 +73,12 @@ python backend/training/analyze_delivered.py \
     --rtdata backend/training/tests/fixtures/delivered/rtdata-sample.csv \
     --out backend/training/out/analysis/fixture/ANALYSIS.md
 
+# The synthetic front, in the order it runs: the seeded source, the panel, the model.
+# From the repository root; the numbers they produce are in REPORT-synthetic.md.
+python backend/training/synthetic.py --seed 20261001 --start 2016-07-01 --end 2018-06-30 --out backend/training/out/synthetic
+python backend/training/synthetic_panel.py --source backend/training/out/synthetic --out backend/training/out/synthetic-panel
+python backend/training/train_synthetic.py --panel backend/training/out/synthetic-panel/panel.csv --out backend/training/out/synthetic-model --trained-at 2026-11-29T00:00:00Z --capacity-medium 0.1 --capacity-high 0.02
+
 # Tests and lint (the CI job runs exactly these, offline).
 python -m pytest -q
 python -m ruff check .
@@ -78,8 +88,10 @@ Outputs are `panel.csv` (one row per comuna-day, then the seven feature columns 
 artifact's order) and `manifest.json` (counts, dropped rows, date range, feature status
 and the reasons). `seasons.py` writes `seasons.csv` (one row per comuna-season) and its
 own `manifest.json`. `train_delivered.py` writes `region-days.csv`, `artifact.json`,
-`manifest.json` and `REPORT-delivered-data.md`. All of them are products: rebuild them,
-never hand-edit them.
+`manifest.json` and `REPORT-delivered-data.md`. `synthetic_panel.py` writes the same
+`panel.csv` and `manifest.json` pair into its own directory, and `train_synthetic.py`
+writes `artifact.json`, `manifest.json` and a fresh `REPORT-synthetic.md` there too. All
+of them are products: rebuild them, never hand-edit them.
 
 ## The feature list is not written here
 
@@ -352,6 +364,34 @@ and require the numbers to move:
 `tests/fixtures/delivered/PROVENANCE.md` records the exact trim rule for each of the
 three fixtures. The suite is offline: `tests/conftest.py` blocks sockets for every test.
 
+## The synthetic front (`synthetic.py`, `synthetic_panel.py`, `train_synthetic.py`)
+
+The owner authorised synthetic data as the vehicle for this front's engineering: a seeded
+generator writes an event registry keyed by comuna CUT with a local date, plus weather on
+every day, quiet ones included; `synthetic_panel.py` joins its two files into the
+17-column comuna-day panel; `train_synthetic.py` trains against `firewatch-model/v1`,
+exports an artifact and measures it next to climatology. That is the **engineering path**
+-- source, panel, artifact, metrics -- and not evidence about fire behaviour. What a
+reader would otherwise get wrong:
+
+* **It closes no criterion of `odd/tasks/v1-produccion.md`**: the label is still the
+  access-gated real registry, so the front is **partial** and no number here is validation.
+* **The fire draw uses the same day's weather, with no lag**, so any metric measures the
+  generator.
+* **The artifact carries its synthetic provenance in its own bytes**, so it must not be
+  registered in `models` and must not be activated.
+* **The probability is calibrated**: a Platt map fitted on a validation window inside the
+  training seasons and folded into the exported `intercept` and `coef`. A forest winner is
+  refused -- the format has no calibrator field -- so such a panel fails loudly.
+* **The thresholds are a declared capacity** (`--capacity-medium`, `--capacity-high`, today
+  10% and 2%), which is the owner's operational decision, not a modelling choice.
+* **Generation is deterministic from the seed and nothing generated is committed**; the
+  values live under the git-ignored `out/`.
+
+The numbers move with the seed, so they are not restated here: `REPORT-synthetic.md` is the
+committed run's own report, and regenerating a discussion means rerunning the three
+commands above and comparing against it.
+
 ## Files
 
 | Path | What |
@@ -364,9 +404,13 @@ three fixtures. The suite is offline: `tests/conftest.py` blocks sockets for eve
 | `centroids.py` | derives the region-05 centroids from the tracked DPA geometry and reads the committed file |
 | `train_delivered.py` | the rehearsal: label, features, temporal split, two models, two baselines, the artifact and the report |
 | `analyze_delivered.py` | the analysis of the three delivered files: coverage, label, revisions, correlation, CUT chain, plausibility bounds, the cascade and the report |
+| `synthetic.py` | the seeded generator: the event registry keyed by comuna CUT with a local date, the daily weather on every day including quiet ones, and the manifest that declares seed and parameters |
+| `synthetic_panel.py` | joins the generator's two CSV files into the 17-column comuna-day panel, verifying the source manifest's hashes before it reads a row |
+| `train_synthetic.py` | the synthetic model: temporal split, two candidates chosen on a validation window, the climatology baseline, the Platt calibration, the capacity thresholds, the artifact and the report |
 | `model_contract.py` | the `firewatch-model/v1` rules, transcribed from the Go reader, so the exporter cannot certify itself |
 | `REPORT-delivered-data.md` | the committed measurement of the delivered export: counts, the clamp, the metrics table, the verdict and what is missing |
 | `ANALYSIS-delivered-data.md` | the committed analysis of the three delivered files: what each contains, what it cannot support, and what would fix it |
+| `REPORT-synthetic.md` | the committed measurement of the synthetic run: panel counts, the split, the candidates, the calibration, reliability, the thresholds, the artifact and what would make a number here a measurement |
 | `data/comunas-maule-cut.json` | the committed name -> CUT mapping for region 07 (data, not code; read offline) |
 | `data/comunas-valparaiso-centroids.json` | the committed centroids for the 38 comunas of region 05, with provenance |
 | `data/raw/` | git-ignored: the downloaded CONAF sample and the cached meteorology responses |
