@@ -82,7 +82,108 @@
    height does not move when the reader raises their default font size. The same two
    values are now `rem` steps, so the size doubles with the root (SC 1.4.4). */
 .auth-hero h1 { margin: 0; color: var(--ink); font-size: 2.2rem; line-height: 1.08; letter-spacing: -.9px; }
-.auth-hero-lede { margin: 0; color: var(--muted); font-size: 0.8125rem; line-height: 1.55; }
+
+/* ── The pitch: problem, differentiator, the four places it works ────────── */
+/* S1 — the regional problem in two figures. The numerals are the largest type in
+   the panel after the headline because the panel is projected in a classroom, and
+   the note under them says in words that FireWatch does not compute them: a figure
+   here is a fact about the season, not a reading from this page. */
+.auth-problem {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.auth-eyebrow {
+  margin: 0;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.auth-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.auth-figure { display: grid; gap: 2px; }
+
+.auth-figure-value {
+  color: var(--ink);
+  font-size: 2rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -1.4px;
+  line-height: 1.05;
+}
+
+.auth-figure-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.auth-problem-note { margin: 0; color: var(--muted); font-size: 0.75rem; line-height: 1.4; }
+
+/* S2 — the differentiator is one declarative sentence, so it is painted as one:
+   the ink on a raised surface with the accent as a rule, not another paragraph of
+   the lede it replaced. */
+.auth-thesis {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: -.1px;
+}
+
+/* S3 — four functional anchors, one line each: the numbered rail the entrance
+   already uses, with the route's own word. Nothing here is a control, so nothing
+   here takes focus or pretends the hash routes before authentication. */
+.auth-anchors-section { display: grid; gap: 8px; }
+
+.auth-anchors { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+
+.auth-anchor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+  min-height: 26px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.auth-anchor-index {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-anchor-label { color: var(--ink); font-weight: 700; }
+
+.auth-anchor-hint { min-width: 0; color: var(--muted); font-size: 0.75rem; }
 
 /* The entrance's state chips. The words are the round trip this screen really
    observes; neither of them claims a session, a role or a permission. */
@@ -102,31 +203,8 @@
   line-height: 1.3;
 }
 
-/* Three capabilities, one line each: what the workspace offers without a
-   paragraph between the headline and the card. */
-.auth-features { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.auth-features li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 32px;
-  padding: 6px 11px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--paper);
-  color: var(--ink);
-  font-size: 0.75rem;
-  line-height: 1.4;
-}
-.auth-features span {
-  flex: 0 0 auto;
-  color: var(--accent);
-  font-size: 0.8125rem;
-  font-weight: 800;
-  letter-spacing: .1em;
-  font-variant-numeric: tabular-nums;
-}
-
+/* The scope statement is not the pitch's: it closes the panel as the honest
+   footnote it is, saying what the data in the product can and cannot be. */
 .auth-scope {
   margin: 0;
   padding-top: clamp(10px, 1.4dvh, 14px);
@@ -510,8 +588,9 @@
   .auth-hero { gap: 18px; padding: 22px 16px 20px; }
   .auth-hero-copy { margin-block: 0; }
   .auth-hero h1 { font-size: 1.5rem; }
-  .auth-hero-lede { font-size: 0.78125rem; }
-  .auth-features li { font-size: 0.8125rem; }
+  .auth-figure-value { font-size: 1.75rem; }
+  .auth-thesis { font-size: 0.8125rem; }
+  .auth-anchor { font-size: 0.75rem; }
   .auth-main { align-content: start; padding: 20px 16px 36px; }
 }
 

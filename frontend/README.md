@@ -70,8 +70,12 @@ has none — and all three are registered in services this repository does not o
 cross-origin calls are refused. `backend/docker-compose.yml` already sets it.
 
 Without a session the page shows only the sign-in screen (`src/views/AuthView.tsx`): every
-workspace route needs a bearer, so there is nothing true to show before one exists. It offers two
-Keycloak round trips — **Iniciar sesión** (`/protocol/openid-connect/auth`) and **Crear cuenta**
+workspace route needs a bearer, so there is nothing true to show before one exists. Its left
+column carries the entry pitch — the figures of the last season in the Región de Valparaíso, the
+sentence that states the differentiator, and the four recorridos (Territorio, Acciones preventivas,
+Observaciones de campo, Historial de lotes), written as text and never as links, because before a
+session the app renders this view whatever the hash says. It offers two Keycloak round trips —
+**Iniciar sesión** (`/protocol/openid-connect/auth`) and **Crear cuenta**
 (`/protocol/openid-connect/registrations`) — and `#registro` opens the second tab directly. Both
 pages are Keycloak's own, styled by the `firewatch` login theme; registration must be enabled in
 the realm, see [`backend/docs/keycloak-realm-setup.md`](../backend/docs/keycloak-realm-setup.md#self-registration-and-the-firewatch-login-theme).
