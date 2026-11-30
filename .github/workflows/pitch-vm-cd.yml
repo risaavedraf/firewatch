@@ -63,7 +63,7 @@ jobs:
   gate:
     name: CI gate for the exact main SHA
     if: >-
-      github.repository == 'risaavedraf/firewatch-dev' &&
+      github.repository == 'risaavedraf/firewatch' &&
       github.server_url == 'https://github.com' &&
       github.ref == 'refs/heads/main' &&
       ((github.event_name == 'workflow_dispatch' && vars.PITCH_CD_ENABLE_MANUAL == 'true') ||
@@ -89,7 +89,7 @@ jobs:
       - name: Wait for the aggregate's run of this SHA
         env:
           CD_API_URL: ${{ github.api_url }}
-          CD_REPOSITORY: risaavedraf/firewatch-dev
+          CD_REPOSITORY: risaavedraf/firewatch
           CD_TOKEN: ${{ github.token }}
           CD_SHA: ${{ github.sha }}
           CD_WORKFLOW_PATH: .github/workflows/pitch-main-ci.yml
@@ -106,7 +106,7 @@ jobs:
     # Deliberately not conditioned on the gate's result: a re-run of only this job
     # is allowed, and it repeats every check below instead of inheriting a green.
     if: >-
-      github.repository == 'risaavedraf/firewatch-dev' &&
+      github.repository == 'risaavedraf/firewatch' &&
       github.server_url == 'https://github.com' &&
       github.ref == 'refs/heads/main' && vars.PITCH_CD_ENABLE_MANUAL == 'true' &&
       (github.event_name == 'workflow_dispatch' ||
@@ -134,7 +134,7 @@ jobs:
       # Pinned canonical identity. A fork, a renamed repository or another GitHub
       # host must edit this file under review; it never inherits the value from the
       # event, so a copied workflow cannot deploy to another repository.
-      CD_REPOSITORY: risaavedraf/firewatch-dev
+      CD_REPOSITORY: risaavedraf/firewatch
       CD_CANONICAL_HOST: github.com
       # The SHA the run was created for. No other SHA is accepted below.
       CD_SHA: ${{ github.sha }}

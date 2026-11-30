@@ -51,13 +51,13 @@ grep -q '^name: Pitch VM CD$' "$vm" ||
 	fail "the VM CD is no longer named \"Pitch VM CD\": the Pages CD would never fire"
 
 # ── Who may run it ──────────────────────────────────────────────────────────
-grep -q "github.repository == 'risaavedraf/firewatch-dev'" "$wf" || fail "the canonical repository is not pinned"
+grep -q "github.repository == 'risaavedraf/firewatch'" "$wf" || fail "the canonical repository is not pinned"
 grep -q "github.server_url == 'https://github.com'" "$wf" || fail "the canonical host is not pinned"
 grep -q "vars.PITCH_PAGES_CD_ENABLE == 'true'" "$wf" || fail "the Pages CD must be dormant without PITCH_PAGES_CD_ENABLE"
 grep -q "github.event.workflow_run.conclusion == 'success'" "$wf" ||
 	fail "only a successful VM deploy may be followed: a skipped or failed one must publish nothing"
 grep -q "github.event.workflow_run.head_branch == 'main'" "$wf" || fail "only a main VM run may be followed"
-grep -q "github.event.workflow_run.head_repository.full_name == 'risaavedraf/firewatch-dev'" "$wf" ||
+grep -q "github.event.workflow_run.head_repository.full_name == 'risaavedraf/firewatch'" "$wf" ||
 	fail "a VM run from a fork must not be followed"
 grep -q "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" "$wf" ||
 	fail "a manual publish must be from main"
@@ -99,7 +99,7 @@ grep -q "CD_SHA: \${{ github.event_name == 'workflow_run' && github.event.workfl
 grep -q 'ref: \${{ env.CD_SHA }}' "$wf" || fail "the checkout must name the SHA being published"
 grep -q 'persist-credentials: false' "$wf" || fail "the checkout must leave the token out of .git/config"
 grep -q 'CD_WORKFLOW_PATH: .github/workflows/pitch-main-ci.yml' "$wf" || fail "the gate must ask the authoritative aggregate"
-grep -q 'CD_REPOSITORY: risaavedraf/firewatch-dev' "$wf" || fail "the gate must query the pinned repository"
+grep -q 'CD_REPOSITORY: risaavedraf/firewatch' "$wf" || fail "the gate must query the pinned repository"
 grep -q 'gate.sh fresh' "$wf" || fail "the publish must refuse a SHA main has moved past"
 grep -q 'gate.sh wait' "$wf" || fail "the publish must require a green aggregate for the SHA"
 grep -q -- '--commit-hash "\$CD_SHA"' "$wf" || fail "the upload must record the SHA it publishes"

@@ -48,10 +48,26 @@ VM y el workflow no hace ni una llamada a la API.
 El CD **no inventa** ninguno de esos valores. Si falta uno, el job de despliegue se
 detiene enumerando los nombres que faltan y no se conecta.
 
-La identidad también está **fijada en el workflow**: `risaavedraf/firewatch-dev` y
+La identidad también está **fijada en el workflow**: `risaavedraf/firewatch` y
 `github.com` son literales, y los dos jobs se niegan si `github.repository` o
 `github.server_url` no coinciden. Un fork, un repositorio renombrado o otro host de
 GitHub tienen que editar el archivo bajo revisión; no heredan el valor del evento.
+
+**El repositorio se renombró** de `risaavedraf/firewatch-dev` a `risaavedraf/firewatch`.
+Con el nombre viejo fijado, `github.repository` ya no coincidía y los dos workflows
+quedaban en *skipped* en cada corrida; los literales ahora son el nombre nuevo. El clon
+dedicado de la VM se hizo con el nombre viejo, y el workflow compara la URL completa de
+su `origin` (§El clon dedicado y su `origin`), así que el operador la actualiza una vez,
+desde la VM:
+
+```bash
+git -C ~/firewatch-cd/checkout remote set-url origin https://github.com/risaavedraf/firewatch.git
+git -C ~/firewatch-cd/checkout remote get-url origin   # debe imprimir la URL nueva
+git -C ~/firewatch-cd/checkout fetch origin            # GitHub responde con el nombre nuevo
+```
+
+La carpeta de trabajo `~/firewatch-dev` de la VM es una ruta, no el repositorio: no
+cambia con el renombre.
 
 ## La CI autoritativa: `pitch-main-ci.yml`
 
@@ -181,7 +197,7 @@ desplegar compara la **URL completa** —no la cola— contra tres formas canón
 - `ssh://git@<host>/<owner>/<repo>` (con o sin `.git`),
 
 donde `<host>` y `<owner>/<repo>` son los valores **fijados** en el workflow
-(`github.com`, `risaavedraf/firewatch-dev`). Se comprueban dos valores: el que está
+(`github.com`, `risaavedraf/firewatch`). Se comprueban dos valores: el que está
 configurado (`git config --get remote.origin.url`) y el **efectivo** que `git` usará
 para el fetch (`git remote get-url origin`, que expande `url.*.insteadOf`). Un alias
 SSH (`git@github.com-trabajo:...`), un espejo o una URL que solo termina igual se
@@ -245,8 +261,8 @@ Con el usuario que ya ejecutó `up.sh` (el mismo `HOME`), y desde la VM:
 ls -l ~/.firewatch-pitch.env
 
 # 2. Un clon dedicado, distinto del checkout de trabajo, con el remoto canónico del
-#    workflow: `github.com` y `risaavedraf/firewatch-dev`.
-git clone https://github.com/risaavedraf/firewatch-dev.git ~/firewatch-cd/checkout
+#    workflow: `github.com` y `risaavedraf/firewatch`.
+git clone https://github.com/risaavedraf/firewatch.git ~/firewatch-cd/checkout
 
 # 3. Una clave dedicada para el CD.
 ssh-keygen -t ed25519 -N '' -C pitch-cd -f ~/.ssh/pitch-cd
@@ -257,7 +273,7 @@ printf 'restrict %s\n' "$(cat ~/.ssh/pitch-cd.pub)" >> ~/.ssh/authorized_keys
 cat ~/.ssh/pitch-cd
 ```
 
-El comando de arriba usa la forma HTTPS del remoto. `git@github.com:risaavedraf/firewatch-dev.git`
+El comando de arriba usa la forma HTTPS del remoto. `git@github.com:risaavedraf/firewatch.git`
 es la misma URL para una VM que autentica contra GitHub por clave SSH, y el workflow
 acepta cualquiera de las tres formas que enumera §El clon dedicado y su `origin`: lo
 que compara es la URL completa, no la forma de transporte. Las credenciales del clon

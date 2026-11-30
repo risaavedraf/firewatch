@@ -43,14 +43,14 @@ jobs:
   publish:
     name: Publish that SHA to Cloudflare Pages
     if: >- # Repository variable: `vars` cannot see an environment variable at job-definition time.
-      github.repository == 'risaavedraf/firewatch-dev' &&
+      github.repository == 'risaavedraf/firewatch' &&
       github.server_url == 'https://github.com' &&
       vars.PITCH_PAGES_CD_ENABLE == 'true' &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
        (github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.head_branch == 'main' &&
-        github.event.workflow_run.head_repository.full_name == 'risaavedraf/firewatch-dev'))
+        github.event.workflow_run.head_repository.full_name == 'risaavedraf/firewatch'))
     runs-on: ubuntu-24.04
     # npm ci, a Vite build and one upload: minutes at most.
     timeout-minutes: 20
@@ -73,7 +73,7 @@ jobs:
     env:
       CD_API_URL: ${{ github.api_url }}
       # Pinned canonical identity, as in the VM CD.
-      CD_REPOSITORY: risaavedraf/firewatch-dev
+      CD_REPOSITORY: risaavedraf/firewatch
       # The VM run's head SHA on the automatic path, the run's own SHA otherwise.
       CD_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
       CD_WORKFLOW_PATH: .github/workflows/pitch-main-ci.yml
