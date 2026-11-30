@@ -4,14 +4,23 @@ Unit V1-D-04. This report gives a verdict for every WCAG 2.1 Level A and AA crit
 frontend, and names the tool, the date and the measurement behind each one. It covers the public sign-in screen,
 the twelve routed views (`#overview`, `#executive`, `#infrastructure`, `#history`, `#compare`, `#actions`,
 `#observations`, `#simulator`, `#sources`, `#jobs`, `#notifications`, `#audit`), and the two Keycloak pages that
-carry the FireWatch login theme (sign-in and account creation).
+carry the FireWatch login theme (sign-in and account creation). Since 2026-11-30 it also covers the PM-12
+vegetation layer on the `#overview` map, measured on the tree that joins this branch with
+`feat/pm-12-vegetation-map`.
 
 **This is not a conformance statement.** The first measurement of 2026-11-30 found ten failures on `d63c697`.
 All ten are corrected on this branch and the criteria were measured again after the correction. A review of
 the report then found an eleventh, the line between two communes on the map (1.4.11, F11); it is corrected and
 measured the same way. Seventeen criteria are still **Not evaluated**,
-each with its reason, so the report does not yet give a pass or a fail for every applicable criterion. The
-report uses four verdicts:
+each with its reason, so the report does not yet give a pass or a fail for every applicable criterion.
+
+**This report does not close V1-D-04.** The row (`odd/tasks/v1-produccion.md`, V1-D-04) asks for a pass or a fail
+on every applicable criterion, and seventeen are still Not evaluated. The screen-reader test that the closure
+record fixes in D5 (`odd/entrega/acta-cierre.md`) — three flows: entrada y sesión; mapa → ficha de comuna;
+comparador de zonas — has not been run: no assistive technology was used in this pass. The corrections below
+improve the state of the row; they do not close it.
+
+The report uses four verdicts:
 
 | Verdict | Meaning |
 | --- | --- |
@@ -29,7 +38,7 @@ pattern is stated.
 
 | Item | Value |
 | --- | --- |
-| Baseline | First pass: `d63c697` (`origin/dev`, after PR #181). Second pass: the same tree plus the corrections of branch `fix/v1-d-04-wcag-aa`. PR #186 (PM-12 vegetation layer) is **not** included and was not measured |
+| Baseline | First pass: `d63c697` (`origin/dev`, after PR #181). Second pass: the same tree plus the corrections of branch `fix/v1-d-04-wcag-aa`. Third pass (2026-11-30): this branch merged with `feat/pm-12-vegetation-map` (`f7614ba`, which carries `origin/dev` at `7a086ce`), so the PM-12 vegetation layer is measured with the corrections applied |
 | Stack | Disposable Compose project `firewatch-demo` (gateway `127.0.0.1:8080`, Keycloak `127.0.0.1:8081` with the `firewatch` login theme), seeded demo data |
 | Frontend | `npm run build:local` then `npm run serve` (`http://localhost:4173`, the registered redirect URI) |
 | Session | Real authorization-code + PKCE sign-in through Keycloak, driven by the probe. `demo-admin` at both widths. `demo-viewer` at 1280×720 for the role-restricted states. No token was forged or intercepted |
@@ -170,6 +179,22 @@ capture of this pass. Hover is a pointer affordance, not a state 1.4.11 requires
 | 4.1.1 Parsing (A) | Pass | The 2023 WCAG 2.1 erratum treats 4.1.1 as always satisfied for HTML. axe reported no duplicate-ID or ARIA-validity violation | — |
 | 4.1.2 Name, Role, Value (A) | Pass | axe: 0 violations. 553 stops, each with a role and a non-empty name. States were verified by the journeys: `aria-expanded` on «Más destinos», `aria-pressed` on map shapes, `aria-selected` on the sign-in tabs, `aria-current="page"` after navigation | `#source-review`'s label is not exposed (see 1.3.1). Keycloak sets an empty `aria-invalid=""` on its inputs (axe «incomplete»; ignored by assistive technology) |
 | 4.1.3 Status Messages (AA) | Not evaluated | Live regions exist on every page (1–12 per page) | No announcement was read. No screen reader or virtual reader ran in this pass |
+
+### PM-12 vegetation layer (third pass, 2026-11-30)
+
+PM-12 paints each commune with the environment class the synthetic vegetation layer declares (a colouring that
+replaces the risk colours while it is on, not an overlay), with a key and its attribution
+(«SINTÉTICO · SINTETICO_SEED_V1 · Capa de vegetación de demostración»). It is measured on the joined tree, with
+the corrections applied:
+
+| Criterion | Measurement | Result |
+| --- | --- | --- |
+| 1.4.11 Non-text Contrast | The four class plates measure ≥ 3.12:1 against the ocean and the inset surfaces (lowest `forestal-denso` over `--surface-raised`). PM-12 outlined each class in its own `--veg-*-line` tone, 1.22–1.32:1 against the plate — the F11 failure again — so the classes take the shared `--canvas` boundary: ≥ 4.06:1. `tests/a11y/wcag-conformance.test.ts` now measures nine plate states (57 plate × backdrop pairs). Rendered, outlines removed vs present: boundary pixels over the class plates median 3.50:1 (1280) and 3.90:1 (390), p90 5.90 / 6.00:1; the lower decile (~1.5:1) is the anti-aliased fringe | Pass |
+| 2.4.7 / 1.4.11 Focus Visible | With the layer on: 77 stops at 1280 and 76 at 390, every one with an indicator; the 38 / 37 communes measure ≥ 3.83:1 (median 10.77 at 1280, 15.75 at 390); `#map-vegetation-toggle` 9.65:1 / 11.31:1. The same route in risk mode after the merge: communes ≥ 3.24:1, no weak stop. The commune focus pair (`--ink` stroke, `--canvas` halo) holds on the class plates: the halo measures ≥ 4.06:1 against each | Pass |
+| 2.4.7 Focus Visible (cards) | The key floats over the map at 1280 px; the camera's reveal rule treats it as a card, so a focused commune is never left under it. At ≤ 720 px the key is a block under the map | Pass |
+| 1.4.3 / axe | 0 axe violations at both widths with the layer on; the backdrop probe decided 51 samples (28 at 1280, 23 at 390), key and attribution text included, with 0 failures | Pass |
+| 1.4.1 Use of Color | The key and the legend name every class in words, with the swatch `aria-hidden`; a commune's class is also in the sector table (`#sector-coverage-table`) and in the hover card. The commune shapes' accessible names do not include the class | Not evaluated (as the rest of 1.4.1) |
+| 2.1.1 Keyboard | `#map-vegetation-toggle` is a native `button` with `aria-pressed`, in the Tab order with the layer buttons; disabled with `aria-describedby` pointing at the reason while the layer cannot be shown | Pass |
 
 ### `demo-viewer` pass
 
