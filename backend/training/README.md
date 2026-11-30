@@ -374,15 +374,23 @@ exports an artifact and measures it next to climatology. That is the **engineeri
 -- source, panel, artifact, metrics -- and not evidence about fire behaviour. What a
 reader would otherwise get wrong:
 
-* **It closes no criterion of `odd/tasks/v1-produccion.md`**: the label is still the
-  access-gated real registry, so the front is **partial** and no number here is validation.
-* **The fire draw uses the same day's weather, with no lag**, so any metric measures the
+* **The label is invented, in two halves.** A comuna-day catches fire when an **ignition**
+  happens -- a draw from the month's seasonality alone, in a seed stream of its own, with
+  no weather argument at all -- or when a **spread** does, and the spread is the weather:
+  the day's temperature, humidity, wind and wet-day penalty, around three declared
+  reference values. The day's probability is `1 - (1 - p_ignition)(1 - p_spread)`, so the
+  seven cells no longer determine the label -- and any metric here still measures the
   generator.
+* **No number here is validation.** The label is invented, not the access-gated CONAF
+  registry: `L34` of `odd/tasks/v1-produccion.md` closed `V1-F-02`, `V1-F-12` and
+  `V1-F-13` under the synthetic scope as a scope decision, and the CONAF registry plus
+  real meteorology on the quiet days remain the condition that reopens the front.
 * **The artifact carries its synthetic provenance in its own bytes**, so it must not be
-  registered in `models` and must not be activated.
-* **The probability is calibrated**: a Platt map fitted on a validation window inside the
-  training seasons and folded into the exported `intercept` and `coef`. A forest winner is
-  refused -- the format has no calibrator field -- so such a panel fails loudly.
+  registered in `models`, must not be activated and must not be served by `risk`.
+* **The probability is calibrated**: a Platt map fitted **out of fold** on the training
+  calendar -- cut into 5 blocks of consecutive days, each scored by a model fitted on the
+  other 4 -- and folded into the exported `intercept` and `coef`. A forest winner is
+  refused -- the format has nowhere to put a post-hoc map -- so such a panel fails loudly.
 * **The thresholds are a declared capacity** (`--capacity-medium`, `--capacity-high`, today
   10% and 2%), which is the owner's operational decision, not a modelling choice.
 * **Generation is deterministic from the seed and nothing generated is committed**; the

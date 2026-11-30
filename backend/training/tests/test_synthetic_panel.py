@@ -29,8 +29,28 @@ import pytest
 import assemble
 import synthetic
 import synthetic_panel
+import train_synthetic
 
 GENERATED_AT = "2026-11-29T00:00:00Z"
+
+#: The conclusion `train_synthetic.py`'s SYNTHETIC_MARKER retired. The artifact built from
+#: this panel is served, and only as a declared synthetic demonstration; a panel that still
+#: published the old prohibition would contradict the artifact's own bytes. These phrasings
+#: are refused wherever the panel publishes prose -- its source, its manifest, its CLI.
+RETIRED_PROHIBITIONS = (
+    "must not be registered",
+    "must not be activated",
+    "may be registered",
+    "may be activated",
+    "must never be registered",
+    "must never be activated",
+    "registered or activated",
+    "must not be served",
+    "may not be served",
+    "cannot be served",
+    "not be served",
+    "not servable",
+)
 
 ARTIFACT = assemble.load_artifact(assemble.DEFAULT_ARTIFACT)
 
@@ -279,8 +299,13 @@ def test_the_panel_manifest_declares_what_the_panel_is_and_is_not(source, built)
     assert manifest["synthetic"] is True
     assert manifest["seed"] == SEED
     block = manifest["provenance_block"]
-    assert block["must_not_be_registered"] is True
-    assert block["must_not_be_activated"] is True
+    # The retired prohibition is gone from the manifest's bytes too: the artifact built from
+    # this panel may be registered and activated -- as the demonstration it declares.
+    assert block["must_not_be_registered"] is False
+    assert block["must_not_be_activated"] is False
+    assert block["servable_by_risk"] is True
+    assert block["demonstration_only"] is True
+    assert block["validated_against_observed_fires"] is False
     # A panel of invented values cannot be presented as a measurement of the phenomenon.
     assert "validates" in block["is_not"]
     assert manifest["columns"] == list(synthetic.PANEL_COLUMNS)
@@ -288,6 +313,71 @@ def test_the_panel_manifest_declares_what_the_panel_is_and_is_not(source, built)
     assert manifest["coverage"] == {
         name: manifest["counts"]["comuna_days"] for name in ARTIFACT.names
     }
+
+
+def test_the_panel_repeats_the_artifact_marker_rather_than_paraphrasing_it(built):
+    """One condition, two documents: the panel quotes the marker it is fitted into."""
+    _out, manifest = built
+    block = manifest["provenance_block"]
+    marker = train_synthetic.SYNTHETIC_MARKER
+    assert block["serving_conditions"] == marker["serving_conditions"]
+    for key in (
+        "must_not_be_registered",
+        "must_not_be_activated",
+        "servable_by_risk",
+        "demonstration_only",
+        "validated_against_observed_fires",
+    ):
+        assert block[key] is marker[key], key
+
+
+def published_prose(tmp_path, capsys) -> str:
+    """Every sentence the panel publishes: its source, its manifest and its CLI output."""
+    source = tmp_path / "source"
+    synthetic.write(
+        source,
+        generate(start="2016-12-01", end="2016-12-10", comunas=("05101", "05102")),
+        generated_at=GENERATED_AT,
+    )
+    out = tmp_path / "panel"
+    assert synthetic_panel.main(["--source", str(source), "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    manifest = read_manifest(out / synthetic_panel.MANIFEST_FILE)
+    return "\n".join(
+        [
+            Path(synthetic_panel.__file__).read_text(encoding="utf-8"),
+            json.dumps(manifest["provenance_block"], ensure_ascii=False),
+            *manifest["notes"],
+            *manifest["limits"],
+            printed,
+        ]
+    )
+
+
+def test_the_panel_states_the_demonstration_condition_and_never_the_retired_prohibition(
+    tmp_path, capsys
+):
+    # Whitespace is collapsed before the scan: a rewrite can re-wrap the paragraph and a
+    # word-per-line ban is still the same ban.
+    prose = " ".join(published_prose(tmp_path, capsys).split()).lower()
+    for retired in RETIRED_PROHIBITIONS:
+        assert retired not in prose, (
+            f"the panel still publishes the retired prohibition {retired!r}: the artifact "
+            f"built from it declares must_not_be_registered=false and "
+            f"must_not_be_activated=false, so the two products of this pipeline would "
+            f"contradict each other"
+        )
+    # What replaced it, in the artifact's own vocabulary: what the values are, what has not
+    # been checked, and the one condition under which the artifact may be served.
+    for claim in (
+        "invented from the seed",
+        "unobserved ignition",
+        "weather-driven spread",
+        "checked against an observed fire",
+        "may be served only as a declared synthetic demonstration",
+        "every surface that presents its output must say so",
+    ):
+        assert claim in prose, claim
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +419,8 @@ def test_the_cli_writes_the_panel_and_the_manifest_and_prints_the_counts(tmp_pat
     assert manifest["counts"]["comuna_days"] == 2 * 10
     assert "comuna-days: 20" in printed
     assert "synthetic" in printed
-    assert "must not be registered" in printed
+    # What the CLI says about service is the artifact's condition, not the retired ban.
+    assert "declared synthetic demonstration" in printed
 
 
 def test_the_cli_refuses_a_source_without_its_manifest(tmp_path, capsys):

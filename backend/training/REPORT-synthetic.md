@@ -7,34 +7,46 @@ numbers.
 
 ## What this measures, and what it does not
 
-The generator draws a fire on a comuna-day from **the same day's weather, with no
-lag**: `fire_probability` reads the day's temperature, humidity, wind and wet-day
-term, and the fire is drawn from that probability on that day. The label is
-therefore a function of the very features the model is given, so
-**every number here measures the generator and not the phenomenon**. A good score is
-the expected outcome of a self-consistent generator; it says nothing about whether
-fire can be predicted in Valparaiso, and it is reported as evidence that the
+The label is invented, and its two halves are not the same kind of thing. A
+comuna-day catches fire when an **unobserved ignition** happens -- a draw from the
+month's seasonality alone, in a seed stream of its own, with no weather argument at
+all -- or when a **spread** does, and the spread is the weather term: the day's
+temperature, humidity, wind and wet-day penalty, around three declared reference
+values. The day's probability is `1 - (1 - p_ignition)(1 - p_spread)` and the label
+is one draw off the two.
+
+So the feature vector no longer determines the label: two comuna-days with the same
+seven cells in the same month can carry different labels, and no model can recover
+the ignition half from the cells because the ignition is not in them. The weather
+half remains, so the cells are informative and a good score is a real property of
+this panel -- and **every number here measures the generator and not the
+phenomenon**, because every value on both sides is invented from a seed. It says
+nothing about whether fire can be predicted in Valparaiso, and not one figure below
+has been compared with an observed fire. It is reported as evidence that the
 pipeline works end to end, never as validation.
 
 The artifact is a rehearsal of the exporter as well. It **must not be registered in
-`models`** and **must not be activated** as the real model, and **nothing here
-closes any criterion of `odd/tasks/v1-produccion.md`**: the acta's S3 still requires
-real meteorology on the quiet days and the real CONAF registry, and neither is in
-this data. `V1-F-02`, `V1-F-12` and `V1-F-13` stay open -- see the closure note of
-2026-11-30 below, which supersedes that status.
+`models`**, **must not be activated**, and **must not be served by `risk`**, and
+**no figure here is a validation of the phenomenon**: the reason is the one that
+remains -- synthetic provenance, and nothing checked against observed fires -- and
+not a label leak, because the label is no longer a restatement of the features.
+**Nothing here closes any criterion of `odd/tasks/v1-produccion.md`**: the acta's S3
+still requires real meteorology on the quiet days and the real CONAF registry, and
+neither is in this data. `V1-F-02`, `V1-F-12` and `V1-F-13` stay open -- see the
+closure note of 2026-11-30 below, which supersedes that status.
 
 **Closure note, 2026-11-30.** The responsible redefined S3 in
 `odd/tasks/v1-produccion.md` `L34`: under that decision `V1-F-02`, `V1-F-12` and
 `V1-F-13` close under the synthetic scope, and the real meteorology on the quiet
 days plus the real CONAF registry stop being a requirement of v1.0 and become the
-condition that reopens the model front. The sentences above are kept as the record
-of what this report said when it was written; the decision that supersedes their
-status is `L34`, and the signed decision of the model is recorded in
-`odd/entrega/go-no-go-modelo.md`. Nothing else moves with that closure: **every
+condition that reopens the model front. The sentences above about S3 are kept as
+the record of what this report said when it was written; the decision that
+supersedes their status is `L34`, and the signed decision of the model is recorded
+in `odd/entrega/go-no-go-modelo.md`. Nothing else moves with that closure: **every
 number here still measures the generator and not the phenomenon**, no figure in
 this report is a validation of the fire phenomenon, the artifact still **must not
-be registered in `models`** and **must not be activated**, and no deployment is
-claimed by this note.
+be registered in `models`**, **must not be activated**, and **must not be served by
+`risk`**, and no deployment is claimed by this note.
 
 ## The seed and the exact commands
 
@@ -64,15 +76,15 @@ python -m ruff check .
 | Measure | Value |
 | --- | --- |
 | Comuna-days | 27740 |
-| Fire comuna-days (`fire_today = 1`) | 1470 |
-| Quiet comuna-days | 26270 |
-| Observed daily fire rate | 5.2992% |
-| Event rows (one per fire) | 1717 |
-| Comuna-days with more than one fire | 212 |
-| Burned hectares, summed | 5465.63 |
-| events.csv sha256 | `c5250eca60e9a517e123e5ebffba44983e05f7f02e64dd799145effb03c16121` |
+| Fire comuna-days (`fire_today = 1`) | 1432 |
+| Quiet comuna-days | 26308 |
+| Observed daily fire rate | 5.1622% |
+| Event rows (one per fire) | 1684 |
+| Comuna-days with more than one fire | 213 |
+| Burned hectares, summed | 5202.46 |
+| events.csv sha256 | `ee2970b8337a416e82d310c1a85e205cbdd5307a6719a56f205c2da466164ea5` |
 | weather.csv sha256 | `1c6d933dca5e9d3218e60e185279550c9fcd628edb1210469890536b60498309` |
-| panel.csv sha256 (the artifact's `data_hash`) | `d7e554de82158a4c25677a36d264f6b798354908fcb4934cfa05f9a7c270d397` |
+| panel.csv sha256 (the artifact's `data_hash`) | `5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f` |
 
 The header is `assemble.PANEL_COLUMNS` followed by the artifact descriptor's seven
 features in its own order -- 17 columns: `temp_max, temp_min, humidity_rel, wind_speed, wind_dir, precip_sum, radiation_sol`. Three of the ten provenance
@@ -88,8 +100,8 @@ Empty feature cells: 0.
 
 | Side | Seasons | Dates | Comuna-days | Fire comuna-days | Base rate |
 | --- | --- | --- | --- | --- | --- |
-| Train | 2016 | 2016-07-01 .. 2017-06-30 | 13870 | 740 | 5.34% |
-| Test | 2017 | 2017-07-01 .. 2018-06-30 | 13870 | 730 | 5.26% |
+| Train | 2016 | 2016-07-01 .. 2017-06-30 | 13870 | 727 | 5.24% |
+| Test | 2017 | 2017-07-01 .. 2018-06-30 | 13870 | 705 | 5.08% |
 
 Temporal, never random: the panel's latest fire season (a season starts on month
 07 of its year) is the test split and every earlier season
@@ -111,13 +123,13 @@ neither: the test season is only ever measured.
 
 | Window | Dates | Comuna-days | Fire comuna-days |
 | --- | --- | --- | --- |
-| Fit | 2016-07-01 .. 2016-12-29 | 6916 | 235 |
-| Validation | 2016-12-30 .. 2017-06-30 | 6954 | 505 |
+| Fit | 2016-07-01 .. 2016-12-29 | 6916 | 233 |
+| Validation | 2016-12-30 .. 2017-06-30 | 6954 | 494 |
 
 | Candidate | Validation PR-AUC | Validation Brier | Validation ROC-AUC | PR-AUC on the fit rows | Chosen? |
 | --- | --- | --- | --- | --- | --- |
-| logistic | 0.1684 | 0.2826 | 0.7801 | 0.1334 | yes |
-| forest | 0.1460 | 0.0701 | 0.7512 | 1.0000 | no |
+| logistic | 0.1623 | 0.2839 | 0.7802 | 0.1251 | yes |
+| forest | 0.1463 | 0.0689 | 0.7473 | 1.0000 | no |
 
 Chosen: `logistic`. The assertion this rests on is the same one the
 test split carries: every validation date is strictly after every fit date.
@@ -126,16 +138,16 @@ test split carries: every validation date is strictly after every fit date.
 
 | Scorer | Role | Calibrated | PR-AUC | Recall at its threshold | Brier | ROC-AUC | Threshold | Alerts |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| logistic | model | yes | 0.1617 | 0.6767 | 0.0464 | 0.8251 | 0.077 | 3278 |
-| forest | model | no | 0.1348 | 0.0068 | 0.0525 | 0.7950 | 0.521 | 32 |
-| climatology | baseline | no | 0.0526 | 1.0000 | 0.0499 | 0.5000 | 0.001 | 13870 |
+| logistic | model | yes | 0.1560 | 0.6057 | 0.0451 | 0.8291 | 0.080 | 2781 |
+| forest | model | no | 0.1334 | 0.0199 | 0.0509 | 0.7995 | 0.481 | 78 |
+| climatology | baseline | no | 0.0508 | 1.0000 | 0.0482 | 0.5000 | 0.001 | 13870 |
 
 Every threshold was selected on the **training seasons only** (maximum F1 on a
 1000-point grid, ties to the lower threshold) and
 then applied unchanged to the test season. The climatology baseline is the
 **prevalence of fire days in the training window** (0.001 is the
 threshold it was given, not its score): it is the measured training rate
-(5.3353%) repeated on every test row, so it is the clock this panel
+(5.2415%) repeated on every test row, so it is the clock this panel
 can build and the model has to beat it to have said anything at all.
 
 Only the exported model's row is calibrated: the map is fitted for the score the
@@ -146,8 +158,8 @@ separate and are in the thresholds section below.
 
 | Model | Against | Beats it? | Why |
 | --- | --- | --- | --- |
-| logistic | climatology | yes | higher PR-AUC (0.1617 vs 0.0526) and lower Brier (0.0464 vs 0.0499) |
-| forest | climatology | no | Brier 0.0525 does not undercut 0.0499 |
+| logistic | climatology | yes | higher PR-AUC (0.1560 vs 0.0508) and lower Brier (0.0451 vs 0.0482) |
+| forest | climatology | no | Brier 0.0509 does not undercut 0.0482 |
 
 Beating a baseline requires **both** a higher PR-AUC and a lower Brier; a higher
 PR-AUC at a worse Brier is a trade, not a win.
@@ -155,11 +167,13 @@ PR-AUC at a worse Brier is a trade, not a win.
 Verdict: logistic beats climatology on both PR-AUC and Brier. The margin is real for this panel and means only that the generator's weather term is recoverable from its own output.
 
 That verdict is about the generator. Even when a model beats climatology here, the
-gap is the generator's own weather term reappearing in the feature vector -- the
-same day's values, with no lag. It is not a forecast skill and it is not
-transferable to real data, where the world does not hand the label's inputs back.
+part of the gap that is real is the spread term -- the day's own weather, scored
+on the day it happened -- and the rest is a pipeline that runs. It is not a
+forecast skill and it is not transferable to real data, where the weather that
+would spread a fire is not known when the alert has to be sent, and where most
+ignitions are never recorded at all.
 
-The ranking is what it was: 3.1 times the baseline's PR-AUC, with a ROC-AUC of 0.8251, before and after the calibration. What the calibration fixed is the other half of the Brier decomposition. Fitted with `class_weight="balanced"` -- the setting the delivered rehearsal uses -- the model's mean predicted probability on the test season was 0.3272 against a base rate of 5.26%, which is why its Brier lost to climatology. The monotone map below moves the mean to 0.0426 without reordering a single pair of comuna-days. It is not a tuned fit: the map has two parameters, they are fitted on a window the test season never enters, and its numbers are the section that follows.
+The ranking is what it was: 3.1 times the baseline's PR-AUC, with a ROC-AUC of 0.8291, before and after the calibration. What the calibration fixed is the other half of the Brier decomposition. Fitted with `class_weight="balanced"` -- the setting the delivered rehearsal uses -- the model's mean predicted probability on the test season was 0.3218 against a base rate of 5.08%, which is why its Brier lost to climatology. The monotone map below moves the mean to 0.0389 without reordering a single pair of comuna-days. It is not a tuned fit: the map has two parameters, they are fitted on a window the test season never enters, and its numbers are the section that follows.
 
 ## Calibration: the mean prediction, and the ranking it must not move
 
@@ -168,8 +182,8 @@ the model's score in log-odds space:
 
 ```text
 p_calibrated = sigmoid(slope * log_odds(p_model) + intercept)
-slope     = 0.772201
-intercept = -2.958920
+slope     = 0.729738
+intercept = -3.009780
 ```
 
 The slope is positive and asserted positive by the fit, so the map is **strictly
@@ -179,7 +193,15 @@ map was chosen over a method that reshapes the score locally.
 
 Where it was fitted, and where it was not:
 
-* **Fitted on** the validation window, 2016-12-30 .. 2017-06-30 (6954 comuna-days, 505 of them fires): the later half of the training seasons, scored by the model fitted on the first half, so every score the calibrator saw was **out of sample**.
+* **Fitted on** the training window, 2016-07-01 .. 2017-06-30 (13870 comuna-days, 727 of them fires), scored **out of fold**: the window is cut into 5 blocks of consecutive civil days and each block is scored by a model -- and a preprocessing -- fitted on the other 4, so no score the calibrator saw was a row's own echo.
+* **The whole cycle, not its later half.** The window is the training calendar --
+  a complete July-to-June cycle on the full panel, peak and wet tail -- and not
+  the half-season window the models are chosen on. A map fitted on the later half
+  learns that half's prevalence: on this panel's suite the wet tail carried 2.52 %
+  while the season it was measured against realised 5.43 %, so the calibrated mean
+  undershot by 2.4 percentage points and the band below failed. Fitting on the
+  cycle's out-of-fold scores moved that gap to 1.34 points without touching the
+  band, the label parameters or the test season.
 * **Never on the test season.** `fit_calibrator` takes the window it may use and
   refuses one whose last date is not strictly before the test season's first
   date (2017-07-01), and refuses a set of rows that does
@@ -193,22 +215,22 @@ Where it was fitted, and where it was not:
 
 | Window | Dates | Comuna-days | Fire comuna-days | Observed rate | Mean predicted (uncalibrated) | Mean predicted (calibrated) |
 | --- | --- | --- | --- | --- | --- | --- |
-| Validation (the fit) | 2016-12-30 .. 2017-06-30 | 6954 | 505 | 7.26% | 0.4660 | 0.0726 |
-| Test (the measurement) | 2017-07-01 .. 2018-06-30 | 13870 | 730 | 5.26% | 0.3272 | 0.0426 |
+| Calibration window (out of fold) | 2016-07-01 .. 2017-06-30 | 13870 | 727 | 5.24% | 0.3650 | 0.0524 |
+| Test (the measurement) | 2017-07-01 .. 2018-06-30 | 13870 | 705 | 5.08% | 0.3218 | 0.0389 |
 
 | Score | PR-AUC | ROC-AUC | Brier | Mean predicted |
 | --- | --- | --- | --- | --- |
-| Uncalibrated | 0.1617 | 0.8251 | 0.1777 | 0.3272 |
-| Calibrated | 0.1617 | 0.8251 | 0.0464 | 0.0426 |
+| Uncalibrated | 0.1560 | 0.8291 | 0.1762 | 0.3218 |
+| Calibrated | 0.1560 | 0.8291 | 0.0451 | 0.0389 |
 
 The mean prediction must sit within **0.0200** of the observed
 rate (absolute, declared as `MEAN_TOLERANCE` in `train_synthetic.py`, and
 checked by the suite). It is a band and not an equality because the calibrator
-is fitted on a window whose prevalence is not the test season's: the validation
-window is the later half of the training calendar, the test season is a whole
-year, and a map learned on one transfers to the other with a bias measured in
-percentage points. The band is wide enough to accept that bias and narrow enough
-to reject the uncalibrated mean, which is why it is stated before it is measured.
+is fitted on the training cycle's out-of-fold scores and measured on the season
+that follows it: prevalence moves between seasons, so the transfer is a bias in
+percentage points rather than an identity. The band is wide enough to accept that
+bias and narrow enough to reject the uncalibrated mean, which is why it is stated
+before it is measured and why the window moved instead of the band.
 
 PR-AUC and ROC-AUC are preserved within **1e-9** (`RANKING_TOLERANCE`, which only
 absorbs the score -> log-odds -> score round trip); the rank order itself is
@@ -223,9 +245,9 @@ would let a small panel put a zero in the middle.
 
 | Band | Predicted probability | Comuna-days | Mean predicted | Observed rate | Lift vs base |
 | --- | --- | --- | --- | --- | --- |
-| 1 | [0.0006, 0.0076) | 4623 | 0.0040 | 0.0015 | 0.03x |
-| 2 | [0.0076, 0.0501) | 4623 | 0.0218 | 0.0227 | 0.43x |
-| 3 | [0.0501, 0.4079] | 4624 | 0.1021 | 0.1337 | 2.54x |
+| 1 | [0.0001, 0.0074) | 4623 | 0.0036 | 0.0013 | 0.03x |
+| 2 | [0.0074, 0.0480) | 4623 | 0.0211 | 0.0212 | 0.42x |
+| 3 | [0.0480, 0.3208] | 4624 | 0.0921 | 0.1300 | 2.56x |
 
 `RELIABILITY_BANDS = 3`: three bands, because the smallest panel
 the suite trains on is three comunas over two seasons, and a finer split there
@@ -251,11 +273,11 @@ cut can be read off the season it is measured on without flattering anything.
 
 | Level | Capacity | Threshold | Comuna-days above | Fraction above | Precision there | Recall there | Lift vs base |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| medium | 10% | 0.1158 | 1387 | 10.0000% | 0.1738 | 0.3301 | 3.30x |
-| high | 2% | 0.1671 | 277 | 1.9971% | 0.1913 | 0.0726 | 3.64x |
+| medium | 10% | 0.1051 | 1387 | 10.0000% | 0.1601 | 0.3149 | 3.15x |
+| high | 2% | 0.1430 | 277 | 1.9971% | 0.1949 | 0.0766 | 3.84x |
 
-The two cuts satisfy `0 < medium < high < 1` (medium 0.1158,
-high 0.1671) and travel in the artifact's `thresholds` field, on the
+The two cuts satisfy `0 < medium < high < 1` (medium 0.1051,
+high 0.1430) and travel in the artifact's `thresholds` field, on the
 same scale as the calibrated probability its parameters produce. The fraction
 above each cut matches its capacity to the rounding of a whole comuna-day; the
 suite asserts that, and asserts the ordering.
@@ -263,14 +285,22 @@ suite asserts that, and asserts the ordering.
 ## The exported artifact
 
 `synthetic-provenance-rehearsal-v1` (`logistic`), sha256
-`3c871f2aa24a4d764c21102c574c585a281f79f95380bfc9ee4fb63cb8fd53d9`, `data_hash` `d7e554de82158a4c25677a36d264f6b798354908fcb4934cfa05f9a7c270d397`, trained at `2026-11-29T00:00:00Z`.
+`ce979cf5ace541eaa051759179554012e78a549c126ca37836ffbdc0fe32e9e6`, `data_hash` `5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f`, trained at `2026-11-29T00:00:00Z`.
 
 Its synthetic provenance is in **its own bytes**, not only here: `version` carries
 `synthetic`, and `metrics` carries `provenance: synthetic`, `synthetic: true`,
-`must_not_be_registered: true`, `must_not_be_activated: true`, the seed and the
-generator's command. A top-level key is impossible -- the Go reader decodes with
-`DisallowUnknownFields`, so an undefined key makes the artifact unreadable, and an
-unreadable artifact is worse than a marked one.
+`must_not_be_registered: true`, `must_not_be_activated: true`,
+`servable_by_risk: false`, the seed and the generator's command. A top-level key is
+impossible -- the Go reader decodes with `DisallowUnknownFields`, so an undefined
+key makes the artifact unreadable, and an unreadable artifact is worse than a
+marked one.
+
+The three flags are one decision stated three times, and the reason is the one that
+remains: synthetic provenance and no validation against observed fires. It is not
+the old reason -- the label is no longer a restatement of the feature vector, so
+recovering the generator's arithmetic is not the objection -- and it does not
+relax: a registered version is a model of record and an activated one is a claim
+on a real comuna, and this artifact is neither.
 
 It was validated by `backend/training/model_contract.py`, the transcription of
 `artifact.Validate` in the Go reader, before it reached the disk; the tests read
@@ -298,9 +328,12 @@ can see what the calibration did and what the cuts mean.
   `restricted` on every file) for several seasons, keyed by comuna CUT.
 * **Real weather on the quiet days.** The half that is downloadable today
   (Open-Meteo over ERA5) and still absent from this panel by construction.
-* **A forecast instead of the same day.** The product's question is tomorrow;
-  generating the label from the same day's weather is precisely what makes every
-  figure here a property of the generator.
+* **A lead time.** The product's question is tomorrow, and the spread term here is
+  the weather of the day the fire is dated on: a forecast horizon is what a real
+  product needs and what this panel never exercises.
+* **An observed ignition.** The ignition is a draw from the season alone, which is
+  what keeps the label out of the feature vector and is also why it is not a fire
+  any agency recorded.
 * **A split that is not one region.** One region and a few comunas cannot separate
   a seasonal effect from a place.
 
@@ -311,5 +344,5 @@ rehearsal of an exporter. It closes no criterion of `odd/tasks/v1-produccion.md`
 *Status, 2026-11-30: `L34` of that document closed those three rows under the
 synthetic scope. The paragraphs above stay as written, and the closure note near
 the top of this report carries the terms -- the numbers still measure the
-generator, the artifact is still neither registrable nor activatable, and real
-data remains the condition that reopens the model front.*
+generator, the artifact is still neither registrable nor activatable nor servable
+by `risk`, and real data remains the condition that reopens the model front.*

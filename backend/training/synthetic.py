@@ -62,14 +62,45 @@ injects sensor outages to exercise the panel's absence rules; this source has no
 missing readings at all, so an empty cell downstream can only come from the panel's own
 coverage rule and never from `instrumentation == the label`.
 
+THE LABEL IS AN UNOBSERVED IGNITION PLUS A SPREAD, not a logit over the same day's
+cells. A comuna-day catches fire when one of two things happens, and they are drawn from
+two streams that share no seed material:
+
+* an **ignition** -- ``p_ignition = ignition_probability_peak * seasonality_by_month``,
+  a function of the month and of nothing else. It has no argument to take the day's
+  weather through, so it cannot be recovered from the seven cells the model reads;
+* a **spread** -- ``p_spread = seasonality_by_month * logistic(weather terms)``, the
+  term the day's own cells drive, so the cells keep the influence a fire model is
+  supposed to find. It reads the day's weather AND the antecedent dryness: the trailing
+  ``PRECIPITATION_WINDOW_DAYS`` civil days of precipitation, the same accumulation the
+  panel exposes as ``precip_sum``, enters the logit in millimetres. A week of rain
+  shortens the spread; a dry week leaves it at the declared base.
+
+The day's probability is ``1 - (1 - p_ignition)(1 - p_spread)`` and the label is one
+two-uniform draw off the two terms. That keeps the weather informative and removes the
+*tight* form of the leak: a score on this panel no longer measures how well a model can
+reproduce the generator's own arithmetic, because the ignition half of the label is not
+in the vector. It is still synthetic data, and it still validates nothing about observed
+fires.
+
+The spread's window is a LOOKUP over per-(comuna, day) cells, not a running total: day
+``t``'s six preceding days are drawn from their own streams, so the same window is
+reproduced whether the run covers one day or four seasons. A window the modelled range
+does not carry is refused rather than shortened, for the reason
+``assemble.precipitation_sum`` refuses six of seven days: it is a different quantity.
+
 DETERMINISM. One `random.Random` per (comuna, civil day) for the regional weather, one
-per comuna for its offsets, and one per (comuna, civil day) for the fire draw, each
-seeded from `sha256(namespace|seed|parts)` and drawn with `Random.random()` only
-(`*_spread` is one multiplication of it, `_normal` is `NormalDist.inv_cdf` of it). A row
+per comuna for its offsets, one per (comuna, civil day) for the day's fire draws (the
+spread term, the multiplicity and the burned area), and one per (comuna, civil day) for
+the ignition in a namespace of its own, each seeded from
+`sha256(namespace|seed|parts)` and drawn with `Random.random()` only (`*_spread` is one
+multiplication of it, `_normal` is `NormalDist.inv_cdf` of it). A row
 therefore depends on its own seed material and nothing else: a run over fewer comunas or
 fewer days reproduces the rows of the bigger run byte for byte, and the same seed
 produces the same bytes. A wall clock is written only when `--generated-at` pins one,
-so a rerun with no flag is byte-identical too.
+so a rerun with no flag is byte-identical too. The two label streams being separate
+hashes is what makes ignition and weather independent by CONSTRUCTION rather than by an
+assumption about the coefficients.
 
 Run it as::
 
@@ -90,7 +121,7 @@ import math
 import random
 import statistics
 import sys
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -133,6 +164,16 @@ SOURCE = "synthetic"
 #: The namespace the per-cell seed material is hashed with. Changing it changes every
 #: value, so it is versioned rather than implied.
 STREAM_NAMESPACE = "firewatch-synthetic/v1"
+
+#: The ignition draw's own part of that material. It is a different string from the
+#: weather's ("region", per civil day) and the comuna's offsets ("comuna"), so the
+#: ignition stream is a separate hash: no weather value is reachable from it. Changing
+#: this string re-draws every ignition and nothing else.
+IGNITION_NAMESPACE = "ignition"
+
+#: The day's fire draws -- the spread term, the multiplicity and the burned area -- all
+#: come from this one part, keyed by (comuna, civil day).
+FIRE_DRAW_NAMESPACE = "fire"
 
 #: The daily precipitation column. Not `precip_sum`: the panel's `precip_sum` is the
 #: seven-day accumulation, and this is one day's amount in millimetres.
@@ -469,26 +510,40 @@ class WeatherParameters:
 class FireParameters:
     """Every number the label is drawn from, and nothing that could be a feature."""
 
-    #: The probability of at least one fire on a comuna-day at the seasonal peak, BEFORE
-    #: the weather term: the term is added in log-odds, so this is the base of the
-    #: logit and not the average rate. The manifest reports the observed rate next to it.
-    daily_fire_rate_peak: float = 0.16
-    #: Month 1..12 -> a multiplier on the base rate. The trough is July, and a winter
-    #: window draws no fire at all, which is the case the label has to be able to express.
+    #: The probability that a comuna-day carries at least one ignition at the seasonal
+    #: peak, BEFORE the month multiplier. It is the whole of the ignition term: the day's
+    #: weather is not an argument of the function that uses it, so no cell of the panel
+    #: can reproduce it. This is the parameter that makes the label not a function of the
+    #: feature vector, and the manifest reports the observed rate next to it.
+    ignition_probability_peak: float = 0.03
+    #: Month 1..12 -> a multiplier on BOTH terms, because it is the season: it gates an
+    #: ignition and it gates a spread. It is ZERO in the three winter months, so a winter
+    #: comuna-day cannot carry a fire whatever its weather is -- that guarantee is exact
+    #: instead of a small probability, because neither term can be positive and the label
+    #: has to express a window of zeros.
+    #:
+    #: It is NOT the antecedent dryness, and it must not be read as a stand-in for it: the
+    #: dryness is how much rain fell, which `antecedent_precip_coefficient_per_mm` reads.
+    #: The month is the calendar the region's fire season follows, and a wet March and a
+    #: dry March are the same month.
     seasonality_by_month: tuple[float, ...] = (
         1.0,
         0.92,
         0.55,
         0.18,
         0.05,
-        0.02,
-        0.01,
-        0.02,
+        0.0,
+        0.0,
+        0.0,
         0.05,
         0.16,
         0.45,
         0.82,
     )
+    #: The spread probability of a comuna-day that sits on all three reference values, has
+    #: no rain today, no rain in the trailing window either, and is at the seasonal peak:
+    #: the base of the weather logit, and not a daily rate.
+    spread_probability_peak: float = 0.14
     #: The weather term, in log-odds per unit, around three declared reference values.
     #: The coefficients are positive where more fire is expected (heat, wind) and
     #: negative where less is (humidity, a wet day).
@@ -496,10 +551,26 @@ class FireParameters:
     humidity_coefficient_per_pct: float = -0.015
     wind_coefficient_per_ms: float = 0.05
     wet_day_coefficient: float = -0.9
+    #: The antecedent dryness, in log-odds per millimetre of the trailing
+    #: `PRECIPITATION_WINDOW_DAYS` accumulation -- the quantity the panel carries as
+    #: `precip_sum`. It is the term S3 asks for next to the day's cells: the rain that fell
+    #: over days t-6..t, not the calendar, shortens the spread. At the default it is
+    #: comparable to `wet_day_coefficient` over a storm: 5 mm in the window halves the odds
+    #: (exp(-0.6) = 0.55), and the same wet day is penalised twice, once as today's rain and
+    #: once for what it left behind. The coefficient is negative by CONTRACT -- more rain
+    #: cannot raise the spread -- and it is declared here so the manifest reports it.
+    antecedent_precip_coefficient_per_mm: float = -0.12
+    #: The accumulation the coefficient is centred on: zero, a rainless week. It is the
+    #: antecedent analogue of the three reference values below, and it is why
+    #: `spread_probability_peak` stays the probability of a dry week at the seasonal peak.
+    reference_antecedent_precip_mm: float = 0.0
     reference_temp_degC: float = 24.0
     reference_humidity_pct: float = 55.0
     reference_wind_ms: float = 3.3
-    #: A ceiling on the per-day probability, so no comuna-day is a certainty.
+    #: A ceiling on the per-day probability, so no comuna-day is a certainty. It caps the
+    #: COMBINED probability: the spread term is the one that is shortened, so that
+    #: 1 - (1 - p_ignition)(1 - p_spread) can never exceed this value, and the draw off
+    #: the two terms stays exact.
     max_daily_probability: float = 0.5
     #: A fire day can carry more than one fire; that is the case a counter cannot express
     #: and this registry can, because it is one row per fire.
@@ -520,13 +591,30 @@ class FireParameters:
             )
         if not all(value >= 0.0 for value in self.seasonality_by_month):
             raise SyntheticError("a month's seasonality multiplier cannot be negative")
-        if not 0.0 < self.daily_fire_rate_peak < 1.0:
+        if not 0.0 < self.ignition_probability_peak < 1.0:
             raise SyntheticError(
-                f"daily_fire_rate_peak is {self.daily_fire_rate_peak}; it is the base of a "
-                f"logit, so it must be strictly between 0 and 1"
+                f"ignition_probability_peak is {self.ignition_probability_peak}; it is a "
+                f"probability that has to leave room for a quiet day, so it is strictly "
+                f"between 0 and 1"
+            )
+        if not 0.0 < self.spread_probability_peak < 1.0:
+            raise SyntheticError(
+                f"spread_probability_peak is {self.spread_probability_peak}; it is the base "
+                f"of a logit, so it must be strictly between 0 and 1"
             )
         if not 0.0 < self.max_daily_probability <= 1.0:
             raise SyntheticError("max_daily_probability must be in (0, 1]")
+        if self.antecedent_precip_coefficient_per_mm > 0.0:
+            raise SyntheticError(
+                f"antecedent_precip_coefficient_per_mm is "
+                f"{self.antecedent_precip_coefficient_per_mm}; a wetter trailing week "
+                f"cannot make a fire more likely, so the coefficient is negative or zero"
+            )
+        if self.reference_antecedent_precip_mm < 0.0:
+            raise SyntheticError(
+                f"reference_antecedent_precip_mm is {self.reference_antecedent_precip_mm}; "
+                f"an accumulation in millimetres cannot be negative"
+            )
         if not 0.0 <= self.multiple_fire_probability <= 1.0:
             raise SyntheticError("multiple_fire_probability must be a probability")
         if self.max_fires_per_day < 1:
@@ -580,11 +668,31 @@ def _stream(seed: int, *parts: str) -> random.Random:
 
     Deriving from sha256(seed, parts) instead of walking one sequence is what makes a
     row independent of the range it was generated in: the same (comuna, day) draws the
-    same numbers whether the run covers one week or four seasons.
+    same numbers whether the run covers one week or four seasons. A caller that needs a
+    stream of its own passes a part no one else uses (`IGNITION_NAMESPACE`,
+    `FIRE_DRAW_NAMESPACE`): separate material means separate hashes, and therefore two
+    streams that share no draw.
     """
     material = "|".join((STREAM_NAMESPACE, str(seed), *parts))
     digest = hashlib.sha256(material.encode("utf-8")).digest()
     return random.Random(int.from_bytes(digest[:8], "big"))
+
+
+def ignition_stream(seed: int, cut: str, date: dt.date) -> random.Random:
+    """The (comuna, day) ignition draw's own stream, in a namespace of its own.
+
+    The material is `STREAM_NAMESPACE | seed | "ignition" | cut | date`, and the weather's
+    is `STREAM_NAMESPACE | seed | "region" | date` or `... | "comuna" | cut`: different
+    strings, so different hashes, so the ignition uniform is independent of every cell the
+    weather produced. Nothing here takes a weather value, and nothing in the weather path
+    can reach this stream, which is what the label's independence rests on instead of a
+    coefficient.
+
+    It is keyed by the same (comuna, day) as the cell, so a run over a subrange draws the
+    ignition that comuna-day would get in a bigger run -- the same reproducibility the
+    weather stream has, in a stream the weather cannot see.
+    """
+    return _stream(seed, IGNITION_NAMESPACE, cut, date.isoformat())
 
 
 def _normal(rng: random.Random) -> float:
@@ -780,25 +888,100 @@ def _bounded(
 
 
 # ---------------------------------------------------------------------------
-# The label: per event, per local date
+# The label: an unobserved ignition, then the weather-driven spread
 # ---------------------------------------------------------------------------
 
 
-def fire_probability(
+def _logistic(log_odds: float) -> float:
+    """The inverse logit, written so neither tail overflows."""
+    if log_odds >= 0.0:
+        return 1.0 / (1.0 + math.exp(-log_odds))
+    decay = math.exp(log_odds)
+    return decay / (1.0 + decay)
+
+
+def ignition_probability(date: dt.date, params: FireParameters) -> float:
+    """The probability that one comuna-day carries at least one ignition.
+
+    It is the season and nothing else: the month's multiplier times the declared peak.
+    The day's temperature, humidity, wind, rain and radiation are not arguments, so they
+    cannot be read back out of the result -- that is the whole of the design. A fire needs
+    an ignition before it can spread, and an ignition is unobserved here, which is what
+    keeps the label from being a function of the vector the model sees.
+
+    The outcome is drawn from `ignition_stream`, a stream in a namespace of its own, so
+    the draw and the weather are independent by construction and not by an assumption
+    about how well the coefficients decorrelate them.
+    """
+    seasonality = params.seasonality_by_month[date.month - 1]
+    return min(params.ignition_probability_peak * seasonality, params.max_daily_probability)
+
+
+def antecedent_precipitation(
+    cells: Mapping[tuple[str, dt.date], Mapping[str, float]],
+    cut: str,
+    date: dt.date,
+) -> float:
+    """The trailing precipitation of one comuna-day's own window, in millimetres.
+
+    Days ``date - (PRECIPITATION_WINDOW_DAYS - 1) .. date``, summed from the daily amount
+    the weather carries: the same window, the same days and the same quantity
+    ``assemble.precipitation_sum`` accumulates into the panel's ``precip_sum`` cell. It is
+    the antecedent-dryness input of the spread term -- a wet week behind a comuna-day
+    shortens its spread, a rainless one leaves it at the declared base.
+
+    It is a LOOKUP keyed by (comuna, day), never a running accumulator: each day of the
+    window is drawn from its own (comuna, day) stream, so a cell's accumulation is the
+    same whether the run covers one day or four seasons, and the order the loop walks has
+    no bearing on it. That is the property the label's reproducibility rests on.
+
+    A window the modelled range does not carry is REFUSED, not shortened to the days that
+    exist: six of seven days is a different quantity under the same name, which is exactly
+    the rule ``assemble.precipitation_sum`` applies. The ``WARMUP_DAYS`` before the first
+    exported day exist so that no exported comuna-day can ever need this refusal.
+    """
+    window = assemble.civil_day_window(date, PRECIPITATION_WINDOW_DAYS)
+    missing = [day for day in window if (cut, day) not in cells]
+    if missing:
+        raise SyntheticError(
+            f"{cut} {date}: the antecedent window has no weather on {len(missing)} of its "
+            f"{PRECIPITATION_WINDOW_DAYS} days (e.g. {missing[0]}); the {WARMUP_DAYS} "
+            f"warm-up days exist so that a label never reads a window the modelled range "
+            f"does not carry"
+        )
+    return math.fsum(cells[(cut, day)][DAILY_PRECIPITATION_COLUMN] for day in window)
+
+
+def spread_probability(
     values: dict[str, float],
     date: dt.date,
     params: FireParameters,
+    *,
+    antecedent_precip_mm: float,
 ) -> float:
-    """The probability of at least one fire on one comuna-day.
+    """The probability that the day's ignition becomes a fire, given the weather.
 
-    The base rate carries the season and the weather term is added in log-odds, so the
-    two are combined the way a rate and a set of multipliers have to be. The label is
-    then one Bernoulli draw off this probability -- never a threshold on a running
-    counter, and never a function of the panel's own history.
+    This is the weather-driven half, and it reads the two things S3 names: the day's own
+    cells, and the ANTECEDENT DRYNESS -- ``antecedent_precip_mm``, the trailing window
+    ``antecedent_precipitation()`` accumulates and the panel carries as ``precip_sum``, in
+    log-odds per millimetre. A wet week shortens the spread; a rainless one contributes
+    nothing, so the declared base is the probability of a dry week at the seasonal peak.
+
+    The shape is the one the label had before -- a logit around three declared reference
+    values, a wet-day penalty, positive where more fire is expected (heat, wind) and
+    negative where less is (humidity, rain) -- plus the antecedent term, which is why a wet
+    day is penalised twice: once as today's rain and once for what it left in the ground.
+
+    The month multiplies the result because the month is the SEASON -- and it is the reason
+    a winter comuna-day carries no fire at all whatever its wind does. The month is not the
+    dryness: two Marches with different rain are the same month and different spreads, and
+    ``antecedent_precip_mm`` is the only argument that tells them apart. It is keyword-only
+    with no default so that a caller cannot omit it and silently fall back to the calendar.
     """
     seasonality = params.seasonality_by_month[date.month - 1]
-    base = params.daily_fire_rate_peak * seasonality
-    base = min(max(base, 1e-9), 1.0 - 1e-9)
+    if seasonality <= 0.0:
+        return 0.0
+    base = min(max(params.spread_probability_peak, 1e-9), 1.0 - 1e-9)
     log_odds = math.log(base / (1.0 - base))
     log_odds += params.temp_coefficient_per_degC * (values["temp_max"] - params.reference_temp_degC)
     log_odds += params.humidity_coefficient_per_pct * (
@@ -807,8 +990,83 @@ def fire_probability(
     log_odds += params.wind_coefficient_per_ms * (values["wind_speed"] - params.reference_wind_ms)
     if values[DAILY_PRECIPITATION_COLUMN] > 0.0:
         log_odds += params.wet_day_coefficient
-    probability = 1.0 / (1.0 + math.exp(-log_odds))
-    return min(probability, params.max_daily_probability)
+    log_odds += params.antecedent_precip_coefficient_per_mm * (
+        antecedent_precip_mm - params.reference_antecedent_precip_mm
+    )
+    return min(seasonality * _logistic(log_odds), params.max_daily_probability)
+
+
+def _label_terms(
+    values: dict[str, float],
+    date: dt.date,
+    params: FireParameters,
+    *,
+    antecedent_precip_mm: float,
+) -> tuple[float, float]:
+    """(p_ignition, p_spread), with the weather term shortened to respect the ceiling.
+
+    `max_daily_probability` is a ceiling on the COMBINED probability, and the OR of the
+    two terms is what makes the combination, so the spread term is the one that absorbs
+    the cap: `1 - (1 - p_ignition)(1 - p_spread) <= max_daily_probability` for every cell.
+    Keeping the cap here, in the only place the two are assembled, is what lets the draw in
+    `fire_drawn` be exactly the probability in `fire_probability` and still be bounded.
+    """
+    ignition = ignition_probability(date, params)
+    ceiling = params.max_daily_probability
+    if ignition >= ceiling:
+        return ceiling, 0.0
+    room = (ceiling - ignition) / (1.0 - ignition)
+    return ignition, min(
+        spread_probability(values, date, params, antecedent_precip_mm=antecedent_precip_mm),
+        room,
+    )
+
+
+def fire_probability(
+    values: dict[str, float],
+    date: dt.date,
+    params: FireParameters,
+    *,
+    antecedent_precip_mm: float,
+) -> float:
+    """The probability of at least one fire on one comuna-day: the label's probability.
+
+    `P = 1 - (1 - p_ignition)(1 - p_spread)`: a fire on this day is an ignition OR a
+    spread, so the two are combined in the complement and never added as one logit. It is
+    capped at `max_daily_probability`, so no comuna-day is a certainty.
+
+    The label is then one draw off the two terms (`fire_drawn`) -- never a threshold on a
+    running counter, and never a function of the panel's own history. It is deliberately
+    NOT a function of the cells alone: two comuna-days with the same weather and the same
+    trailing week are one number here, and their labels may differ, because the ignition
+    each one got is unobserved.
+    """
+    ignition, spread = _label_terms(values, date, params, antecedent_precip_mm=antecedent_precip_mm)
+    return 1.0 - (1.0 - ignition) * (1.0 - spread)
+
+
+def fire_drawn(
+    values: dict[str, float],
+    date: dt.date,
+    params: FireParameters,
+    *,
+    ignition_uniform: float,
+    weather_uniform: float,
+    antecedent_precip_mm: float,
+) -> bool:
+    """The label itself: a fire when either draw falls below its own probability.
+
+    Two independent uniforms in [0, 1) are the whole of it. `ignition_uniform` comes from
+    `ignition_stream` -- seeded by (comuna, day) in a namespace the weather never writes
+    to -- and `weather_uniform` from the day's fire-draw stream. The OR of the two
+    comparisons has probability `1 - (1 - p_ignition)(1 - p_spread)`, which is exactly
+    `fire_probability`, so the two functions cannot disagree.
+
+    `ignition_uniform` and `antecedent_precip_mm` are keyword-only with no default: a
+    caller cannot drop either one and get a label drawn from the weather alone.
+    """
+    ignition, spread = _label_terms(values, date, params, antecedent_precip_mm=antecedent_precip_mm)
+    return ignition_uniform < ignition or weather_uniform < spread
 
 
 def fire_days(events: Iterable[FireEvent]) -> dict[tuple[str, dt.date], int]:
@@ -988,18 +1246,36 @@ def _fires_for(
     date: dt.date,
     values: dict[str, float],
     params: FireParameters,
-    rng: random.Random,
+    *,
+    ignition_rng: random.Random,
+    fire_rng: random.Random,
+    antecedent_precip_mm: float,
 ) -> list[FireEvent]:
-    """Draw the comuna-day's fires: none, one, or up to the declared maximum."""
-    if rng.random() >= fire_probability(values, date, params):
+    """Draw the comuna-day's fires: none, one, or up to the declared maximum.
+
+    The two streams are separate arguments on purpose. `ignition_rng` is the day's
+    ignition draw, taken from a namespace the weather never writes to; `fire_rng` is the
+    day's own draw stream, and it carries the spread term, the multiplicity and the burned
+    area. Swapping them would still be deterministic, so they are keyword-only -- and none
+    of the three arguments has a default, so a caller that omits the ignition stream gets a
+    `TypeError` instead of a label drawn from the weather alone.
+    """
+    if not fire_drawn(
+        values,
+        date,
+        params,
+        ignition_uniform=ignition_rng.random(),
+        weather_uniform=fire_rng.random(),
+        antecedent_precip_mm=antecedent_precip_mm,
+    ):
         return []
     count = 1
-    while count < params.max_fires_per_day and rng.random() < params.multiple_fire_probability:
+    while count < params.max_fires_per_day and fire_rng.random() < params.multiple_fire_probability:
         count += 1
     events: list[FireEvent] = []
     smallest = 10.0**-params.burned_ha_decimals
     for index in range(1, count + 1):
-        drawn = params.burned_ha_median * math.exp(params.burned_ha_sigma * _normal(rng))
+        drawn = params.burned_ha_median * math.exp(params.burned_ha_sigma * _normal(fire_rng))
         area = max(min(drawn, params.burned_ha_max), smallest)
         events.append(
             FireEvent(
@@ -1043,37 +1319,49 @@ def generate(
         for point in points
     }
 
-    weather: list[WeatherDay] = []
-    events: list[FireEvent] = []
     clipped = {name: 0 for name in FEATURE_ORDER}
+    # The bounded cells first, keyed by (comuna, day). The label's antecedent window is a
+    # lookup into this map and not a running total over the loop below, so the seven days
+    # behind a comuna-day are the same seven days whatever range was requested and in
+    # whatever order the two loops walk.
+    cells = {
+        (point.cut, date): _bounded(
+            comuna_day_values(states[date], offsets[point.cut], config.weather),
+            features,
+            clipped,
+        )
+        for point in points
+        for date in dates
+    }
+    weather = [
+        WeatherDay(
+            cut=point.cut,
+            comuna=point.name,
+            provincia=point.provincia,
+            region=point.region,
+            local_date=date,
+            values=cells[(point.cut, date)],
+        )
+        for point in points
+        for date in dates
+    ]
+    events: list[FireEvent] = []
     exported_set = set(exported)
     for point in points:
         for date in dates:
-            values = _bounded(
-                comuna_day_values(states[date], offsets[point.cut], config.weather),
-                features,
-                clipped,
-            )
-            weather.append(
-                WeatherDay(
-                    cut=point.cut,
-                    comuna=point.name,
-                    provincia=point.provincia,
-                    region=point.region,
-                    local_date=date,
-                    values=values,
+            if date not in exported_set:
+                continue
+            events.extend(
+                _fires_for(
+                    point,
+                    date,
+                    cells[(point.cut, date)],
+                    config.fire,
+                    ignition_rng=ignition_stream(config.seed, point.cut, date),
+                    fire_rng=_stream(config.seed, FIRE_DRAW_NAMESPACE, point.cut, date.isoformat()),
+                    antecedent_precip_mm=antecedent_precipitation(cells, point.cut, date),
                 )
             )
-            if date in exported_set:
-                events.extend(
-                    _fires_for(
-                        point,
-                        date,
-                        values,
-                        config.fire,
-                        _stream(config.seed, "fire", point.cut, date.isoformat()),
-                    )
-                )
     # Chronological, then by CUT: the registry reads as a record of when fires happened.
     events.sort(key=lambda event: (event.local_date, event.cut, event.event_id))
     return Dataset(
@@ -1349,9 +1637,11 @@ def build_manifest(
                 "has seven feature values and no event row."
             ),
             (
-                "The fire draw uses the same day's weather. There is no forecast lag, so "
-                "the label is not independent of the features and a score on this data "
-                "measures the generator, not the phenomenon."
+                "The label is an unobserved ignition drawn from the season alone, OR'd with "
+                "a spread the day's own cells drive: heat, humidity, wind, today's rain and "
+                f"the trailing {PRECIPITATION_WINDOW_DAYS} civil days of it. The values are "
+                "still invented, so a score on them measures the generator, not the "
+                "phenomenon."
             ),
             (
                 f"{DAILY_PRECIPITATION_COLUMN} is one day's amount in mm; the panel's "
