@@ -31,7 +31,7 @@
 import { useMemo } from 'react';
 
 import { PanelHeading } from '../ui';
-import { idleCopy } from '../../app/sessionCopy';
+import { idleCopy, SESSION_EXPIRED } from '../../app/sessionCopy';
 import type { SessionState } from '../../core/session';
 import { mapProgressState, type JobProgress } from '../../domain/job-progress';
 import type { RiskLevel, ZoneCollection } from '../../types/api';
@@ -42,7 +42,7 @@ import { buildMapLayout, countVertices, DETACHED_LONGITUDE, geometryBounds, zone
 // ask for yet" (typically no token), `loading` is a read in flight, `ready` is
 // a settled read and `error` is a failed one. The component picks the honest
 // empty message from this state; it never infers progress from `collection`.
-export type MapLoadState = 'idle' | 'loading' | 'ready' | 'error';
+export type MapLoadState = 'idle' | 'loading' | 'ready' | 'error' | 'expired';
 
 // The remembered per-zone levels. `ZoneLevelMemory` satisfies this shape as is,
 // so the caller can hand the memory object straight through: the map reads a
@@ -113,6 +113,7 @@ function idleMessageFor(sessionReason: SessionState['reason']): string {
 function emptyMessageFor(loadState: MapLoadState, hasZones: boolean, idleMessage: string): string {
   if (loadState === 'loading') return 'Consultando el catálogo de zonas analizadas…';
   if (loadState === 'error') return 'No fue posible cargar el catálogo de zonas analizadas.';
+  if (loadState === 'expired') return SESSION_EXPIRED;
   if (loadState === 'ready' || hasZones) return 'El catálogo de zonas no informa geometrías: no hay nada que dibujar.';
   return idleMessage;
 }

@@ -772,7 +772,9 @@ test('no priority axis is offered, and the view says when it will arrive', async
   const note = document.querySelector('#compare .unimplemented-note');
   expect(note).not.toBeNull();
   expect(note).toHaveTextContent(/prioridad/i);
-  expect(note).toHaveTextContent(/PM-11/);
+  // Review 2026-11-29: the rule it waits for is named in words, not by its ticket.
+  expect(note).toHaveTextContent(/prioridad territorial/i);
+  expect(note).not.toHaveTextContent(/PM-11/);
   expect(note).toHaveTextContent(/pesos aceptados/i);
 });
 
@@ -783,11 +785,12 @@ test('the catalogue is the real one, and a failed catalogue read is stated', asy
 
   expect(picker()).toBeDisabled();
   fetchStub.answer(CATALOGUE_URL, [], 403);
-  await waitFor(() => expect(document.getElementById('compare-catalogue-status')).toHaveTextContent('403'));
-
-  expect(document.getElementById('compare-catalogue-status')).toHaveTextContent(
-    'La API denegó el permiso para leer el catálogo de zonas',
+  await waitFor(() =>
+    expect(document.getElementById('compare-catalogue-status')).toHaveTextContent(
+      'No tienes permiso para leer el catálogo de zonas',
+    ),
   );
+  expect(document.getElementById('compare-catalogue-status')).not.toHaveTextContent('403');
   expect(picker()).toBeDisabled();
   expect(document.getElementById('compare-catalogue-retry')).not.toBeNull();
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 
+import { sessionExpiredCopy } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
 import { adoptObservation, preventiveActions, type Failure, type Outcome } from '../core/api';
 import { getAccessToken, getSessionSnapshot, subscribeSession } from '../core/session';
@@ -43,7 +44,7 @@ interface CandidatesState {
 
 const LOADING_CANDIDATES: CandidatesState = {
   phase: 'loading',
-  message: 'Consultando los trabajos preventivos existentes en /v1/prevention/actions…',
+  message: 'Consultando los trabajos preventivos existentes…',
   actions: [],
 };
 
@@ -75,10 +76,11 @@ function failureMessage(failure: Failure, action: string): string {
       break;
   }
   if (failure.kind === 'forbidden') {
-    return `La API denegó el permiso para ${action} (${detail}). El servidor decide los permisos; solicita acceso a un administrador.`;
+    return `No tienes permiso para ${action}. El servidor decide los permisos; solicita acceso a un administrador.${failure.requestId !== undefined ? ` Referencia: ${failure.requestId}.` : ''}`;
   }
   if (failure.kind === 'unauthorized') {
-    return `La API rechazó el token (${detail}). La sesión se cerró; conecta nuevamente un token autorizado.`;
+    // S5.4 — the expired flow states the outcome, never the internal refusal.
+    return sessionExpiredCopy();
   }
   if (failure.kind === 'missing') {
     return `La API no encontró el recurso consultado (${detail}).`;
@@ -269,8 +271,7 @@ export function ObservationAdoption({ observation, canConfirm, onCancel, onLinke
         </h4>
         <p className="observation-adoption-result" id={`observation-adoption-linked-${id}`} role="status" aria-live="polite">
           La observación {linked.id} quedó asociada al trabajo preventivo {linked.adopted_action_id}. No se asignó a
-          ninguna persona y el estado del trabajo no cambió; el servidor guardó la confirmación con el actor del token
-          verificado.
+          ninguna persona y el estado del trabajo no cambió; el servidor guardó la confirmación a nombre de tu cuenta.
         </p>
         <div className="observation-adoption-actions">
           <button
@@ -308,7 +309,7 @@ export function ObservationAdoption({ observation, canConfirm, onCancel, onLinke
       <p className="observation-adoption-effect" id={`observation-adoption-effect-${id}`}>
         Este vínculo deja registrado que la observación respalda un trabajo preventivo que ya existe. No asigna a
         ninguna persona, no cambia el estado del trabajo, no lo marca como terminado y no revisa evidencia. El servidor
-        toma el actor del token verificado y decide el permiso.
+        registra la confirmación a nombre de tu cuenta y decide el permiso.
       </p>
       <p
         className="observation-adoption-candidates"
@@ -351,7 +352,7 @@ export function ObservationAdoption({ observation, canConfirm, onCancel, onLinke
           ))}
         </select>
         <p className="field-note" id={`observation-adoption-action-note-${id}`}>
-          La lista viene de <code>/v1/prevention/actions</code> y se lee al abrir esta confirmación. Los trabajos
+          La lista son los trabajos preventivos del servicio y se lee al abrir esta confirmación. Los trabajos
           cancelados no se ofrecen: el servidor no admite un vínculo nuevo con ellos.
         </p>
       </div>

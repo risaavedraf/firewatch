@@ -32,6 +32,7 @@ import {
 import {
   getSessionGeneration,
   getSessionSnapshot,
+  isSessionExpired,
   subscribeSession,
   subscribeSessionGeneration,
 } from '../core/session';
@@ -285,7 +286,9 @@ function failureMessage(failure: Failure, action: string): string {
       break;
   }
   if (failure.kind === 'forbidden') {
-    return `La API denegó el permiso para ${action} (${detail}). Solicita acceso a un administrador.`;
+    // A denied permission names the action and the way out; the status code is not
+    // the reader's (review 2026-11-29: 401/403 never reach the screen).
+    return `No tienes permiso para ${action}. Solicita acceso a un administrador.${failure.requestId !== undefined ? ` Referencia: ${failure.requestId}.` : ''}`;
   }
   if (failure.kind === 'unauthorized') {
     // S5.4 — the expired flow states the outcome, never the internal refusal.
@@ -834,8 +837,13 @@ export function ActionsView() {
       const read = await readJob(jobId, controller.signal);
       if (!owns()) return;
       if (!read.ok) {
-        if (read.failure.kind === 'unauthorized') return;
-        setReassessment({ phase: 'failed', message: failureMessage(read.failure, REASSESS_ACTION), jobId, actionId, retryable: true });
+        // A refusal ends the wait: leaving the panel on "esperando…" would claim a
+        // poll that has stopped. An expired session says so in its own words.
+        const message =
+          read.failure.kind === 'unauthorized' && isSessionExpired()
+            ? sessionExpiredCopy()
+            : failureMessage(read.failure, REASSESS_ACTION);
+        setReassessment({ phase: 'failed', message, jobId, actionId, retryable: true });
         return;
       }
       if (read.data.state === 'published' && typeof read.data.batch_id === 'string' && read.data.batch_id !== '') {

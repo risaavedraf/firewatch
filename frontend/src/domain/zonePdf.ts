@@ -45,6 +45,7 @@ import {
   SYNTHETIC_ENVIRONMENT_NOTICE,
   type RecommendationPlan,
 } from './recommendations';
+import { documentDateTime, factorLabel } from './reader-copy';
 
 // A4 at 72 dpi. Integer bounds keep every projected coordinate reproducible.
 const PAGE_WIDTH = 595;
@@ -69,7 +70,7 @@ const ADVISORY_NOTE =
   'Aviso: estas recomendaciones son orientativas y no crean acciones preventivas automáticamente. La ficha no envía notificaciones, no escribe datos y no pide nada a la API.';
 
 const EMPTY_GEOMETRY_NOTE =
-  'Geometría no disponible: el catálogo /v1/risk/zones no informó el polígono de esta comuna. La ficha no dibuja un mapa aproximado ni una ubicación inventada.';
+  'Geometría no disponible: el catálogo de comunas del servicio no informó el polígono de esta comuna. La ficha no dibuja un mapa aproximado ni una ubicación inventada.';
 
 const FILENAME_SEGMENT_LIMIT = 32;
 
@@ -352,7 +353,7 @@ class Sheet {
     }
     const ringCount = rings.length === 1 ? '1 anillo' : `${rings.length} anillos`;
     this.block(
-      `Trazado vectorial del polígono servido por /v1/risk/zones: ${ringCount} y ${countVertices(geometry)} vértices, proyectado con la misma proyección esquemática del mapa de la página. No es un mapa base ni una proyección cartográfica oficial.`,
+      `Trazado vectorial del polígono que sirve el catálogo de comunas: ${ringCount} y ${countVertices(geometry)} vértices, proyectado con la misma proyección esquemática del mapa de la página. No es un mapa base ni una proyección cartográfica oficial.`,
       { size: 9, gray: 0.25, gap: 4 },
     );
   }
@@ -365,7 +366,7 @@ class Sheet {
       ops.push(
         ['q', '0.72 G', '0.6 w', `${formatNumber(MARGIN)} ${formatNumber(y + 14)} ${CONTENT_WIDTH} 0.6 re`, 'S', 'Q'].join('\n'),
       );
-      ops.push(textOp(MARGIN, y, 'Documento generado localmente por la ficha de FireWatch (PM-14); sin dependencias externas ni contenido remoto.', 8, false, 0.35));
+      ops.push(textOp(MARGIN, y, 'Documento generado localmente por la ficha de FireWatch; sin dependencias externas ni contenido remoto.', 8, false, 0.35));
       ops.push(textOp(MARGIN, y - 12, `Página ${index + 1} de ${total}`, 8, false, 0.35));
     });
     return this.pages;
@@ -460,7 +461,7 @@ function evaluationTimestamp(batch: RiskBatch | null): string {
   if (batch !== null) {
     for (const candidate of [batch.published_at, batch.evaluated_at, batch.requested_at]) {
       const value = cleanText(candidate);
-      if (value !== '') return value;
+      if (value !== '') return documentDateTime(value);
     }
   }
   return 'sin fecha informada';
@@ -468,7 +469,7 @@ function evaluationTimestamp(batch: RiskBatch | null): string {
 
 function originLine(batch: RiskBatch | null): string {
   if (batch === null) return 'no informado';
-  return batch.demo === true ? 'Sintético · Synthetic' : 'lote publicado por el servicio';
+  return batch.demo === true ? 'Sintético' : 'lote publicado por el servicio';
 }
 
 function policyLine(batch: RiskBatch | null, presentation: BatchPresentation | null): string {
@@ -515,7 +516,7 @@ function declaredSyntheticSources(sources: readonly string[] | undefined): strin
 
 function disclosureText(batch: RiskBatch | null, sources: readonly string[]): string {
   const parts = ['Datos sintéticos'];
-  if (batch !== null && batch.demo === true) parts.push('lote demo: true');
+  if (batch !== null && batch.demo === true) parts.push('lote de demostración');
   if (sources.length > 0) parts.push(`origen declarado: ${sources.join(', ')}`);
   parts.push(SYNTHETIC_ENVIRONMENT_NOTICE);
   return parts.join(' · ');
@@ -526,10 +527,11 @@ function disclosureText(batch: RiskBatch | null, sources: readonly string[]): st
 function factorRow(name: string, factor: ValidFactor | undefined): string {
   const note = factor === undefined ? '' : cleanText(factor.note);
   const suffix = note === '' ? '' : ` · ${note}`;
-  if (factor === undefined) return `${name}: ${NO_READING} · ${NOT_INFORMED_BY_BATCH}`;
+  const label = factorLabel(name);
+  if (factor === undefined) return `${label}: ${NO_READING} · ${NOT_INFORMED_BY_BATCH}`;
   // A factor the batch declares unknown has no reading: it is named, never charged.
-  if (factor.known !== true) return `${name}: ${NO_READING}${suffix}`;
-  return `${name}: ${formatNumber(factor.value)} · contribución ${formatNumber(factor.contribution)}${suffix}`;
+  if (factor.known !== true) return `${label}: ${NO_READING}${suffix}`;
+  return `${label}: ${formatNumber(factor.value)} · contribución ${formatNumber(factor.contribution)}${suffix}`;
 }
 
 function factorRows(batch: RiskBatch | null): string[] {

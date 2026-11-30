@@ -525,7 +525,7 @@ export function SimulatorView() {
     <section className="view" id="simulator" data-view="simulator" aria-labelledby="simulator-title">
       <div className="intro-row">
         <div>
-          <p className="eyebrow">PREVENCIÓN · PM-03</p>
+          <p className="eyebrow">PREVENCIÓN · ESCENARIOS</p>
           <h2 id="simulator-title">Simulador</h2>
         </div>
         <span className="neutral-tag" id="simulator-badge">

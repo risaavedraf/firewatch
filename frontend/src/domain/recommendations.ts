@@ -28,6 +28,7 @@
 import type { RiskLevel } from '../types/api';
 import { isValidFactor, type ValidFactor } from './batch';
 import { isRecord } from './guards';
+import { factorLabel } from './reader-copy';
 import { canonicalLevel, levelLabel } from './risk-level';
 
 export type RecommendationId =
@@ -244,7 +245,7 @@ export function planRecommendations(batch: unknown): RecommendationPlan {
     if (missing.length === CANONICAL_FACTOR_ORDER.length) {
       notices.push({ kind: 'sin-factores', text: NO_READABLE_FACTORS_NOTICE });
     } else if (missing.length > 0) {
-      notices.push({ kind: 'sin-lectura', text: `${MISSING_READING_PREFIX}${missing.join(', ')}.` });
+      notices.push({ kind: 'sin-lectura', text: `${MISSING_READING_PREFIX}${missing.map(factorLabel).join(', ')}.` });
     }
   }
 

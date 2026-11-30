@@ -307,8 +307,8 @@ test('shows a prominent Spanish synthetic-data label, the declared origin and th
   expect(text('infrastructure-source')).toMatch(/datos de demostración/i);
   expect(text('infrastructure-source')).not.toMatch(/synthetic_fixture/i);
   expect(text('infrastructure-formula')).toMatch(/tabla ratificada/i);
-  expect(text('infrastructure-formula')).toMatch(/0\.70/);
-  expect(text('infrastructure-formula')).toMatch(/0\.30/);
+  expect(text('infrastructure-formula')).toMatch(/70 %/);
+  expect(text('infrastructure-formula')).toMatch(/30 %/);
   // The retired provisional policy cannot survive in visible copy: the catalogue
   // no longer scores one point per element.
   expect(text('infrastructure-formula')).not.toMatch(/un punto por elemento/i);
@@ -768,7 +768,9 @@ test('V1-P-02 states the ratified priority rule and the granularity next to the 
   await serve(fixture());
 
   const formula = text('infrastructure-formula');
-  expect(formula).toMatch(/round\(0\.70 × risk_score \+ 0\.30 × exposure_score\)/);
+  // Review 2026-11-29: the rule in the reader's words, not the wire field names.
+  expect(formula).toMatch(/70 % puntaje de riesgo \+ 30 % exposición/);
+  expect(formula).not.toMatch(/risk_score|exposure_score/);
   expect(formula).toMatch(/lote publicado/i);
   expect(formula).toMatch(/no modifica el clasificador/i);
   expect(text('infrastructure-weighting-note')).toMatch(/prioridad.*0\.70.*0\.30/i);

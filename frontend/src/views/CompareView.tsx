@@ -122,7 +122,7 @@ function failureMessage(failure: Failure, action: string): string {
       break;
   }
   if (failure.kind === 'forbidden') {
-    return `La API denegó el permiso para ${action} (${detail}). El servidor decide los permisos; solicita acceso a un administrador.`;
+    return `No tienes permiso para ${action}. El servidor decide los permisos; solicita acceso a un administrador.${failure.requestId !== undefined ? ` Referencia: ${failure.requestId}.` : ''}`;
   }
   if (failure.kind === 'unauthorized') {
     return SESSION_EXPIRED;
@@ -371,7 +371,7 @@ export function CompareView() {
           with the scope stated beside it. */}
       <div className="intro-row decision-head">
         <div>
-          <p className="eyebrow">PM-05 · COMPARACIÓN ENTRE COMUNAS</p>
+          <p className="eyebrow">PREVENCIÓN · COMPARACIÓN ENTRE COMUNAS</p>
           <h2 id="compare-title">Comparador de zonas</h2>
           <p className="subheading">
             Dos o tres comunas del catálogo en una sola llamada: nivel, aporte de cada variable e historial en la misma
@@ -553,7 +553,7 @@ export function CompareView() {
           </div>
 
           <UnimplementedNote>
-            Prioridad: se sumará a la comparación cuando PM-11 tenga pesos aceptados. Hoy esa medida no existe en el
+            Prioridad: se sumará a la comparación cuando la prioridad territorial tenga pesos aceptados. Hoy esa medida no existe en el
             servicio, así que esta vista no ofrece un cuarto eje vacío.
           </UnimplementedNote>
         </article>

@@ -52,6 +52,7 @@ import {
   DEFAULT_AERIAL_CAMERA,
   clampAerialPitch,
   clampAerialZoom,
+  communeLabelUnits,
   createAerialViewport,
   projectAerialPoint,
   projectAerialRings,
@@ -67,6 +68,7 @@ import {
   type ProjectedZone,
 } from './projection';
 import { zoneShapeClasses } from './zone-classes';
+
 
 // The catalogue lookup the panel hands down. Declared structurally so this module
 // never imports the panel that renders it.
@@ -633,6 +635,12 @@ export function AerialMap3D({
   const [dragging, setDragging] = useState<'pan' | 'orbit' | null>(null);
   const [cssScale, setCssScale] = useState(1);
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
+  // The commune names are SVG <text> in viewBox units, and the viewBox (960×560) is
+  // scaled to fit the stage. The stylesheet's 13 px is therefore 13 * scale on
+  // screen: 10.6 px at a 1280 px window and 11.7 px at 1366 (review of 2e02539,
+  // finding 7). The size is set here in user units so the rendered name never
+  // drops below the 12 px floor; at scale 1 or more it stays at the designed 13.
+  const labelFontUnits = useMemo(() => communeLabelUnits(stageSize), [stageSize]);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -1087,6 +1095,22 @@ export function AerialMap3D({
       data-layers={enabledLayers}
       data-dragging={dragging === null ? undefined : dragging}
     >
+      {/* Every commune is a tab stop, so reaching the workstation took ~46 presses
+          (review of 2e02539, finding E). This link, visible only while focused,
+          jumps past the shapes and the map controls. Like the shell's skip link it
+          stops the fragment navigation (the router would treat `#aerial-rail` as an
+          unknown view) and moves focus itself. */}
+      <a
+        className="map-3d-skip"
+        href="#aerial-rail"
+        onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          document.getElementById('aerial-rail')?.focus();
+        }}
+      >
+        Saltar el mapa
+      </a>
       <div
         className="map-3d-stage"
         ref={stageRef}
@@ -1122,6 +1146,7 @@ export function AerialMap3D({
                 <text
                   key={commune.shape.code}
                   className="map-3d-label"
+                  style={{ fontSize: `${labelFontUnits.toFixed(2)}px` }}
                   x={(commune.bbox.minX + commune.bbox.maxX) / 2}
                   y={(commune.bbox.minY + commune.bbox.maxY) / 2}
                   textAnchor="middle"

@@ -342,7 +342,7 @@ export function InfrastructureView() {
           <strong>Tabla ratificada:</strong> la tabla ponderada de cinco categorías define el peso y el radio de cada tipo
           de infraestructura crítica. La exposición de una comuna (0..100) es la cobertura ponderada de esa tabla, y la
           prioridad territorial se calcula sobre el lote publicado como{' '}
-          <code>round(0.70 × risk_score + 0.30 × exposure_score)</code>. No modifica el clasificador de riesgo, no
+          <strong>70 % puntaje de riesgo + 30 % exposición</strong>, redondeado. No modifica el clasificador de riesgo, no
           designa zonas críticas y no es una medición de campo.
         </p>
 
@@ -426,7 +426,7 @@ export function InfrastructureView() {
               <table id="infrastructure-zones" className="infrastructure-table">
                 <caption>
                   Desglose por zona del catálogo sintético. Cada elemento se declara con su tipo; la exposición es la
-                  cobertura ponderada de la tabla ratificada y la prioridad es la que el backend calculó sobre el lote
+                  cobertura ponderada de la tabla ratificada y la prioridad es la que el servicio calculó sobre el lote
                   publicado. La prioridad relativa ordena la comuna dentro de ese lote y no es un ranking oficial. Cada
                   zona es una comuna por código CUT y ninguna fila es una lectura de sector.
                 </caption>
@@ -571,8 +571,8 @@ export function InfrastructureView() {
                   <div>
                     <dt>Prioridad territorial</dt>
                     <dd>
-                      La calcula el backend sobre el lote publicado: <code>round(0.70 × risk_score + 0.30 ×
-                      exposure_score)</code>. La prioridad relativa compara esta comuna con las demás del lote; no es
+                      La calcula el servicio sobre el lote publicado: 70 % puntaje de riesgo + 30 % exposición,
+                      redondeado. La prioridad relativa compara esta comuna con las demás del lote; no es
                       un ranking oficial ni una comparación hecha en esta página.
                     </dd>
                   </div>

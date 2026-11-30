@@ -79,8 +79,8 @@ function limitationsOf(input: OperationalInputs): string[] {
   const jobs = serviceLimitation('servicio de trabajos', input.jobs);
   if (jobs !== null) limitations.push(jobs);
 
-  if (input.gateway === null) limitations.push('gateway sin consultar');
-  else if (!input.gateway.answered) limitations.push('gateway sin respuesta');
+  if (input.gateway === null) limitations.push('API sin consultar');
+  else if (!input.gateway.answered) limitations.push('API sin respuesta');
 
   const rule = ruleLimitation(input.rule);
   if (rule !== null) limitations.push(rule);
@@ -155,7 +155,7 @@ export function evaluateOperationalStatus(input: OperationalInputs): Operational
     state: 'verified',
     badge: 'SIN BRECHAS',
     title: 'Sin brechas en lo que esta vista comprueba',
-    text: `Los servicios, el gateway, la procedencia, la entrada y la regla activa acreditan lo que esta vista puede comprobar. No es una certificación de producción. ${SCOPE}`,
+    text: `Los servicios, la API, la procedencia, la entrada y la regla activa acreditan lo que esta vista puede comprobar. No es una certificación de producción. ${SCOPE}`,
     limitations,
   };
 }

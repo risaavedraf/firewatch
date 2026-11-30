@@ -55,11 +55,11 @@ function failureEvidence(failure: Failure): ActiveRuleEvidence {
   switch (failure.kind) {
     case 'unauthorized':
       return unknownEvidence(
-        'La API rechazó la credencial al leer el modelo efectivo (401); la regla efectiva queda sin verificar.',
+        'Tu sesión no permitió leer la regla vigente; la regla efectiva queda sin verificar.',
       );
     case 'forbidden':
       return unknownEvidence(
-        'La API denegó el permiso para leer el modelo efectivo (403); la regla efectiva queda sin verificar y no se marca como no disponible.',
+        'Tu cuenta no tiene permiso para leer la regla vigente; la regla efectiva queda sin verificar y no se marca como no disponible.',
       );
     case 'malformed':
       return unknownEvidence(
@@ -76,7 +76,7 @@ export function evaluateEffectiveClassifier(read: EffectiveRead): ActiveRuleEvid
   if (!read.ok) return failureEvidence(read.failure);
   if (!record(read.effective)) {
     return unknownEvidence(
-      'La respuesta de `/v1/models` no publica el objeto `effective`; la regla efectiva queda sin verificar.',
+      'El servicio no informó cuál es la regla vigente; la regla efectiva queda sin verificar.',
     );
   }
 
@@ -98,14 +98,14 @@ export function evaluateEffectiveClassifier(read: EffectiveRead): ActiveRuleEvid
         // The unverified version is deliberately not echoed here: the row must not
         // read like an identity when the fingerprint failed validation.
         return unknownEvidence(
-          'La proyección efectiva declara una regla, pero su `params_hash` no es un SHA-256 canónico en minúsculas; no se acredita versión ni hash.',
+          'El servicio declara una regla, pero su huella de configuración no es válida; no se acredita ni la versión ni la huella.',
         );
       }
       return {
         state: 'verified',
         version,
         paramsHash: hash,
-        label: `El servicio resuelve \`${version}\` como regla para la próxima publicación en el momento de la lectura, con un hash de parámetros canónico. No acredita una publicación ya ocurrida.`,
+        label: `El servicio resuelve \`${version}\` como regla para la próxima publicación en el momento de la lectura, con una huella de configuración válida. No acredita una publicación ya ocurrida.`,
       };
     }
     case 'non_rule':

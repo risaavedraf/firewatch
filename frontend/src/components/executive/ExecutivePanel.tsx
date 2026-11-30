@@ -25,6 +25,7 @@
 
 import type { ExecutiveLevelCounts, ExecutiveSummary } from '../../core/api';
 import { levelLabel } from '../../domain';
+import { factorLabel } from '../../domain/reader-copy';
 import { DataList } from '../ui';
 import '../../styles/decision-workspace.css';
 
@@ -198,7 +199,7 @@ export function ExecutivePanel({ state, zoneNames, batchIsDemo = false }: Execut
                 <li>Sin variables predominantes en el resumen recibido.</li>
               ) : (
                 summary.predominant_variables.map((variable) => (
-                  <li key={variable.name}>{`${variable.name}: ${zonesText(variable.zones)}`}</li>
+                  <li key={variable.name}>{`${factorLabel(variable.name)}: ${zonesText(variable.zones)}`}</li>
                 ))
               )}
             </ul>

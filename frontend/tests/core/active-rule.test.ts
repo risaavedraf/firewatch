@@ -74,7 +74,7 @@ describe('the effective classifier identity read from /v1/models', () => {
       expect(evidence.state, String(value)).toBe('unknown');
       expect(evidence.version).toBe('');
       expect(evidence.paramsHash).toBe('');
-      expect(evidence.label).toMatch(/no publica el objeto|no reconoce|no declara estado|no es un objeto/i);
+      expect(evidence.label).toMatch(/no informó cuál es la regla vigente|no reconoce|no declara estado|no es un objeto/i);
     }
   });
 
@@ -104,7 +104,9 @@ describe('the effective classifier identity read from /v1/models', () => {
     expect(evidence.version).toBe('');
     expect(evidence.paramsHash).toBe('');
     expect(evidence.label).not.toContain(HASH);
-    expect(evidence.label).toMatch(/SHA-256|params_hash/i);
+    // Review 2026-11-29: named in product words, never as `params_hash` or SHA-256.
+    expect(evidence.label).toMatch(/huella de configuración no es válida/i);
+    expect(evidence.label).not.toMatch(/SHA-256|params_hash/i);
   });
 
   test.each([
@@ -131,12 +133,13 @@ describe('the effective classifier identity read from /v1/models', () => {
     expect(evidence.version).toBe('');
     expect(evidence.paramsHash).toBe('');
     expect(evidence.label).toMatch(/permiso/i);
-    expect(evidence.label).toContain('403');
+    // A denied read is named as a permission; the status code is not the reader's.
+    expect(evidence.label).not.toMatch(/\b403\b/);
     expect(evidence.label).not.toMatch(/ca[ií]do|down/i);
   });
 
   test.each([
-    ['unauthorized', 401, /401/],
+    ['unauthorized', 401, /tu sesión no permitió/i],
     ['malformed', 200, /ilegible/i],
     ['unavailable', 503, /503/],
     ['missing', 404, /404/],

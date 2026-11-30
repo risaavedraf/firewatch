@@ -90,7 +90,7 @@ test('a served summary renders every count the server answered, without recomput
   // keep the order the server returned: 6 zones of viento precede 12 of
   // temperatura because the payload said so, not because of a local sort.
   expect(listItems('Transiciones')).toEqual(['MEDIO → ALTO: 4 zonas', 'BAJO → MEDIO: 3 zonas']);
-  expect(listItems('Variables predominantes')).toEqual(['viento: 6 zonas', 'temperatura: 12 zonas']);
+  expect(listItems('Variables predominantes')).toEqual(['Viento: 6 zonas', 'Temperatura: 12 zonas']);
 });
 
 test('critical zones carry D-B as its own label and use the catalogue name only when it has one', () => {

@@ -24,6 +24,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 
 import { generateZonePdf, zonePdfFilename } from '../../src/domain/zonePdf';
 import type { GeoGeometry, RiskBatch } from '../../src/types/api';
+import { factorLabel } from '../../src/domain/reader-copy';
 
 // --- WinAnsiEncoding ------------------------------------------------------
 //
@@ -415,7 +416,7 @@ function ficha(overrides: Partial<PdfInput> = {}): ParsedPdf {
 }
 
 function rowFor(pdf: ParsedPdf, factor: string): string {
-  const row = pdf.lines.find(line => line.startsWith(`${factor}:`));
+  const row = pdf.lines.find(line => line.startsWith(`${factorLabel(factor)}:`));
   if (row === undefined) throw new Error(`the ficha carries no row for ${factor}`);
   return row;
 }
@@ -478,7 +479,9 @@ test('states the zone, its commune identifier, the evaluation date and the rule 
   expect(pdf.flow).toContain('CUT 05101');
   expect(pdf.flow).toContain('Provincia: Valparaíso');
   // The date is the batch's own publication instant, extracted as text.
-  expect(pdf.flow).toContain(`Fecha de evaluación: ${EVALUATED_AT}`);
+  // Review 2026-11-29: a fixed, locale-free reading of the timestamp, never the wire form.
+  expect(pdf.flow).toContain('Fecha de evaluación: 25-11-2026 12:00 UTC');
+  expect(pdf.flow).not.toContain(EVALUATED_AT);
   // The active rule and model metadata travel with the document.
   expect(pdf.flow).toContain('Regla aplicada: academic-rule-v1');
   expect(pdf.flow).toContain('hash informado (no verificado): abc123');
@@ -547,7 +550,8 @@ test('draws the commune polygon as PDF path operators inside the framed map box'
   // And the map says where the shape came from, how much of it there is, and what
   // it is not.
   expect(pdf.flow).toContain('Mapa de la comuna');
-  expect(pdf.flow).toContain('servido por /v1/risk/zones');
+  expect(pdf.flow).toContain('que sirve el catálogo de comunas');
+  expect(pdf.flow).not.toContain('/v1/');
   expect(pdf.flow).toContain('2 anillos');
   expect(pdf.flow).toContain('10 vértices');
   expect(pdf.flow).toContain('No es un mapa base ni una proyección cartográfica oficial');
@@ -577,24 +581,26 @@ test('states the rule arithmetic with all five canonical variables and never inv
 
   // All five canonical variables are named, in the rule's own order.
   for (const name of CANONICAL_FACTORS) {
-    expect(pdf.lines.some(line => line.startsWith(`${name}:`)), `the ficha names ${name}`).toBe(true);
+    expect(pdf.lines.some(line => line.startsWith(`${factorLabel(name)}:`)), `the ficha names ${name}`).toBe(true);
   }
-  expect(pdf.lines.indexOf('temperatura: 31.2 · contribución 0.34 · lectura de la estación')).toBeLessThan(
-    pdf.lines.findIndex(line => line.startsWith('cobertura_vegetal:')),
+  expect(pdf.lines.indexOf('Temperatura: 31.2 · contribución 0.34 · lectura de la estación')).toBeLessThan(
+    pdf.lines.findIndex(line => line.startsWith('Cobertura vegetal:')),
   );
 
   // A measured variable shows its value, its contribution and its note.
-  expect(pdf.lines).toContain('temperatura: 31.2 · contribución 0.34 · lectura de la estación');
-  expect(pdf.lines).toContain('viento: 18 · contribución 0.12 · rachas del sector');
-  expect(pdf.lines).toContain('incendios_historicos: 6 · contribución 0.08 · eventos registrados');
+  // Review 2026-11-29: variables are named in the reader's words, not as wire keys.
+  expect(pdf.lines).toContain('Temperatura: 31.2 · contribución 0.34 · lectura de la estación');
+  expect(pdf.lines).toContain('Viento: 18 · contribución 0.12 · rachas del sector');
+  expect(pdf.lines).toContain('Incendios históricos: 6 · contribución 0.08 · eventos registrados');
+  expect(pdf.flow).not.toMatch(/humedad_relativa|cobertura_vegetal|incendios_historicos/);
 
   // A variable the batch declares unknown says so, and carries no number at all.
-  expect(rowFor(pdf, 'humedad_relativa')).toBe('humedad_relativa: sin lectura · sensor sin dato');
+  expect(rowFor(pdf, 'humedad_relativa')).toBe('Humedad relativa: sin lectura · sensor sin dato');
   expect(rowFor(pdf, 'humedad_relativa')).not.toContain('contribución');
   expect(rowFor(pdf, 'humedad_relativa')).not.toMatch(/\d/);
 
   // A variable the batch does not carry at all is named, not hidden.
-  expect(rowFor(pdf, 'cobertura_vegetal')).toBe('cobertura_vegetal: sin lectura · no informada en el lote');
+  expect(rowFor(pdf, 'cobertura_vegetal')).toBe('Cobertura vegetal: sin lectura · no informada en el lote');
 
   // The batch's own rationale is reproduced as the batch stated it.
   expect(pdf.flow).toContain('Justificación informada por el lote: Regla académica de pesos fijos');
@@ -610,10 +616,10 @@ test('keeps a factor outside the canonical five as an extra row instead of dropp
     }),
   });
 
-  expect(pdf.lines).toContain('precipitacion: 0 · contribución 0 · sin eventos en la ventana');
+  expect(pdf.lines).toContain('Precipitacion: 0 · contribución 0 · sin eventos en la ventana');
   // The canonical five keep their order and their place: the extra row follows.
-  const temperature = pdf.lines.findIndex(line => line.startsWith('temperatura:'));
-  const extra = pdf.lines.findIndex(line => line.startsWith('precipitacion:'));
+  const temperature = pdf.lines.findIndex(line => line.startsWith('Temperatura:'));
+  const extra = pdf.lines.findIndex(line => line.startsWith('Precipitacion:'));
   expect(extra).toBeGreaterThan(temperature);
 });
 
@@ -621,7 +627,7 @@ test('keeps the five variables visible, all without a reading, when there is no 
   const pdf = ficha({ batch: null, geometry: null });
 
   for (const name of CANONICAL_FACTORS) {
-    expect(pdf.lines).toContain(`${name}: sin lectura · no informada en el lote`);
+    expect(pdf.lines).toContain(`${factorLabel(name)}: sin lectura · no informada en el lote`);
   }
   expect(pdf.flow).toContain('Sin lote publicado: no hay lecturas que mostrar');
   expect(pdf.flow).toContain('Justificación informada por el lote: no informada');
@@ -641,7 +647,7 @@ test('composes the preventive recommendations of the level and the measured fact
   expect(pdf.flow).toContain('Restringe fogatas, parrillas, quema de desechos');
 
   // The variables without a reading still reach the reader, as the page states them.
-  expect(pdf.flow).toContain('Sin lectura: humedad_relativa, cobertura_vegetal.');
+  expect(pdf.flow).toContain('Sin lectura: Humedad relativa, Cobertura vegetal.');
   // …and the limit of the suggestions is written, not implied.
   expect(pdf.flow).toContain('no crean acciones preventivas automáticamente');
   expect(pdf.flow).toContain('no son una alerta oficial');
@@ -664,7 +670,7 @@ test('declares synthetic data in visible text, and only when the payload declare
   const demo = ficha();
   expect(demo.flow).toContain('Datos sintéticos');
   expect(demo.flow).toContain('Entorno sintético: no riesgo real observado.');
-  expect(demo.flow).toContain('lote demo');
+  expect(demo.flow).toContain('lote de demostración');
 
   // The loaded fixture source is the same disclosure: `synthetic_fixture` is named.
   const fixture = ficha({ batch: completeBatch({ demo: false }), syntheticSources: ['synthetic_fixture'] });

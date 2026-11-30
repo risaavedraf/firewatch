@@ -649,3 +649,32 @@
     scroll-behavior: auto;
   }
 }
+
+/* «Saltar el mapa»: hidden until focused, then shown over the top-left of the map. */
+#overview .map-3d-skip {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 6;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#overview .map-3d-skip:focus,
+#overview .map-3d-skip:focus-visible {
+  clip-path: none;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+#overview .aerial-rail:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }

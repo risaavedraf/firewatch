@@ -252,7 +252,8 @@ test('a stored observation is rendered with its type label, zone, date, descript
   expect(body).toContain('sub-verified');
   expect(body).toContain('2026-11-20T10:05:00Z');
   expect(text('observation-count')).toBe('1 observación');
-  expect(text('observations-status')).toMatch(/\/v1\/prevention\/observations \(1\)/);
+  expect(text('observations-status')).toMatch(/Observaciones registradas en el servicio \(1\)/);
+  expect(text('observations-status')).not.toMatch(/\/v1\//);
   expect(text('observations-badge')).toBe('LEÍDO');
 });
 
@@ -403,8 +404,10 @@ test('a 403 on the list is a stated permission denial with its request id and no
   await answer(OBSERVATIONS_URL, 'GET', { code: 'forbidden' }, 403, 'req-403');
 
   expect(text('observations-badge')).toBe('SIN PERMISO');
-  expect(text('observations-status')).toMatch(/denegó el permiso/i);
+  expect(text('observations-status')).toMatch(/no tienes permiso/i);
   expect(text('observations-status')).toMatch(/req-403/);
+  // The reference stays; the status code does not reach the reader.
+  expect(text('observations-status')).not.toMatch(/HTTP 403/);
   expect(document.getElementById('observation-rows')?.querySelectorAll('li')).toHaveLength(0);
 });
 

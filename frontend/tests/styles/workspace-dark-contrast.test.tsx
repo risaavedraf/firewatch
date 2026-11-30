@@ -307,7 +307,6 @@ const STATE_SURFACES: ReadonlyArray<[Sheet, string]> = [
   ['decision-workspace.css', '.decision-links'],
   ['territorial-coverage.css', '#infrastructure .coverage-entry[aria-pressed="true"]'],
   ['territorial-coverage.css', '#infrastructure .infrastructure-zone[data-active="true"]'],
-  ['territorial-coverage.css', '#infrastructure .infrastructure-map'],
 ];
 
 test('every state card, tag, chip, banner and empty state sits on a dark surface (S8)', () => {
@@ -432,49 +431,23 @@ test('no rule in the seven sheets paints text below 4.5:1 on its own declared su
   expect(aliasAsText).toEqual([]);
 });
 
-// ── 5. the coverage map: dark plate on screen, black on white on paper ─────
+// ── 5. the coverage view: no fictional cartography, a printable ficha ────────
 
-test('the coverage map is a dark cartographic plate that keeps its printable ficha (S7/S8)', () => {
-  const plate = declarationsIn('territorial-coverage.css', '#infrastructure .infrastructure-map-svg');
-  expect(plate.size, 'the stylesheet must paint the map plate itself').toBeGreaterThan(0);
-  const plateBackground = backgroundOf(plate);
-  expect(plateBackground, 'the map svg must paint its own ocean').not.toBeNull();
-  // Not merely "not white": a dark ocean/slate plate, the one surface the markers
-  // and the risk legend are measured against.
-  expect(contrast(plateBackground as string, '#ffffff')).toBeGreaterThanOrEqual(10);
+// The infrastructure view stopped drawing the synthetic catalogue as a map
+// (278d76d) and its component was deleted in the review of 2e02539. No rule may
+// keep styling that plate, and the printable ficha keeps its high-contrast rules.
+test('the coverage view styles no cartographic plate and keeps its printable ficha (S7/S8)', () => {
+  const dead = /\.infrastructure-(map\b|map-svg|map-graticule|map-legend|map-note|marker-|legend-|route\b)/;
+  const screenSelectors = screenRules('territorial-coverage.css').map(rule => rule.selector);
+  expect(screenSelectors.filter(selector => dead.test(selector))).toEqual([]);
 
-  const sheet = declarationsIn('territorial-coverage.css', '#infrastructure .infrastructure-map');
-  expect(backgroundOf(sheet), 'the figure keeps the water role around the plate').toBe(paletteRole('aerial-water'));
-
-  // The decorative graticule is drawn by the component and is not announced: it is
-  // a chart grid, not a basemap, and the figure's own caption says so.
-  const component = readFileSync(
-    resolve(process.cwd(), 'src', 'components', 'map', 'InfrastructureMap.tsx'),
-    'utf8',
-  );
-  expect(component).toMatch(/className="infrastructure-map-graticule"[^>]*aria-hidden="true"/);
-  const graticule = declarationsIn('territorial-coverage.css', '#infrastructure .infrastructure-map-graticule line');
-  expect(graticule.size, 'the graticule needs a screen stroke of its own').toBeGreaterThan(0);
-  expect(hexOf(graticule.get('stroke'))).not.toBeNull();
-
-  // The printable ficha is unchanged and now carries high-contrast markers: the
-  // screen hues measure under 3:1 on white, so paper gets black.
   const printed = printRules('territorial-coverage.css')
     .map(rule => `${rule.selector} { ${[...rule.declarations].map(([name, value]) => `${name}: ${value}`).join('; ')} }`)
     .join('\n');
+  expect(printed).not.toMatch(dead);
   expect(printed).toMatch(/\.coverage-rail[^{]*\{[^}]*display:\s*none/);
   expect(printed).toMatch(/\.coverage-dot\.is-on[^{]*\{[^}]*background:\s*#000/);
   expect(printed).toMatch(/\.coverage-reading dt[^{]*\{[^}]*color:\s*#000/);
-  expect(printed).toMatch(/\.infrastructure-map\s*\{[^}]*background:\s*#fff/);
-  for (const type of ['colegio', 'vivienda', 'hospital', 'hidrante']) {
-    expect(printed, `the ${type} marker must print black`).toMatch(
-      new RegExp(`\\.infrastructure-marker-${type}[^{]*\\{[^}]*fill:\\s*#000`),
-    );
-    expect(printed, `the ${type} legend mark must print dark`).toMatch(
-      new RegExp(`\\.infrastructure-legend-${type}[^{]*\\{[^}]*background:\\s*#000`),
-    );
-  }
-  expect(printed).toMatch(/\.infrastructure-route[^{]*\{[^}]*stroke:\s*#000/);
 });
 
 // ── 6. interactive states, and the motion they add ─────────────────────────

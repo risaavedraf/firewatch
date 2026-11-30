@@ -122,17 +122,18 @@ export interface GatewayProbeDecision {
   readonly label: string;
 }
 
-const GATEWAY_SCOPE = 'Solo disponibilidad del gateway: un 204 no acredita el pipeline ni autentica al usuario.';
+// Reader copy for the API's front door. It used to say "gateway", "204" and
+// `GET /health/ready`: wire vocabulary the demo-readiness wave took off the screen.
+const GATEWAY_SCOPE = 'Solo dice que la API responde: no acredita que el procesamiento esté al día ni que tu cuenta tenga acceso.';
 
 export function evaluateGatewayProbe(input: GatewayProbeInput | null): GatewayProbeDecision {
   if (input === null) {
-    return { answered: false, label: `Sin consultar: no se ejecutó la sonda del gateway. ${GATEWAY_SCOPE}` };
+    return { answered: false, label: `Sin consultar: todavía no se comprobó si la API responde. ${GATEWAY_SCOPE}` };
   }
   if (input.ok) {
-    return { answered: true, label: `El gateway respondió a \`GET /health/ready\`. ${GATEWAY_SCOPE}` };
+    return { answered: true, label: `La API respondió. ${GATEWAY_SCOPE}` };
   }
-  const http = input.status !== undefined ? ` (HTTP ${input.status})` : '';
-  return { answered: false, label: `El gateway no respondió${http}. ${GATEWAY_SCOPE}` };
+  return { answered: false, label: `La API no respondió. ${GATEWAY_SCOPE}` };
 }
 
 export interface PipelineDecision {
@@ -156,7 +157,7 @@ export function evaluatePipeline(
     verified,
     badge: verified ? 'VERIFICADO' : 'SIN VERIFICAR',
     status: verified
-      ? 'Ambos servicios reportan ready con marca de tiempo fresca. La disponibilidad del gateway (204) no participa de esta verificación.'
-      : `${label('servicio de riesgo', risk)}; ${label('servicio de trabajos', jobs)}. La tarjeta "Gateway" no acredita este estado.`,
+      ? 'Ambos servicios informan que están listos, con una marca de tiempo reciente. Que la API responda no forma parte de esta verificación.'
+      : `${label('servicio de riesgo', risk)}; ${label('servicio de trabajos', jobs)}. Que la API responda no acredita este estado.`,
   };
 }
