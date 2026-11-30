@@ -517,10 +517,13 @@ export function InfrastructureView() {
                       id={`infrastructure-elements-${entry.zone.zone_id}`}
                       aria-label={`Elementos ficticios de la zona ${entry.zone.zone_id}`}
                     >
-                      {entry.zone.elements.map(element => (
+                      {entry.zone.elements.map((element, index, all) => (
                         <li key={element.id} data-element-id={element.id}>
                           <span className="neutral-tag">{infrastructureTypeLabel(element.type)}</span>
-                          <strong>{element.id}</strong>
+                          {/* The served id (`fixture-05101-colegio-1`) is internal vocabulary:
+                              it stays in `data-element-id`, and the page names the element by
+                              its type and its position among the zone's elements of that type. */}
+                          <strong>{`n.º ${all.slice(0, index + 1).filter(other => other.type === element.type).length}`}</strong>
                           <span className="infrastructure-geometry">
                             {infrastructureGeometrySummary(element.geometry)}
                           </span>

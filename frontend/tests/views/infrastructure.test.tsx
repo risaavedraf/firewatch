@@ -385,6 +385,12 @@ test('reads only the dedicated endpoint with the bearer and renders every breakd
   expect(weightingRegion).toHaveAttribute('tabindex', '0');
   expect(weightingRegion?.querySelector('#infrastructure-weighting')).not.toBeNull();
   expect(document.querySelector('#infrastructure-elements-05101 [data-element-id="ruta-1"]')).not.toBeNull();
+  // The served id is internal vocabulary: the page names an element by its type and
+  // its position among the zone's elements of that type, and keeps the id only in
+  // `data-element-id`.
+  const elementList = document.getElementById('infrastructure-elements-05101') as HTMLElement;
+  expect(elementList.querySelector('[data-element-id="ruta-1"] strong')?.textContent).toBe('n.º 1');
+  for (const strong of elementList.querySelectorAll('strong')) expect(strong.textContent).toMatch(/^n\.º \d+$/);
 });
 
 // T4 / S13.3 — the fictional points are no longer drawn. The plate read as

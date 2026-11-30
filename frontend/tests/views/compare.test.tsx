@@ -775,7 +775,11 @@ test('no priority axis is offered, and the view says when it will arrive', async
   // Review 2026-11-29: the rule it waits for is named in words, not by its ticket.
   expect(note).toHaveTextContent(/prioridad territorial/i);
   expect(note).not.toHaveTextContent(/PM-11/);
-  expect(note).toHaveTextContent(/pesos aceptados/i);
+  // The measure exists (PM-11 accepted, weights ratified): the note must not say
+  // otherwise, and it states how the service marks a zone it cannot score.
+  expect(note).toHaveTextContent(/pesos ratificados/i);
+  expect(note).toHaveTextContent(/insuficiente/i);
+  expect(note).not.toHaveTextContent(/no existe/i);
 });
 
 test('the catalogue is the real one, and a failed catalogue read is stated', async () => {

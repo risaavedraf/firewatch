@@ -160,7 +160,11 @@ test('a source publishes its findings as labelled badges, in catalogue order (V1
   expect(table).not.toBeNull();
   const rows = [...(table as HTMLElement).querySelectorAll('tbody tr')];
   expect(rows).toHaveLength(1);
-  expect(rows[0]).toHaveTextContent('fixture-sample');
+  // The row is named by the display name the service publishes, never by its id:
+  // `fixture-sample` is internal vocabulary and stays only in `data-source-id`.
+  expect(rows[0].querySelector('th')).toHaveTextContent('Perfil académico');
+  expect(rows[0]).not.toHaveTextContent('fixture-sample');
+  expect(rows[0]).toHaveAttribute('data-source-id', 'fixture-sample');
   const badges = [...rows[0].querySelectorAll('[data-quality-finding]')].map(badge =>
     badge.getAttribute('data-quality-finding'),
   );
