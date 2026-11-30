@@ -417,6 +417,59 @@ export function communeLabelUnits(stage: ViewSize): number {
   const scale = Math.min(stage.width / AERIAL_VIEW.width, stage.height / AERIAL_VIEW.height);
   return Math.max(COMMUNE_LABEL_DESIGN_UNITS, COMMUNE_LABEL_FLOOR_PX / scale);
 }
+
+// V1-D-04 (1.4.3). The names are centred on each commune's box and drawn at a size that
+// grows as the stage shrinks, so on a phone they ran into one another: at 390 px eight of
+// ten names had another name's glyphs under them (1.96–2.86:1). A name is drawn only when
+// its estimated box clears every name already placed. The order of preference is the
+// caller's `first` codes (the selected and the hovered commune), then the larger communes.
+// The box is an estimate for a bold sans face plus its halo: 0.62 em per character,
+// 0.95 em above the baseline and 0.3 em below it, with a 0.2 em gap on every side.
+export interface LabelBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+export function communeLabelBox(name: string, anchor: Point, fontUnits: number): LabelBox {
+  const halfWidth = (Math.max(1, name.length) * 0.62 * fontUnits) / 2 + 0.2 * fontUnits;
+  return {
+    minX: anchor.x - halfWidth,
+    maxX: anchor.x + halfWidth,
+    minY: anchor.y - 0.95 * fontUnits - 0.2 * fontUnits,
+    maxY: anchor.y + 0.3 * fontUnits + 0.2 * fontUnits,
+  };
+}
+
+export function placeCommuneLabels<T>(
+  candidates: readonly T[],
+  describe: (candidate: T) => { code: string; name: string; bbox: LabelBox },
+  fontUnits: number,
+  first: ReadonlySet<string> = new Set(),
+): T[] {
+  const ranked = candidates
+    .map((candidate, index) => {
+      const { code, name, bbox } = describe(candidate);
+      const anchor = { x: (bbox.minX + bbox.maxX) / 2, y: (bbox.minY + bbox.maxY) / 2 };
+      const area = (bbox.maxX - bbox.minX) * (bbox.maxY - bbox.minY);
+      return { candidate, index, preferred: first.has(code), area, box: communeLabelBox(name, anchor, fontUnits) };
+    })
+    .sort((a, b) => Number(b.preferred) - Number(a.preferred) || b.area - a.area || a.index - b.index);
+  const placed: typeof ranked = [];
+  for (const entry of ranked) {
+    const clear = placed.every(
+      other =>
+        entry.box.maxX <= other.box.minX ||
+        entry.box.minX >= other.box.maxX ||
+        entry.box.maxY <= other.box.minY ||
+        entry.box.minY >= other.box.maxY,
+    );
+    if (clear) placed.push(entry);
+  }
+  return placed.sort((a, b) => a.index - b.index).map(entry => entry.candidate);
+}
+
 export const AERIAL_DEFAULT_PITCH = (52 * Math.PI) / 180;
 export const AERIAL_DEFAULT_BEARING = -0.34;
 export const AERIAL_PITCH_MAX = 1.26;

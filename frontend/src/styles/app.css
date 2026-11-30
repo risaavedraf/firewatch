@@ -339,7 +339,7 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 /* ── Territorial map ────────────────────────────────────────────────────── */
 .map-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
 .map-toolbar label { color: var(--accent); font-size: 0.75rem; font-weight: 800; letter-spacing: .06em; }
-.map-toolbar select { min-width: 220px; max-width: 100%; height: 34px; padding: 0 9px; border: 1px solid var(--edge-strong); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 0.8125rem; }
+.map-toolbar select { min-width: 220px; max-width: 100%; min-height: 34px; padding: 0 9px; border: 1px solid var(--edge-strong); border-radius: 7px; background: var(--paper); color: var(--ink); font-size: 0.8125rem; }
 .map-summary { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin: 0; }
 .map-summary strong { font-size: 0.8125rem; }
 .map-summary span { color: var(--muted); font-size: 0.75rem; }
@@ -427,8 +427,13 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 .factor-track span { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
 
 /* ── Tables ─────────────────────────────────────────────────────────────── */
-.table-wrap, .table-scroll { overflow: auto; }
-.table-wrap:focus-visible, .table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+/* V1-D-04 (2026-11-30). `position: relative` makes the scroll region the containing
+   block of the `.sr-only` notes inside its cells: without it an absolutely positioned
+   note escaped the region and widened the page by 209–279 px at 390/320 px (F6).
+   The ring is inset because `.panel` clips with `overflow: hidden` and has no padding:
+   an outset ring on a region that fills the panel was clipped entirely (F1). */
+.table-wrap, .table-scroll { position: relative; overflow: auto; }
+.table-wrap:focus-visible, .table-scroll:focus-visible { outline: 3px solid var(--focus); outline-offset: -3px; }
 table { width: 100%; border-collapse: collapse; text-align: left; }
 th { padding: 11px 14px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--soft); color: var(--muted); font-size: 0.75rem; font-weight: 550; letter-spacing: .4px; text-transform: uppercase; white-space: nowrap; }
 td { padding: 12px 14px; border-bottom: 1px solid var(--line-soft); color: var(--ink); font-size: 0.8125rem; vertical-align: middle; }
@@ -531,7 +536,7 @@ input::placeholder { color: var(--muted); font-size: 0.8125rem; }
 .jobs-panel { margin-top: 0; }
 .scenario-field { display: grid; gap: 6px; margin: 0 0 12px; }
 .scenario-field label { color: var(--accent); font-size: 0.75rem; font-weight: 800; letter-spacing: .06em; }
-.scenario-field select { max-width: 100%; height: 34px; padding: 0 9px; font-size: 0.8125rem; }
+.scenario-field select { max-width: 100%; min-height: 34px; padding: 0 9px; font-size: 0.8125rem; }
 .scenario-field .panel-note { margin: 0; }
 .job-layout { display: grid; grid-template-columns: minmax(200px, .8fr) minmax(300px, 1.2fr); gap: 20px; margin-top: 13px; }
 .job-layout > div:first-child { padding-right: 16px; border-right: 1px solid var(--line); }

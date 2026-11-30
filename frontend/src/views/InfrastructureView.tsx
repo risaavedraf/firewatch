@@ -149,35 +149,38 @@ function WeightingTable({ weighting }: { weighting: InfrastructureWeighting | nu
     <section className="infrastructure-weighting" aria-labelledby="infrastructure-weighting-title">
       <h3 id="infrastructure-weighting-title">Tabla ponderada ratificada</h3>
       {/*
-        Cinco filas y cuatro columnas caben sin desplazamiento, así que esta tabla
-        no lleva el envoltorio con rol de región: agregaría un segundo destino de
-        Tab y una región con nombre propio a la vista sin necesidad. Conserva su
-        caption, sus encabezados de columna y su encabezado de fila.
+        V1-D-04 (1.4.10): cinco filas y cuatro columnas no caben a 390 ni a 320 px.
+        Sin envoltorio, el panel (`overflow: hidden`) recortaba 205–261 px y las
+        columnas Alias, Peso y Radio quedaban inalcanzables. La región con nombre
+        propio es el contenedor que se desplaza y que el teclado alcanza; la tabla
+        conserva su caption, sus encabezados de columna y su encabezado de fila.
       */}
-      <table id="infrastructure-weighting" className="infrastructure-weighting-table">
-        <caption>
-          Cinco categorías de infraestructura crítica con su peso y su radio de exposición. Los pesos son los
-          ratificados: no cambian por comuna ni según el número de elementos.
-        </caption>
-        <thead>
-          <tr>
-            <th scope="col">Categoría</th>
-            <th scope="col">Alias</th>
-            <th scope="col">Peso</th>
-            <th scope="col">Radio</th>
-          </tr>
-        </thead>
-        <tbody>
-          {INFRASTRUCTURE_RATIFIED_TABLE.map(row => (
-            <tr key={row.category} data-category={row.category}>
-              <th scope="row">{infrastructureCategoryLabel(row.category)}</th>
-              <td data-aliases>{row.aliases.join(' · ')}</td>
-              <td data-weight>{row.weight.toFixed(2)}</td>
-              <td data-radius>{row.radiusKm.toFixed(1)}</td>
+      <TableWrap id="infrastructure-weighting-region" label="Tabla ponderada de infraestructura crítica">
+        <table id="infrastructure-weighting" className="infrastructure-weighting-table">
+          <caption>
+            Cinco categorías de infraestructura crítica con su peso y su radio de exposición. Los pesos son los
+            ratificados: no cambian por comuna ni según el número de elementos.
+          </caption>
+          <thead>
+            <tr>
+              <th scope="col">Categoría</th>
+              <th scope="col">Alias</th>
+              <th scope="col">Peso</th>
+              <th scope="col">Radio</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {INFRASTRUCTURE_RATIFIED_TABLE.map(row => (
+              <tr key={row.category} data-category={row.category}>
+                <th scope="row">{infrastructureCategoryLabel(row.category)}</th>
+                <td data-aliases>{row.aliases.join(' · ')}</td>
+                <td data-weight>{row.weight.toFixed(2)}</td>
+                <td data-radius>{row.radiusKm.toFixed(1)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
       <p className="panel-note" id="infrastructure-weighting-note">
         Suma de pesos {weightSum}: normaliza el índice de exposición. Plegado del catálogo sobre la tabla: {fold}. Los
         tipos que la tabla no nombra —vivienda e hidrante— quedan declarados con entidad, zona y geometría, y aportan 0

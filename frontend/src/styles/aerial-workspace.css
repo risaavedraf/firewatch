@@ -168,12 +168,35 @@
   stroke-width: 3;
 }
 
-/* El foco del teclado se ve sobre el océano y sobre cualquier relleno de nivel. */
+/* El foco del teclado se ve sobre el océano y sobre cualquier relleno de nivel.
+   V1-D-04 (1.4.11): un solo color no puede medir 3:1 contra la placa y contra el
+   océano a la vez (el trazo `--focus` medía 1.79:1 sobre la placa `medio`). El
+   indicador tiene dos colores (técnica C40): un trazo `--canvas` que mide contra
+   cada placa lo mismo que la placa contra el océano (≥ 4.45:1), y un halo `--ink`
+   que mide 16:1 contra el océano y contra el propio trazo. */
 #overview .map-3d .zone-shape:focus-visible {
   outline: none;
-  stroke: var(--focus);
+  stroke: var(--canvas);
   stroke-width: 3.5;
+  stroke-dasharray: none;
+  filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
+}
+
+/* Los insulares no tocan ninguna placa: se dibujan solos sobre la tarjeta oscura, y a
+   390 px miden menos de un píxel. Un trazo oscuro los borraba; el trazo `--focus`
+   mide ~9:1 contra esa tarjeta y es el que conservan (V1-D-04, medido a 390 px). */
+#overview .map-3d .map-insets .zone-shape:focus-visible {
+  stroke: var(--focus);
   stroke-dasharray: 7 3;
+  filter: none;
+}
+
+/* A 390 px las islas quedan por debajo de un píxel y no se pintan, con o sin trazo: el
+   foco de un insular se marca también en su tarjeta, que lleva el nombre de la
+   comuna. El anillo va hacia dentro porque el contenedor de insulares recorta. */
+#overview .map-3d .map-insets figure:has(.zone-shape:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: -3px;
 }
 
 #overview .map-3d-label {
@@ -183,7 +206,10 @@
   letter-spacing: 0.02em;
   paint-order: stroke;
   stroke: var(--aerial-water);
-  stroke-width: 2.6px;
+  /* In `em`, not px: the label's size in user units grows as the stage shrinks, and a
+     fixed 2.6-unit halo became a hairline on a phone, leaving glyph edges on the
+     relief at 2.84:1 (V1-D-04, 1.4.3). 0.2em is the 2.6 units of the 13-unit size. */
+  stroke-width: 0.2em;
   stroke-linejoin: round;
   pointer-events: none;
   user-select: none;
@@ -252,7 +278,12 @@
 #overview .map-3d-hud button:hover { border-color: var(--accent); color: var(--accent); }
 #overview .map-3d-hud button[aria-pressed="true"] { border-color: var(--accent); background: var(--surface-raised); color: var(--accent); }
 #overview .map-3d-hud button:disabled { opacity: 0.55; cursor: not-allowed; }
-#overview .map-3d-hud button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* V1-D-04 (1.4.11): these controls float over the map, so the land can sit behind
+   their ring after a zoom or a pan (`--focus` on the `medio` plate is 1.79:1). A
+   `--canvas` band under the ring makes it two colours (C40): the ring measures 11.7:1
+   on the band and the band measures against every plate what the plate measures
+   against the ocean. */
+#overview .map-3d-hud button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 6px var(--canvas); }
 
 #overview .map-3d-hud > .map-3d-focus {
   justify-self: end;
@@ -327,7 +358,7 @@
 
 #overview .map-3d-layers button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 #overview .map-3d-layers button:hover { color: var(--ink); }
-#overview .map-3d-layers button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+#overview .map-3d-layers button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; box-shadow: 0 0 0 6px var(--canvas); }
 
 /* La chapa de atribución declara en el propio mapa que el relieve es ilustrativo:
    no es un DEM ni una medición del terreno. */
@@ -439,7 +470,10 @@
 #overview .aerial-canvas .map-toolbar select {
   min-width: 0;
   max-width: 320px;
-  height: 32px;
+  /* A minimum, not a height: at a 32 px default font size a fixed 32 px box cut the
+     descenders of the selected commune (V1-D-04, 1.4.4). */
+  height: auto;
+  min-height: 32px;
 }
 
 /* ── La estación de trabajo ────────────────────────────────────────────────

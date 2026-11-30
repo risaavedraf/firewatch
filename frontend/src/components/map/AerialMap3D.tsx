@@ -54,6 +54,7 @@ import {
   clampAerialZoom,
   communeLabelUnits,
   createAerialViewport,
+  placeCommuneLabels,
   projectAerialPoint,
   projectAerialRings,
   scaleBarFor,
@@ -773,6 +774,44 @@ export function AerialMap3D({
     animateTo({ ...camera, zoom, panX, panY });
   }, [animateTo, camera, mainland, selectedCommune]);
 
+  // V1-D-04 (2.4.7). On a phone the stage's own cards (layers, insets, the relief
+  // attribution, the HUD) cover part of the map, and a commune reached with Tab could
+  // sit entirely under one of them, its focus ring hidden. When the centre of the
+  // focused shape is covered or outside the stage, the camera pans (zoom and tilt
+  // unchanged) so the shape lands in the clear band. Selection does not change: moving
+  // the view is not a change of context, and Enter/Space still select. A commune that
+  // renders smaller than 20×20 px (two of them at 390 px, under the selected commune's
+  // lift) is also brought closer, to the zoom «Enfocar comuna» uses.
+  const revealFocusedShape = useCallback(
+    (code: string, target: Element) => {
+      if (mainland === null || !target.matches(':focus-visible')) return;
+      const stage = stageRef.current;
+      if (stage === null) return;
+      const box = target.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      const area = stage.getBoundingClientRect();
+      const outside = x < area.left || x > area.right || y < area.top || y > area.bottom;
+      // The cards are siblings of the stage inside `.map-3d`, not its children.
+      const root = stage.closest('.map-3d') ?? stage;
+      const covered = [...root.querySelectorAll('.map-3d-hud, .map-3d-layers, .map-3d-attribution, .map-insets')].some(control => {
+        const rect = control.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+      });
+      const tiny = box.width * box.height < 400;
+      if (!outside && !covered && !tiny) return;
+      const commune = communes.find(entry => entry.shape.code === code);
+      if (commune === undefined) return;
+      const zoom = tiny ? Math.max(camera.zoom, FOCUS_ZOOM) : camera.zoom;
+      const view = createAerialViewport(mainland, AERIAL_VIEW, zoom);
+      const center = projectAerialPoint(commune.shape.center, commune.lift, { ...camera, panX: 0, panY: 0 }, view);
+      const panX = clamp(AERIAL_VIEW.width / 2 - center.x, -AERIAL_VIEW.width * 0.6, AERIAL_VIEW.width * 0.6);
+      const panY = clamp(AERIAL_VIEW.height * 0.4 - center.y, -AERIAL_VIEW.height * 0.6, AERIAL_VIEW.height * 0.6);
+      animateTo({ ...camera, zoom, panX, panY });
+    },
+    [animateTo, camera, communes, mainland],
+  );
+
   // ── Measurement (CSS pixels → viewport units) ───────────────────────────
   useEffect(() => {
     const stage = stageRef.current;
@@ -1019,6 +1058,7 @@ export function AerialMap3D({
           updateTooltip(event.clientX, event.clientY);
         }}
         onPointerLeave={() => setHover(previous => (previous?.code === commune.shape.code ? null : previous))}
+        onFocus={event => revealFocusedShape(commune.shape.code, event.currentTarget)}
         onClick={() => selectFromShape(commune.shape.code)}
         onKeyDown={event => {
           if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -1034,7 +1074,10 @@ export function AerialMap3D({
   const insetFigures = simplifiedInsets.map(({ frame, shape }, frameIndex) => {
     const reliefLift = layers.relieve ? shape.relief * AERIAL_RELIEF_LIFT * 1.6 : 0;
     const insetView = createAerialViewport(frame, { width: frame.width, height: frame.height }, 1);
-    const projected = projectAerialRings(shape.rings, reliefLift, camera, insetView);
+    // The inset turns and tilts with the main camera but keeps its own framing: the
+    // main map's pan is in main-viewport units and pushed the islands out of their
+    // frame whenever the map was panned (V1-D-04: found when focus began to pan it).
+    const projected = projectAerialRings(shape.rings, reliefLift, { ...camera, panX: 0, panY: 0 }, insetView);
     const level = canonicalLevel(zoneLevels.levelFor(shape.code));
     const selected = shape.code !== '' && shape.code === selectedCode;
     const classes = zoneShapeClasses(level, selected);
@@ -1076,12 +1119,20 @@ export function AerialMap3D({
   const hoverStatus = hover === null ? '' : hover.level === '' ? 'Sin lote publicado' : levelLabel(hover.level);
 
   const hiddenAttribute: { hidden?: boolean } = mainland === null ? { hidden: true } : {};
-  const labels = ordered.filter(
+  const labelCandidates = ordered.filter(
     commune =>
       layers.nombres &&
       (commune.selected ||
         commune.shape.code === hoveredCode ||
         (commune.bbox.maxX - commune.bbox.minX > 68 && commune.bbox.maxY - commune.bbox.minY > 18)),
+  );
+  // No name is drawn over another name (V1-D-04, 1.4.3): the selected and the hovered
+  // commune keep theirs, and a smaller commune yields to a larger neighbour.
+  const labels = placeCommuneLabels(
+    labelCandidates,
+    commune => ({ code: commune.shape.code, name: commune.shape.name, bbox: commune.bbox }),
+    labelFontUnits,
+    new Set(ordered.filter(commune => commune.selected || commune.shape.code === hoveredCode).map(c => c.shape.code)),
   );
 
   return (

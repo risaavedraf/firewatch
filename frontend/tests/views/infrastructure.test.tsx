@@ -374,9 +374,16 @@ test('reads only the dedicated endpoint with the bearer and renders every breakd
   expect(text('infrastructure-element-count')).toBe('6');
   expect(text('infrastructure-exposure-max')).toBe('61');
   expect(document.getElementById('infrastructure-zone-05101')).not.toBeNull();
-  // V1-P-02 — the ratified table is five rows and needs no scroll container: the
-  // view keeps exactly one keyboard-reachable table region, the zone breakdown.
-  expect(document.querySelectorAll('#infrastructure .table-wrap')).toHaveLength(1);
+  // V1-D-04 — the ratified table is five rows, but its four columns do not fit 390 or
+  // 320 px (the panel clipped 205–261 px of it). It therefore has its own named,
+  // keyboard-reachable region beside the zone breakdown.
+  const regions = [...document.querySelectorAll('#infrastructure .table-wrap')];
+  expect(regions).toHaveLength(2);
+  const weightingRegion = document.getElementById('infrastructure-weighting-region');
+  expect(weightingRegion).toHaveAttribute('role', 'region');
+  expect(weightingRegion).toHaveAttribute('aria-label', 'Tabla ponderada de infraestructura crítica');
+  expect(weightingRegion).toHaveAttribute('tabindex', '0');
+  expect(weightingRegion?.querySelector('#infrastructure-weighting')).not.toBeNull();
   expect(document.querySelector('#infrastructure-elements-05101 [data-element-id="ruta-1"]')).not.toBeNull();
 });
 

@@ -190,6 +190,17 @@ test('the route paints the console with the measured roles, on the map surface (
   expect(focusable.length).toBeGreaterThan(0);
   for (const rule of focusable) {
     const declared = declarations(rule.body);
+    // V1-D-04 (1.4.11): a commune shape borders level plates and the ocean at once,
+    // and one colour cannot measure 3:1 against both (the `--focus` stroke measured
+    // 1.79:1 on the `medio` plate). Its indicator is two colours (technique C40): a
+    // `--canvas` stroke, which measures against every plate what the plate measures
+    // against the ocean, inside an `--ink` halo that measures against the ocean.
+    if (rule.selector.includes('.zone-shape') && !rule.selector.includes('.map-insets')) {
+      expect(colour(declared.get('stroke')), `${rule.selector} inner colour`).toBe(token('canvas'));
+      expect(declared.get('filter'), `${rule.selector} halo`).toMatch(/drop-shadow\([^)]*var\(--ink\)/);
+      expect(contrast(token('ink'), token('canvas')), 'halo against the stroke and the ocean').toBeGreaterThanOrEqual(3);
+      continue;
+    }
     const indicator = [declared.get('outline-color'), declared.get('stroke'), declared.get('outline')].find(
       value => value !== undefined && /var\(--|#[0-9a-f]{6}/i.test(value),
     );
