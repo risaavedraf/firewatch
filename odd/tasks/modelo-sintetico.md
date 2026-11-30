@@ -1,0 +1,74 @@
+# Modelo de riesgo con datos sintéticos — frente 2
+
+**Qué es:** construye el camino de ingeniería completo del modelo de riesgo —generador de datos sintéticos con la forma que exige S3, panel comuna-día, entrenamiento contra el contrato `firewatch-model/v1`, exportación verificada contra el lector Go y métricas contra climatología— sin presentar el resultado como validación del fenómeno real.
+**Estado:** abierto — T1 en curso.
+
+## Specs
+
+**S1 — Hoy no hay modelo ni datos de entrenamiento.** Verificado en `a653659`: ningún artefacto entrenado está versionado (`backend/training/out/` está en `.gitignore:12`), y `backend/training/README.md` declara que el panel no entrena un modelo, que la muestra descargable es una temporada de una región, y que lo que escribe `train_delivered.py` «may ever be registered in `models` or activated».
+
+**S2 — Autorización del responsable, textual.** Unidad `V1-F-02` del acta `odd/tasks/v1-produccion.md`:
+
+> «falta además del modelo los datos que tenemos autorización para hacer datos sinteticos, le damos con todo eso porfa»
+
+Consecuencia: los datos sintéticos quedan autorizados como vehículo de la ingeniería del frente. **No satisfacen `S3`** del acta (meteorología real en días sin incendio y registro real de CONAF), y por tanto **no cierran** `V1-F-02`, `V1-F-12` ni `V1-F-13`; sus criterios no se reescriben en esta unidad.
+
+**S3 — Forma obligatoria de los datos sintéticos.** La que pide el acta, autoridad `backend/training/ANALYSIS-delivered-data.md:531-540`, textual:
+
+> 1. **An event registry keyed by comuna CUT with a local date.** One row per fire,
+>    not per region-day: that is the only way the label stops being a counter's
+>    first difference.
+> 2. **Daily weather on every day, including quiet ones, at a point in each comuna.**
+>    Hourly station readings aggregated to a declared civil day, or a reanalysis
+>    already aggregated -- `meteo.py` shows both shapes.
+
+El generador declara sus parámetros y su semilla, y no inventa un esquema: usa los nombres de features, unidades y ventanas que `risk` ya envía al servicio de inferencia.
+
+**S4 — Procedencia y límite de la afirmación.** Todo artefacto producido desde datos sintéticos declara su procedencia sintética en el propio documento y en la documentación; nunca se registra en `models`, nunca se activa como el modelo real, y ninguna cifra suya se presenta como validación del fenómeno. Los valores sintéticos no se versionan: se regeneran desde la semilla.
+
+**S5 — Superficie y límites.** Solo `backend/training/`. No se toca `frontend/`, ni `dev`, ni se hace `push`, PR ni fusión. No se lee `backend/.env`. No se añaden dependencias nuevas sin reportarlo.
+
+**S6 — Verificación.** Cada unidad trae prueba ejecutable por interfaz pública (generador → panel → entrenamiento → artefacto), con la línea base de climatología como referencia comparativa, y el artefacto debe pasar el verificador de contrato que ya existe en el paquete.
+
+## Tasks
+
+| ID | Tarea | Specs | Ruta | Commit |
+| --- | --- | --- | --- | --- |
+| T1 | Generador de datos sintéticos: registro de eventos por comuna CUT con fecha local (una fila por incendio) y clima diario en todos los días, incluidos los días sin incendio, con semilla y parámetros declarados; pruebas. | S2, S3, S4, S6 | worker | `7795e67` |
+| T2 | Panel comuna-día desde lo sintético y entrenamiento contra `firewatch-model/v1`, con métricas y línea base de climatología; artefacto con procedencia sintética y rechazo de registro/activación. | S3, S4, S6 | worker | pendiente |
+| T3 | Documentación del frente: qué mide el sintético, qué no, y cómo se regenera. | S4, S6 | worker | pendiente |
+| T4 | Reponer el artefacto del servicio de demostración, solo si el responsable lo pide. | S4, S5 | pendiente | pendiente |
+
+## Log
+
+**L1** — Pedido del responsable, textual:
+
+> «si no me equivoco no tenemosel modelo aún cierto? y falta además del modelo los datos que tenemos autorización para hacer datos sinteticos, le damos con todo eso porfa»
+
+**L3** — Disposición del responsable, textual:
+
+> «lo que no se cierra dejemoslo como parcial nomás, asi mantenemos el criterio pero sabemos que no cierra por datos sinteticcos, al menos lo sabemos»
+
+Consecuencia: `V1-F-02`, `V1-F-12` y `V1-F-13` conservan su criterio literal y siguen abiertas en el acta; el entregable de este frente se reporta como **parcial**, con la razón «no cierra por datos sintéticos». No se reescriben criterios ni se altera el cómputo del acta.
+
+**L4** — Ubicación de los insumos que faltan, verificado en `a653659`.
+
+- `backend/training/ANALYSIS-delivered-data.md`: §4 «The cascade» (`:513-529`) mide propiedad por propiedad qué archivo la satisface —solo la cobertura de estaciones responde `yes`— y `### What to ask for, in order` (`:531-548`) enumera cinco pedidos: registro de eventos por comuna CUT con fecha local; clima diario en todos los días, incluidos los sin incendio; unidad y período de agregación por variable más elevación por estación; flag de calidad por lectura con código documentado; CUT post-2018 en todas las filas y varias temporadas para un split temporal.
+- `odd/tasks/plan-produccion/aws-ml-delivery.md`: T9 (`:43`) es «Solicitar acceso al DOI y escribir a CONAF por el producto 2010–2025», bloqueada; `L5` (`:76`) mide la barrera: el DOI `10.71578/UXAUN5` es Dataverse real con 19 archivos por temporada, todos `"restricted": true`, y `GET /api/access/datafile/5234` devuelve 403 anónimo —**requiere cuenta, condiciones de uso y solicitud de acceso**—; el Geoportal expone la ficha `01d06ae3-122e-41fc-9512-1dd2b5067112` con contacto `jorge.faundez@conaf.cl` pero sin distribución, WFS ni descarga; el repositorio FONDEF (`github.com/cvidalmsu/FONDEF-IDEA-`) es abierto CC BY 4.0 pero solo cubre Maule 2018-09-03 → 2019-05-28 con 951 eventos, y sirve como plantilla de esquema, no como etiqueta.
+- `backend/training/tests/fixtures/meteo/PROVENANCE.md:23`: la meteorología que el paquete ya consume procede de Open-Meteo sobre el archivo ERA5, sin cuenta ni solicitud; el clima en días sin incendio es, por tanto, la mitad obtenible hoy, y la etiqueta real es el único bloqueo duro.
+
+**L5** — T1 cerrada en `7795e67` (`backend/training/synthetic.py`, 1517 líneas, y `tests/test_synthetic.py`, 499 líneas, 23 pruebas). Evidencia observada por el orquestador, no reportada: `python -m pytest -q tests/test_synthetic.py` → `23 passed in 0.35s`; `synthetic.PANEL_COLUMNS` tiene 17 y es idéntico a `assemble.PANEL_COLUMNS + logistica.features` (comprobado con una corrida propia); el CLI genera, con datos declarados, `comuna-days: 13870 = 38 comunas x 365` y `weather rows: 14098 = 38 x 371, 6 de calentamiento`.
+
+**Divergencias con el paquete del prototipo y dictamen del orquestador.** Las cuatro primeras son de capa, no de contrato: la fuente guarda el primitivo y el panel deriva la columna del panel.
+
+1. `precip_mm` (monto del día) en la fuente frente a `precip_sum` (acumulado de 7 días) en el panel — **se mantiene**: el acumulado se deriva con `assemble.precipitation_sum`, y así la misma fuente sirve a otra ventana sin regenerar.
+2. Los 6 días de calentamiento se escriben en `weather.csv` y quedan fuera de la salida del panel — **se mantienen**, declarados en el manifiesto, para que la ventana del primer día exportado sea calculable.
+3. `burned_ha` por evento en `events.csv` frente a la suma comuna-día del panel — **se mantiene el grano por evento** (es lo que pide S3); T2 debe aseverar que la suma de eventos de un comuna-día iguala la columna del panel.
+4. Sin columna `comuna_unresolved` — **se acepta**: por construcción toda comuna resuelve, y esa columna describe un defecto de los archivos entregados. Si hace falta ejercitar esa rama, se añade como parámetro declarado.
+5. Cero lecturas faltantes — **se acepta** para que la propiedad de T1 («todo comuna-día tiene clima») sea inequívoca; queda registrado como límite del manifiesto y T2 puede añadir un parámetro de huecos si necesita probar las razones de cobertura.
+
+**Límite declarado que condiciona T2:** el sorteo de incendio usa el clima del mismo día, sin rezago. Cualquier métrica de T2 mide el generador, no el fenómeno; por eso T2 reporta métricas como evidencia del camino de ingeniería, nunca como validación.
+
+**Tamaño de la rebanada:** 2016 líneas escritas en un solo commit. El aviso de rebanada proviene de comparar contra `main`, que incluye 329 commits previos de `dev`; la unidad real es la de T1 y no se puede partir sin separar el módulo de sus pruebas. Queda anotado para la forma de entrega.
+
+**L2** — Verificación del orquestador en `a653659`: sin artefacto entrenado versionado; `backend/training/out/` ignorado; sin generador sintético en el paquete (`analyze_delivered.py`, `assemble.py`, `centroids.py`, `comunas.py`, `fetch_sample.py`, `meteo.py`, `model_contract.py`, `seasons.py`, `train_delivered.py`); sin autorización de datos sintéticos registrada en archivos versionados. `model_contract.py` ya replica regla por regla el lector Go, así que la exportación tiene verificador independiente.
