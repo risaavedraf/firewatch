@@ -358,14 +358,22 @@ main { width: min(1500px, 100%); margin: 0 auto; padding: 27px 34px 35px; }
 .map-inset figcaption { margin-top: 4px; color: var(--accent); font-size: 0.75rem; font-weight: 700; line-height: 1.35; }
 .map-inset-note { margin: 8px 0 0; color: var(--muted); font-size: 0.75rem; line-height: 1.5; }
 
-/* Order matters: the neutral and level rules must win over the base fill. */
-.zone-shape { stroke-width: 1; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+/* Order matters: the neutral and level rules must win over the base fill.
+   V1-D-04 (F11, 1.4.11): the line between two communes is `--canvas`, not a lighter
+   tone of the plate's own hue. The `--level-*-line` tones measured 1.60–1.77:1
+   against the plate they separate, and two adjacent plates measure 1.20–1.47:1
+   against each other, so nothing told one commune from the next. A dark boundary
+   measures against every plate what that plate measures against the ocean
+   (≥ 4.43:1, `alto` at `.84` over `--canvas`); on the coast the plate itself
+   carries the edge against the ocean. 1.5 px, not 1, so the line keeps a solid core
+   wherever it falls between pixels. Measured by `tests/a11y/wcag-conformance.test.ts`. */
+.zone-shape { stroke-width: 1.5; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .zone-shape[role="button"] { cursor: pointer; }
-.zone-neutral { fill: var(--level-neutral-fill); stroke: var(--level-neutral-line); }
-.level-bajo { fill: var(--level-low-fill); stroke: var(--level-low-line); }
-.level-medio { fill: var(--level-medium-fill); stroke: var(--level-medium-line); }
-.level-alto { fill: var(--level-high-fill); stroke: var(--level-high-line); }
-.level-desconocido { fill: var(--level-unknown-fill); stroke: var(--level-unknown-line); }
+.zone-neutral { fill: var(--level-neutral-fill); stroke: var(--canvas); }
+.level-bajo { fill: var(--level-low-fill); stroke: var(--canvas); }
+.level-medio { fill: var(--level-medium-fill); stroke: var(--canvas); }
+.level-alto { fill: var(--level-high-fill); stroke: var(--canvas); }
+.level-desconocido { fill: var(--level-unknown-fill); stroke: var(--canvas); }
 .zone-selected { stroke-width: 3; stroke: var(--accent); }
 /* The focus indicator of a map shape is the same 5 px dashed stroke the retired
    light page used, dark-adapted: the dark ink reads against every light risk fill,

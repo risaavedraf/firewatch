@@ -142,14 +142,16 @@
    bajo estas dos — el mínimo 3:1 exige un tono medio, no uno oscuro — y sigue
    viéndose bajo los tres niveles estrictos, que conservan su `.84`. Medido por
    `tests/a11y/wcag-conformance.test.ts`. */
+/* El contorno es el borde oscuro común de `app.css` (V1-D-04, F11): `--edge-strong`
+   medía ~1:1 contra la placa neutra que separaba. */
 #overview .map-3d .zone-neutral {
-  stroke: var(--edge-strong);
+  stroke: var(--canvas);
 }
 
 /* Mismo criterio para «información insuficiente»: ausencia de lectura, placa
    medida, nunca una placa clara que sugiera una severidad. */
 #overview .map-3d .level-desconocido {
-  stroke: var(--edge-strong);
+  stroke: var(--canvas);
 }
 
 #overview .map-3d .level-bajo,
@@ -171,14 +173,24 @@
 /* El foco del teclado se ve sobre el océano y sobre cualquier relleno de nivel.
    V1-D-04 (1.4.11): un solo color no puede medir 3:1 contra la placa y contra el
    océano a la vez (el trazo `--focus` medía 1.79:1 sobre la placa `medio`). El
-   indicador tiene dos colores (técnica C40): un trazo `--canvas` que mide contra
-   cada placa lo mismo que la placa contra el océano (≥ 4.45:1), y un halo `--ink`
-   que mide 16:1 contra el océano y contra el propio trazo. */
+   indicador tiene dos colores (técnica C40): un trazo `--ink`, que mide 16:1 contra
+   el océano, dentro de un halo `--canvas`, que mide contra cada placa lo mismo que
+   la placa contra el océano (≥ 4.43:1); entre sí miden 16:1. El trazo es claro
+   porque el borde entre comunas ya es `--canvas` (F11): un foco oscuro solo lo
+   engrosaba y medía 1.85–2.80:1 de cambio en seis comunas. */
 #overview .map-3d .zone-shape:focus-visible {
   outline: none;
-  stroke: var(--canvas);
+  stroke: var(--ink);
   stroke-width: 3.5;
   stroke-dasharray: none;
+  filter: drop-shadow(0 0 1.5px var(--canvas)) drop-shadow(0 0 1.5px var(--canvas));
+}
+
+/* La comuna seleccionada ya lleva el contorno `--accent`, claro: un foco claro solo
+   cambiaba turquesa por blanco (1.53–1.77:1). Para ella el indicador invierte sus dos
+   colores: trazo `--canvas` (11.7:1 contra el turquesa que reemplaza) y halo `--ink`. */
+#overview .map-3d .zone-selected:focus-visible {
+  stroke: var(--canvas);
   filter: drop-shadow(0 0 1.5px var(--ink)) drop-shadow(0 0 1.5px var(--ink));
 }
 

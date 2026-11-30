@@ -192,12 +192,21 @@ test('the route paints the console with the measured roles, on the map surface (
     const declared = declarations(rule.body);
     // V1-D-04 (1.4.11): a commune shape borders level plates and the ocean at once,
     // and one colour cannot measure 3:1 against both (the `--focus` stroke measured
-    // 1.79:1 on the `medio` plate). Its indicator is two colours (technique C40): a
-    // `--canvas` stroke, which measures against every plate what the plate measures
-    // against the ocean, inside an `--ink` halo that measures against the ocean.
-    if (rule.selector.includes('.zone-shape') && !rule.selector.includes('.map-insets')) {
+    // 1.79:1 on the `medio` plate). Its indicator is two colours (technique C40): an
+    // `--ink` stroke that measures against the ocean, inside a `--canvas` halo that
+    // measures against every plate what the plate measures against the ocean. The
+    // stroke is the light one because the commune boundary is already `--canvas`.
+    if (rule.selector.includes('.zone-selected')) {
+      // The selected commune already wears the light accent outline, so its focus
+      // inverts the pair: a `--canvas` stroke inside an `--ink` halo.
       expect(colour(declared.get('stroke')), `${rule.selector} inner colour`).toBe(token('canvas'));
       expect(declared.get('filter'), `${rule.selector} halo`).toMatch(/drop-shadow\([^)]*var\(--ink\)/);
+      expect(contrast(token('canvas'), token('accent')), 'the stroke against the accent it replaces').toBeGreaterThanOrEqual(3);
+      continue;
+    }
+    if (rule.selector.includes('.zone-shape') && !rule.selector.includes('.map-insets')) {
+      expect(colour(declared.get('stroke')), `${rule.selector} inner colour`).toBe(token('ink'));
+      expect(declared.get('filter'), `${rule.selector} halo`).toMatch(/drop-shadow\([^)]*var\(--canvas\)/);
       expect(contrast(token('ink'), token('canvas')), 'halo against the stroke and the ocean').toBeGreaterThanOrEqual(3);
       continue;
     }
@@ -350,11 +359,12 @@ test('the 3D stage paints a deep coastal scene, never a pale flat map (T12)', ()
   // `--canvas` against the 3:1 SC 1.4.11 minimum, so the plate is now the measured
   // token fill (4.76 · 4.03 · 3.47 over canvas, water and the inset gradient). The
   // measured contract lives in `tests/a11y/wcag-conformance.test.ts`; what this
-  // pins is that the outline stays the system boundary and that no dimming comes
-  // back under the threshold.
+  // pins is that the outline stays the commune boundary every plate shares
+  // (`--canvas` since V1-D-04 F11: `--edge-strong` measured ~1:1 against the
+  // neutral plate it separated) and that no dimming comes back under the threshold.
   const neutral = viewRules().find(rule => rule.selector === '#overview .map-3d .zone-neutral');
   expect(neutral, 'the 3D neutral comuna rule is missing').toBeDefined();
-  expect(colour(declaredIn(neutral!, 'stroke'))).toBe(token('edge-strong'));
+  expect(colour(declaredIn(neutral!, 'stroke'))).toBe(token('canvas'));
   expect(Number.parseFloat(declaredIn(neutral!, 'fill-opacity') ?? '1')).toBeGreaterThanOrEqual(0.88);
 
   const selected = viewRules().find(rule => rule.selector === '#overview .map-3d .zone-selected');

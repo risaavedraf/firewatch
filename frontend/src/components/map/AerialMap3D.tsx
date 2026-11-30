@@ -794,10 +794,16 @@ export function AerialMap3D({
       const outside = x < area.left || x > area.right || y < area.top || y > area.bottom;
       // The cards are siblings of the stage inside `.map-3d`, not its children.
       const root = stage.closest('.map-3d') ?? stage;
-      const covered = [...root.querySelectorAll('.map-3d-hud, .map-3d-layers, .map-3d-attribution, .map-insets')].some(control => {
-        const rect = control.getBoundingClientRect();
-        return rect.width > 0 && rect.height > 0 && x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
-      });
+      const cards = [...root.querySelectorAll('.map-3d-hud, .map-3d-layers, .map-3d-attribution, .map-insets')]
+        .map(control => control.getBoundingClientRect())
+        .filter(rect => rect.width > 0 && rect.height > 0);
+      const overlap = (rect: DOMRect, left: number, top: number, right: number, bottom: number): number =>
+        Math.max(0, Math.min(rect.right, right) - Math.max(rect.left, left)) *
+        Math.max(0, Math.min(rect.bottom, bottom) - Math.max(rect.top, top));
+      // Covered when a card hides more than a quarter of the shape's box, not only its
+      // centre: at 390 px half a commune could sit under the insets card.
+      const boxArea = Math.max(1, box.width * box.height);
+      const covered = cards.some(rect => overlap(rect, box.left, box.top, box.right, box.bottom) / boxArea > 0.25);
       const tiny = box.width * box.height < 400;
       if (!outside && !covered && !tiny) return;
       const commune = communes.find(entry => entry.shape.code === code);
@@ -805,8 +811,42 @@ export function AerialMap3D({
       const zoom = tiny ? Math.max(camera.zoom, FOCUS_ZOOM) : camera.zoom;
       const view = createAerialViewport(mainland, AERIAL_VIEW, zoom);
       const center = projectAerialPoint(commune.shape.center, commune.lift, { ...camera, panX: 0, panY: 0 }, view);
-      const panX = clamp(AERIAL_VIEW.width / 2 - center.x, -AERIAL_VIEW.width * 0.6, AERIAL_VIEW.width * 0.6);
-      const panY = clamp(AERIAL_VIEW.height * 0.4 - center.y, -AERIAL_VIEW.height * 0.6, AERIAL_VIEW.height * 0.6);
+      // The landing point is the first point of the stage where the shape's box (at
+      // the target zoom) clears every card; the stage centre is not clear on a phone,
+      // where the insets card sits beside it.
+      const grow = zoom / Math.max(camera.zoom, 1e-6);
+      const halfWidth = (box.width * grow) / 2;
+      const halfHeight = (box.height * grow) / 2;
+      const candidates: ReadonlyArray<readonly [number, number]> = [
+        [0.5, 0.45],
+        [0.3, 0.45],
+        [0.3, 0.35],
+        [0.5, 0.3],
+        [0.3, 0.6],
+        [0.5, 0.6],
+      ];
+      let landX = area.left + area.width * 0.5;
+      let landY = area.top + area.height * 0.4;
+      for (const [fx, fy] of candidates) {
+        const cx = area.left + area.width * fx;
+        const cy = area.top + area.height * fy;
+        if (cards.every(rect => overlap(rect, cx - halfWidth, cy - halfHeight, cx + halfWidth, cy + halfHeight) === 0)) {
+          landX = cx;
+          landY = cy;
+          break;
+        }
+      }
+      // CSS pixels → viewport units: the vector layer fills the stage with a
+      // `meet` viewBox, so it is scaled uniformly and centred.
+      const scale = Math.min(area.width / AERIAL_VIEW.width, area.height / AERIAL_VIEW.height);
+      const targetX = (landX - area.left - (area.width - AERIAL_VIEW.width * scale) / 2) / scale;
+      const targetY = (landY - area.top - (area.height - AERIAL_VIEW.height * scale) / 2) / scale;
+      // The pan bound grows with the zoom: at the focus zoom a commune on the east or
+      // south edge sits further than 0.6 views away from the centre, and a fixed bound
+      // left it outside the stage.
+      const reach = 0.6 * Math.max(1, zoom);
+      const panX = clamp(targetX - center.x, -AERIAL_VIEW.width * reach, AERIAL_VIEW.width * reach);
+      const panY = clamp(targetY - center.y, -AERIAL_VIEW.height * reach, AERIAL_VIEW.height * reach);
       animateTo({ ...camera, zoom, panX, panY });
     },
     [animateTo, camera, communes, mainland],
