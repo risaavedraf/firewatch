@@ -502,8 +502,9 @@ test('the cycle panel derives incompleteness and surfaces a source error (T13)',
 
   expect(text('cycle-state')).toBe('incompleta');
   expect(text('cycle-sources')).toBe('2');
-  expect(text('cycle-last-error')).toContain('b');
-  expect(text('cycle-last-error')).toContain('timeout upstream');
+  // `b` is not the risk input the service names, so it is said to be unnamed: the
+  // page never shows a source by its internal id.
+  expect(text('cycle-last-error')).toBe('Fuente sin nombre publicado: timeout upstream');
 });
 
 test('the cycle panel states the service does not report sources, without inventing a run (T13)', async () => {

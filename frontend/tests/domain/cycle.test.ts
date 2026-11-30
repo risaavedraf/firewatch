@@ -116,9 +116,22 @@ describe('cycle freshness', () => {
       NOW,
     );
     expect(cycle.available).toBe(true);
-    expect(cycle.lastError).toContain('b');
-    expect(cycle.lastError).toContain('timeout upstream');
+    // An unnamed source is said to be unnamed, never shown by its id.
+    expect(cycle.lastError).toBe('Fuente sin nombre publicado: timeout upstream');
     expect(cycle.label).toContain('timeout upstream');
+  });
+
+  test('attributes the last error to the source by its published display name, never by its id', () => {
+    const cycle = evaluateCycle(
+      {
+        ...envelope([source({ source_id: 'fixture-sample', complete: false, last_error: 'timeout upstream' })]),
+        risk_input: { id: 'fixture-sample', display_name: 'Muestra sintética de demostración', synthetic: true },
+      },
+      NOW,
+    );
+    expect(cycle.lastError).toBe('Muestra sintética de demostración: timeout upstream');
+    expect(cycle.lastError).not.toContain('fixture-sample');
+    expect(cycle.label).not.toContain('fixture-sample');
   });
 
   test('stays silent about last_error when no source reports one', () => {
