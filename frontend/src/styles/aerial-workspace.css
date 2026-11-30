@@ -197,6 +197,18 @@
 /* Los insulares no tocan ninguna placa: se dibujan solos sobre la tarjeta oscura, y a
    390 px miden menos de un píxel. Un trazo oscuro los borraba; el trazo `--focus`
    mide ~9:1 contra esa tarjeta y es el que conservan (V1-D-04, medido a 390 px). */
+/* Los insulares no limitan con ninguna comuna, así que no llevan el borde oscuro
+   entre comunas (F11): sobre islas de menos de un píxel ese borde las borraba. Su
+   contorno es el propio relleno del nivel, ancho, para que cada isla se lea al menos
+   como un punto del color de su nivel; la placa mide ≥ 3:1 contra el fondo del
+   insular (T9). */
+#overview .map-3d .map-insets .zone-shape { stroke-width: 4; }
+#overview .map-3d .map-insets .zone-neutral { stroke: var(--level-neutral-fill); }
+#overview .map-3d .map-insets .level-bajo { stroke: var(--level-low-fill); }
+#overview .map-3d .map-insets .level-medio { stroke: var(--level-medium-fill); }
+#overview .map-3d .map-insets .level-alto { stroke: var(--level-high-fill); }
+#overview .map-3d .map-insets .level-desconocido { stroke: var(--level-unknown-fill); }
+
 #overview .map-3d .map-insets .zone-shape:focus-visible {
   stroke: var(--focus);
   stroke-dasharray: 7 3;
