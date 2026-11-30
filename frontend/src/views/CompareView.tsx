@@ -553,7 +553,7 @@ export function CompareView() {
           </div>
 
           <UnimplementedNote>
-            Prioridad: se sumará a la comparación cuando PM-11 tenga pesos aceptados. Hoy esa medida no existe en el
+            Prioridad: se sumará a la comparación cuando la prioridad territorial tenga pesos aceptados. Hoy esa medida no existe en el
             servicio, así que esta vista no ofrece un cuarto eje vacío.
           </UnimplementedNote>
         </article>

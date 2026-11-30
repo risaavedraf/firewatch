@@ -1631,9 +1631,9 @@ export function OverviewView() {
         <StatusCopy id="vegetation-status">{layerStatus}</StatusCopy>
         <SectorCoverageTable rows={sectorRows} />
         <p className="panel-note" id="sector-coverage-note">
-          Una fila por comuna del catálogo. La capa es sintética y declarada (<code>SINTETICO_SEED_V1</code>): no es
+          Una fila por comuna del catálogo. La capa es sintética y declarada como datos de demostración: no es
           una medición satelital, no trae instante de captura y no establece frescura. Es complementaria: la variable
-          escalar <code>cobertura_vegetal</code> sigue siendo el insumo de vegetación entre las cinco variables
+          «Cobertura vegetal» sigue siendo el insumo de vegetación entre las cinco variables
           canónicas del clasificador, y esta tabla no la recalcula ni la sustituye.
         </p>
       </article>

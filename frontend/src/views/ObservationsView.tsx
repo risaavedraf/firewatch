@@ -480,7 +480,7 @@ export function ObservationsView() {
                 ))}
               </select>
               <p className="field-note" id="observation-type-note">
-                Catálogo cerrado de PM-09. Un valor fuera de esta lista lo rechaza el servidor; no hay campo libre de
+                Catálogo cerrado de tipos de observación. Un valor fuera de esta lista lo rechaza el servidor; no hay campo libre de
                 tipo.
               </p>
             </div>

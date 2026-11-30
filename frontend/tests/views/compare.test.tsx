@@ -772,7 +772,9 @@ test('no priority axis is offered, and the view says when it will arrive', async
   const note = document.querySelector('#compare .unimplemented-note');
   expect(note).not.toBeNull();
   expect(note).toHaveTextContent(/prioridad/i);
-  expect(note).toHaveTextContent(/PM-11/);
+  // Review 2026-11-29: the rule it waits for is named in words, not by its ticket.
+  expect(note).toHaveTextContent(/prioridad territorial/i);
+  expect(note).not.toHaveTextContent(/PM-11/);
   expect(note).toHaveTextContent(/pesos aceptados/i);
 });
 
