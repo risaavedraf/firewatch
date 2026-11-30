@@ -472,6 +472,7 @@
 }
 
 #overview .map-3d-stage .map-inset figcaption { color: var(--accent); font-size: 0.75rem; font-weight: 700; line-height: 1.35; }
+#overview .map-3d-stage .map-inset .map-inset-scope { display: block; margin-top: 2px; color: var(--muted); font-size: 0.6875rem; font-weight: 500; }
 
 
 #overview .aerial-canvas .map-panel {

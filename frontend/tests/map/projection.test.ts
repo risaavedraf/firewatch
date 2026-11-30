@@ -121,6 +121,29 @@ describe('territorial map projection', () => {
     }
   });
 
+  test('an island inset is fitted to its main island and counts what it leaves out', () => {
+    // An island comuna spans its archipelago (Alejandro Selkirk ~180 km from Robinson
+    // Crusoe, Salas y Gómez ~400 km from Rapa Nui). Fitted to that extent every island
+    // rendered a few pixels wide, so the inset is fitted to the largest polygon and the
+    // caption says the rest of the comuna is out of the frame.
+    const layout = buildMapLayout(realCatalogue);
+    for (const frame of layout.insets) {
+      const shape = frame.shapes[0];
+      expect(shape.omittedParts ?? 0, `${shape.code} kept its whole archipelago`).toBeGreaterThan(0);
+      // The framed island is the one with the town, not the largest polygon: in Juan
+      // Fernández the largest is Alejandro Selkirk (~-80.8°), the town is on Robinson
+      // Crusoe (~-78.9°).
+      expect(shape.focusIsland).toBe({ '05104': 'Robinson Crusoe', '05201': 'Rapa Nui' }[shape.code]);
+      expect(Math.abs(shape.lonLat.lon - { '05104': -78.87, '05201': -109.36 }[shape.code]!)).toBeLessThan(0.2);
+      const xs = shape.rings.flat().map(point => point.x);
+      const ys = shape.rings.flat().map(point => point.y);
+      const width = Math.max(...xs) - Math.min(...xs);
+      const height = Math.max(...ys) - Math.min(...ys);
+      // The kept islands fill the frame along one axis, not a speck in it.
+      expect(Math.max(width / (INSET_VIEW.width - 2 * INSET_VIEW.padding), height / (INSET_VIEW.height - 2 * INSET_VIEW.padding))).toBeGreaterThan(0.95);
+    }
+  });
+
   test('detached membership follows the -75 longitude rule from geometry alone', () => {
     expect(DETACHED_LONGITUDE).toBe(-75);
 

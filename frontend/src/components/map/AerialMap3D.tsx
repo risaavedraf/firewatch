@@ -1149,7 +1149,15 @@ export function AerialMap3D({
             </path>
           </g>
         </svg>
-        <figcaption>{shape.label}</figcaption>
+        <figcaption>
+          {shape.label}
+          {shape.omittedParts ? (
+            <span className="map-inset-scope">
+              {shape.focusIsland === undefined ? 'Isla de mayor superficie' : `Isla ${shape.focusIsland}`}; el resto de la
+              comuna queda fuera del recuadro.
+            </span>
+          ) : null}
+        </figcaption>
       </figure>
     );
   });
