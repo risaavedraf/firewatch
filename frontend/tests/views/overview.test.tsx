@@ -2469,7 +2469,8 @@ test('PM-12 switching the layer on paints each commune by its declared class, wi
 
   // The key on the map carries the provenance and the limits.
   const key = textOf('map-vegetation-key');
-  expect(key).toContain('Capa de vegetación sintética · SINTETICO_SEED_V1');
+  expect(key).toContain('SINTÉTICO · SINTETICO_SEED_V1 · Capa de vegetación de demostración');
+  expect(textOf('map-vegetation-attribution')).toMatch(/^SINTÉTICO · /);
   expect(key).toContain('Interfaz urbano-forestal alta');
   expect(key).toMatch(/no es una medición satelital/);
   expect(key).toMatch(/no es riesgo/);
@@ -2487,3 +2488,78 @@ test('PM-12 switching the layer on paints each commune by its declared class, wi
   expect(document.getElementById('map-vegetation-key')).toBeNull();
   expect(document.getElementById('map-vegetation-legend')).toBeNull();
 });
+
+// PM-12 — the key and the legend name every class in words. The swatch is decoration
+// (`aria-hidden`) next to its label, so the legend never depends on colour alone: the
+// four declared classes plus the commune the layer does not describe.
+test('PM-12 the key and the legend list the four classes and the unclassed commune in words', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveVegetation([landCover()]);
+  act(() => {
+    (document.getElementById('map-vegetation-toggle') as HTMLButtonElement).click();
+  });
+
+  const expected = ['Interfaz urbano-forestal alta', 'Forestal denso', 'Mixto rural', 'Periurbano', 'Sin clase declarada'];
+  for (const id of ['map-vegetation-key', 'map-vegetation-legend']) {
+    const items = [...(document.getElementById(id) as HTMLElement).querySelectorAll('li')];
+    expect(items.map(item => item.textContent?.trim()), id).toEqual(expected);
+    for (const item of items) {
+      const swatch = item.querySelector('.legend-swatch');
+      expect(swatch, `${id}: every class carries a swatch`).not.toBeNull();
+      expect(swatch).toHaveAttribute('aria-hidden', 'true');
+    }
+  }
+  // The key is a named note, so it is announced as the layer's legend.
+  expect(document.getElementById('map-vegetation-key')).toHaveAttribute('role', 'note');
+  expect(document.getElementById('map-vegetation-key')).toHaveAttribute('aria-label', 'Leyenda de la capa de vegetación');
+});
+
+// PM-12 — the toggle is a native button: it is reached with Tab and switched with
+// the keyboard, and its pressed state follows.
+test('PM-12 the vegetation toggle is a keyboard-operable native button', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveVegetation([landCover()]);
+  const toggle = document.getElementById('map-vegetation-toggle') as HTMLButtonElement;
+  expect(toggle.tagName).toBe('BUTTON');
+  expect(toggle).toHaveAttribute('type', 'button');
+  expect(toggle.tabIndex).toBe(0);
+  toggle.focus();
+  expect(document.activeElement).toBe(toggle);
+  // A native button turns Enter and Space into a click; the click is the contract.
+  act(() => {
+    fireEvent.click(toggle);
+  });
+  expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  act(() => {
+    fireEvent.click(toggle);
+  });
+  expect(toggle).toHaveAttribute('aria-pressed', 'false');
+});
+
+// PM-12 — a layer that could not be read is not shown, and the map says why instead
+// of painting every commune unread.
+test('PM-12 a failed vegetation read keeps the toggle off and states the reason', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  fetchStub.answer(VEGETATION_URL, { code: 'storage_unavailable' }, 503);
+  await settle();
+  const toggle = document.getElementById('map-vegetation-toggle') as HTMLButtonElement;
+  expect(toggle).toBeDisabled();
+  expect(toggle).toHaveAttribute('aria-describedby', 'map-vegetation-status');
+  expect(textOf('map-vegetation-status')).toMatch(/No fue posible leer la capa de vegetación/);
+  expect(document.getElementById('map-vegetation-key')).toBeNull();
+  expect(shapeOf('05101').getAttribute('class')).not.toMatch(/environment-/);
+});
+
+// PM-12 — the layer is complementary: an empty description paints nothing and says so.
+test('PM-12 a layer that describes no commune is not offered, and says why', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso')]));
+  await serveVegetation([]);
+  const toggle = document.getElementById('map-vegetation-toggle') as HTMLButtonElement;
+  expect(toggle).toBeDisabled();
+  expect(textOf('map-vegetation-status')).toMatch(/no describe ninguna comuna/);
+});
+

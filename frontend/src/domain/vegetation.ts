@@ -260,9 +260,11 @@ export const ENVIRONMENT_CLASS_SLUGS: Record<EnvironmentClass, string> = {
   PERIURBANO: 'periurbano',
 };
 
-// What the map states next to the layer. The provenance is the declared seed, and the
-// limits are said in the same breath so the colours cannot be read as cartography.
-export const VEGETATION_MAP_ATTRIBUTION = `Capa de vegetación sintética · ${VEGETATION_SOURCE_LABEL}`;
+// What the map states next to the layer. It opens with «SINTÉTICO», the form the
+// sector table's provenance cell already uses, then the declared seed: the colours are
+// demonstration data, never a satellite product. The limits are said in the same
+// breath (`VEGETATION_MAP_NOTE`) so the colours cannot be read as cartography.
+export const VEGETATION_MAP_ATTRIBUTION = `SINTÉTICO · ${VEGETATION_SOURCE_LABEL} · Capa de vegetación de demostración`;
 export const VEGETATION_MAP_NOTE =
   'Una clase de entorno declarada por comuna en datos de demostración: no es una medición satelital, no es un mapa de cobertura y no es riesgo.';
 
