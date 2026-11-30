@@ -7,8 +7,8 @@ the twelve routed views (`#overview`, `#executive`, `#infrastructure`, `#history
 carry the FireWatch login theme (sign-in and account creation).
 
 **This is not a conformance statement.** The first measurement of 2026-11-30 found ten failures on `d63c697`.
-All ten are corrected on this branch and the criteria were measured again after the correction, with no failure
-left in the measured scope (§ «Failures found and corrected»). Seventeen criteria are still **Not evaluated**,
+All ten are corrected on this branch and the criteria were measured again after the correction. One failure is
+open: the boundary between two communes on the map (1.4.11, F11, § «Open failure»). Seventeen criteria are still **Not evaluated**,
 each with its reason, so the report does not yet give a pass or a fail for every applicable criterion. The
 report uses four verdicts:
 
@@ -90,6 +90,12 @@ tree. Every correction is pinned by a test (frontend suite or `backend/scripts/t
 («Enfocar comuna», a drag, and now a focused commune) pushed the islands out of their frames. The insets now turn
 and tilt with the camera but keep their own framing (`{ ...camera, panX: 0, panY: 0 }`).
 
+### Open failure
+
+| # | Criterion | Where | Measurement |
+| --- | --- | --- | --- |
+| F11 | 1.4.11 Non-text Contrast | `#overview` map, the line between two adjacent communes, both modes | The outline of each level plate is its own `--level-*-line`, a lighter tone of the same hue. Against the plate it separates (fill at `fill-opacity: .84` over `--canvas`) it measures **1.60:1** (`medio`), **1.77:1** (`bajo`), **1.75:1** (`alto`). Two adjacent plates of different level measure 1.20–1.47:1 against each other, so they cannot carry the boundary either. T9 measured these outlines only against the ocean and the inset surfaces (≥ 4.99:1), where the plate already separates itself; no earlier pass measured the line between two plates. Measured by arithmetic on the shipped tokens (WCAG 2.1 formula), not yet on rendered pixels |
+
 ### Verdicts by criterion
 
 #### Perceivable
@@ -109,7 +115,7 @@ and tilt with the camera but keep their own framing (`{ ...camera, panX: 0, panY
 | 1.4.4 Resize Text (AA) | Pass | F7 corrected. At 1280×720 and 32 px, 0 px page overflow and 0 clipped text containers on 15/15 pages | At 390 px with doubled text there is further clipping (`#executive-panel`, `#history` filters, `#actions` `#retry-directory`, `#jobs-flow`). That combination is beyond the usual 1.4.4 test and is recorded for the follow-up |
 | 1.4.5 Images of Text (AA) | Pass | Source search for `<img` and stylesheet `url(` (other than inline SVG data): no match. Headings, labels and map names are live text | — |
 | 1.4.10 Reflow (AA) | Pass | F5 and F6 corrected. 15 pages: 0 px overflow at 320 and 390 and no clipped content container. Wide tables keep their own one-direction, keyboard-reachable scroll region | — |
-| 1.4.11 Non-text Contrast (AA) | Pass | F3 corrected. Every one of the 553 measured focus indicators reaches ≥ 3:1: communes ≥ 4.09:1, all other stops ≥ 5.15:1 (`#94dfda` rings 8.51–10.63:1; the textarea ring `#cf7d4f` 5.15:1) | Borders of inputs and other component boundaries were not swept. Level plates against the canvas are unchanged since T9 and not re-measured |
+| 1.4.11 Non-text Contrast (AA) | **Fail** | F11 (open): the line between two communes measures 1.60–1.77:1 against the plates it separates. F3 corrected: every one of the 553 measured focus indicators reaches ≥ 3:1 (communes ≥ 4.09:1, all other stops ≥ 5.15:1; `#94dfda` rings 8.51–10.63:1, the textarea ring `#cf7d4f` 5.15:1). Every plate measures ≥ 3:1 against the ocean (T9) | Input borders and other component boundaries outside the map were not swept |
 | 1.4.12 Text Spacing (AA) | Pass | F5 corrected. 15 pages at 1280 and 390 px: 0 px overflow and no clipped content with the 1.4.12 spacing | — |
 | 1.4.13 Content on Hover or Focus (AA) | Not evaluated | — | No hover probe was run. The 3D map has a hover stroke, which is a state change rather than added content; not verified |
 
