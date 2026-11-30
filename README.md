@@ -5,6 +5,24 @@ Two parts, deliberately separate:
 - [`backend/`](backend/README.md) — the executable slice: authenticated job submission, asynchronous processing through RabbitMQ, a 15-minute ingestion cycle with per-record validation, synthetic PostGIS batch publication, preventive actions, model-version activation, history, audit and Prometheus metrics.
 - [`frontend/`](frontend/README.md) — the browser page, served on its own origin and calling the backend API.
 
+### Where the prescribed delivery structure lives
+
+The final-delivery instructivo prescribes its own tree (§9): `README.md`, `LINKS_PROYECTO.md`, `src/`, `model/`, `data/`, `tests/`, `deployment/`, `docs/`, `videos/` and `presentacion_capsula/`. This repository keeps `backend/` and `frontend/` instead, and does not reshape itself to match: those two paths are what Docker Compose, the Kubernetes manifests and CI read, so moving them would break the delivery rather than document it. Each prescribed entry maps as follows.
+
+| Prescribed (§9) | Where it lives here |
+| --- | --- |
+| `README.md` | [`README.md`](README.md) |
+| `LINKS_PROYECTO.md` | [`LINKS_PROYECTO.md`](LINKS_PROYECTO.md) — every access, and every gap declared as `PENDIENTE` |
+| `src/` | [`backend/`](backend/README.md) and [`frontend/`](frontend/README.md) |
+| `model/` | [`backend/training/`](backend/training/) |
+| `data/` | `data/`, which is **not in version control**: its CSVs are the delivered sources excluded by `.gitignore`, and the versioned reference is [`PROVENANCE.md`](backend/training/tests/fixtures/delivered/PROVENANCE.md) |
+| `tests/` | the per-service trees under `backend/services/*`, plus [`backend/training/tests/`](backend/training/tests/) and [`frontend/tests/`](frontend/tests/) |
+| `deployment/` | [`backend/deploy/`](backend/deploy/) — Compose files, the Kubernetes base and its overlays, and the load scripts |
+| `docs/` | [`docs/`](docs/); `docs/Informe_Tecnico_Final.pdf` has not been delivered yet, and the architecture documentation that exists is [`backend/docs/architecture.md`](backend/docs/architecture.md) |
+| `docs/arquitectura/`, `docs/diagramas/`, `docs/evidencias/` | the three directories exist and are empty; what documents architecture, diagrams and evidence today is [`backend/docs/`](backend/docs/) and [`odd/`](odd/README.md) |
+| `videos/` | [`videos/`](videos/) — the three §9 names are fixed and the recordings do not exist yet |
+| `presentacion_capsula/` | [`presentacion_capsula/`](presentacion_capsula/) — `PPT_Capsula_Tecnica.pdf` has not been exported yet |
+
 ## Running the local demonstration
 
 ```sh
