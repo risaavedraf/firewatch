@@ -72,6 +72,7 @@ import {
   environmentByZone,
   environmentDistribution,
   evaluateActiveModel,
+  evaluateBatchProducer,
   evaluateValidity,
   generateZonePdf,
   LAND_COVER_BADGE,
@@ -83,11 +84,15 @@ import {
   priorityRankLabel,
   priorityStatusCopy,
   priorityView,
+  producerDeclaration,
+  producerOriginSentence,
+  producerRationaleCopy,
   sectorCoverageRows,
   validityLabel,
   zonePdfFilename,
   type ActiveModel,
   type BatchPresentation,
+  type BatchProducer,
   type FactorBar,
 } from '../domain';
 import type { JobProgress } from '../domain/job-progress';
@@ -112,9 +117,20 @@ const WRONG_ZONE_STATUS = 'La API devolvió un lote de otra zona; se descartó.'
 const NO_BATCH_STATUS = 'La API no informa lotes publicados para esta zona.';
 const IDLE_STATUS_NO_ZONE = 'Selecciona una zona para consultar el último lote.';
 const LOADING_STATUS = 'Consultando el último lote…';
-const DEMO_BATCH_STATUS =
-  'Entradas de demostración sintéticas: no representan riesgo real observado. La publicación no acredita frescura de observaciones. Clasificación por regla propia no oficial.';
+const DEMO_BATCH_PREFIX =
+  'Entradas de demostración sintéticas: no representan riesgo real observado. La publicación no acredita frescura de observaciones.';
 const READ_BATCH_STATUS = 'Lote recibido de la API · clasificación calculada por una regla propia no oficial.';
+
+// The batch's status line follows the producer of its level. For a rule it is the
+// sentence this page has always shown; for a served classifier or a batch that
+// names no version it replaces the rule claim instead of repeating it, because
+// the registry now lets an administrator activate a classifier whose artifact
+// requires every surface to say where the score comes from.
+function batchStatusText(demo: boolean, producer: BatchProducer): string {
+  if (demo) return `${DEMO_BATCH_PREFIX} ${producerOriginSentence(producer)}`;
+  if (producer.kind === 'rule') return READ_BATCH_STATUS;
+  return `Lote recibido de la API. ${producerOriginSentence(producer)}`;
+}
 
 // PM-02 — the five inputs the frozen rule reads, in the rule's own order and
 // vocabulary. The panel names all of them, so a variable without a reading is
@@ -348,7 +364,7 @@ function overviewFactorRows(bars: FactorBar[]): FactorRow[] {
   return [...rows, ...extras];
 }
 
-function riskCopy(batch: BatchState, session: SessionState): RiskCopy {
+function riskCopy(batch: BatchState, session: SessionState, producer: BatchProducer): RiskCopy {
   switch (batch.kind) {
     case 'idle':
       return {
@@ -372,7 +388,7 @@ function riskCopy(batch: BatchState, session: SessionState): RiskCopy {
         };
       }
       const label = levelLabel(batch.batch.risk_level);
-      return { pill: label, level: label, status: batch.batch.demo === true ? DEMO_BATCH_STATUS : READ_BATCH_STATUS };
+      return { pill: label, level: label, status: batchStatusText(batch.batch.demo === true, producer) };
     }
   }
 }
@@ -898,7 +914,17 @@ export function OverviewView() {
         ? { kind: 'loading' }
         : currentRead.history;
 
-  const risk = riskCopy(currentBatch, session);
+  // The producer of the level this card is about to show: the `model_version` the
+  // batch carries plus the declaration the registry serves for that same version.
+  // Every claim below derives from it, so a served classifier can never be
+  // described as the rule, and a batch that names no version claims neither.
+  const producer = evaluateBatchProducer(
+    currentBatch.kind === 'batch' ? currentBatch.batch.model_version : undefined,
+    activeModel,
+  );
+  const rationaleCopy = producerRationaleCopy(producer);
+  const producerCondition = producerDeclaration(producer);
+  const risk = riskCopy(currentBatch, session, producer);
   const historyText = currentHistory.kind === 'ready' ? String(currentHistory.count) : '—';
   const validityText = currentRead === null ? 'Sin consultar' : currentRead.validity.text;
 
@@ -1015,7 +1041,12 @@ export function OverviewView() {
     const filename = zonePdfFilename(zone.code ?? selectedZone);
     try {
       saveZonePdf(
-        generateZonePdf({ zone, batch: batchData, geometry: selectedFeature?.geometry ?? null }),
+        generateZonePdf({
+          zone,
+          batch: batchData,
+          geometry: selectedFeature?.geometry ?? null,
+          activeModel,
+        }),
         filename,
       );
       setFichaStatus(`${filename} guardado con la ficha de la zona seleccionada.`);
@@ -1306,6 +1337,17 @@ export function OverviewView() {
               <small>Clasificación informada por el servicio</small>
             </div>
           </div>
+          {/*
+            The producer's own declared condition, in the card that shows the
+            level: the serving condition of a demonstration artifact requires the
+            surface to say where the score comes from, here and not only in the
+            registry panel. Absent for a rule, which declares no demonstration.
+          */}
+          {batchData !== null && presentation !== null && presentation.valid && producerCondition !== '' ? (
+            <p className="panel-note" id="risk-producer">
+              {producerCondition}
+            </p>
+          ) : null}
           <DataList
             items={[
               { label: 'Código CUT', value: <span id="zone-code">{orUninformed(selectedFeature?.properties.code)}</span> },
@@ -1359,8 +1401,7 @@ export function OverviewView() {
             <>
               <h4>Factores</h4>
               <p id="factor-rule-note" className="panel-note">
-                <strong>Cómo lo calculó la regla.</strong> La contribución de cada variable es aritmética de la regla
-                sobre el lote publicado: no es una causa del incendio ni un pronóstico.
+                <strong>{rationaleCopy.noteTitle}.</strong> {rationaleCopy.note}
               </p>
               <ul id="risk-factors">
                 {factorRows.map((row) => (
@@ -1381,7 +1422,7 @@ export function OverviewView() {
           ) : (
             <p className="panel-note">No hay factores disponibles para esta comuna.</p>
           )}
-          <h4>Cómo lo calculó la regla</h4>
+          <h4>{rationaleCopy.heading}</h4>
           <p id="risk-rationale">{rationaleText}</p>
           <h4>Política informada</h4>
           <p id="risk-policy">{policyText}</p>
@@ -1453,7 +1494,7 @@ export function OverviewView() {
             </button>
             <p className="panel-note" id="zone-pdf-note">
               La ficha PDF se compone en este navegador con el último lote, la geometría de la comuna y las
-              recomendaciones que esta página ya muestra: incluye el nivel de riesgo, «Cómo lo calculó la regla», el mapa
+              recomendaciones que esta página ya muestra: incluye el nivel de riesgo, «{rationaleCopy.heading}», el mapa
               vectorial, la fecha y, cuando la fuente lo declara, la marca de datos sintéticos. No consulta la API, no
               crea acciones y no envía nada a ningún servicio.
             </p>
@@ -1627,7 +1668,12 @@ export function OverviewView() {
         vista aérea: el mapa abre la ruta y el resumen del servidor queda como su
         lectura agregada. T4 posee el diseño de esta sección.
       */}
-      <ExecutivePanel state={executiveState} zoneNames={zoneNames} batchIsDemo={batchData?.demo === true} />
+      <ExecutivePanel
+        state={executiveState}
+        zoneNames={zoneNames}
+        batchIsDemo={batchData?.demo === true}
+        producer={producer}
+      />
 
       {/*
         V1-P-01 / PM-12 — la tabla de sectores. Una fila por comuna del catálogo de

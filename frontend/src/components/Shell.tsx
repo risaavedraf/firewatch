@@ -248,7 +248,15 @@ export function Shell({ route, children }: { route: RouteDefinition; children: R
               region, so a reader navigating by landmark reached it as content and
               never as the page's footer. It stays where it looks, after the view. */}
           <footer>
-            <span>FireWatch · La API no realiza predicciones ni recomendaciones operativas.</span>
+            {/**
+              The footer is global, so it may only say what is true whatever
+              produced the level. It used to read «La API no realiza
+              predicciones»: that sentence was written while the academic rule
+              was the only producer, and it becomes false the moment a served
+              classifier publishes a batch. The producer itself is stated next to
+              the level it produced, where it can be read from the batch.
+            */}
+            <span>FireWatch · El nivel publicado lo produce el servicio; esta página no ejecuta acciones preventivas ni envía notificaciones.</span>
             <button id="reset-filters" type="button" onClick={resetHistoryFilters}>
               <Icon name="refresh" />
               Restablecer filtros
