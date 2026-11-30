@@ -213,3 +213,119 @@ operator surface.
   completion re-emitted for the batch that already exists. The duplicate *work* -
   one extra assessment when the request really was in flight - is bounded but not
   prevented.
+
+## 11. Running the demo against the synthetic artifact (`T4`)
+
+`inference` mounts its artifact from a file instead of baking it into the image
+(`docker-compose.yml`), so the artifact a container serves is swapped by pointing
+that mount somewhere else and recreating that one service. The committed default
+is the fixture and stays the fixture: with no environment set, `docker compose
+config` resolves the volume source to `services/inference/testdata/logistic.json`,
+which is what a fresh clone, CI and `deploy/k8s/base/inference.yaml` all expect.
+The mount *target* is fixed at `/models/logistic.json`, because
+`FIREWATCH_MODEL_PATH` names it.
+
+### 11.1 Bring the demo up with the synthetic artifact
+
+`backend/training/out/` is gitignored (`backend/training/.gitignore:12`). The
+artifact is a local, regenerable product, never a versioned file: the three
+commands in `backend/training/README.md` ("The synthetic front, in the order it
+runs") rebuild it from the declared seed, and `backend/training/REPORT-synthetic.md`
+records the run those commands produced. The artifact states its own provenance in
+its bytes: `format: firewatch-model/v1`, `version:
+synthetic-provenance-rehearsal-v1`, `metrics.provenance: synthetic`,
+`thresholds.medium: 0.115829`, `thresholds.high: 0.167131`.
+
+```bash
+# From backend/, with the stack already running.
+INFERENCE_MODEL_PATH=./training/out/synthetic-model/artifact.json \
+  docker compose up -d --no-deps inference
+```
+
+`inference` publishes no host port (S3), so the host-side check is its own startup
+line, which names the artifact it loaded through the same code path it serves:
+
+```bash
+docker compose logs inference | grep inference_ready
+# "model_version":"synthetic-provenance-rehearsal-v1","data_hash":"d7e554de…",
+# "kind":"logistic","features":7
+```
+
+The line that names `valparaiso-logistic-v1` with hash `9f2c41d7…` is the fixture.
+The service's `-validate` healthcheck loads the same file, so a container reported
+healthy is one that accepted this artifact rather than one that never read it.
+
+### 11.2 The artifact is synthetic, and a synthetic artifact is not evidence
+
+Every number it produces - probability, band, PR-AUC, Brier - measures the
+generator that made its inputs, not the phenomenon: the generator draws fires from
+the same day's synthetic weather, without lag. It is never registered in `models`
+and never activated as the real model, which is why this front is reported as
+*partial* and why `V1-F-02`, `V1-F-12` and `V1-F-13` keep their criteria. What a run
+like this exercises is the engineering path - export, contract validation, HTTP
+scoring, a published band - and nothing beyond it.
+
+### 11.3 Wiring `risk` to it, and what the artifact refuses
+
+By default `risk` runs `firewatch-rule-v2` and never calls `inference`. The one
+registry version that executes over the inference service is `ml-fixture-v1`, so
+the model path is selected with:
+
+```bash
+MODEL_ID=ml-fixture-v1 docker compose up -d --no-deps risk
+```
+
+**Observed: that wiring does not classify this demo's zones.** `risk` reads the
+artifact's feature list from `GET /v1/model` at startup and accepts it - all seven
+declared names and units are ones its mapping answers - but every sample it sends
+is rejected by the artifact's own guard:
+
+```
+classify with ml-fixture-v1: the inference service refused the sample with status
+400 and code "out_of_range": feature "humidity_rel" value 18 is outside
+[35.7, 100] %
+```
+
+The demo's provider (`fixture-sample`) publishes humidity 18 %, wind 45 km/h
+(12.5 m/s) and radiation 640 W/m2; the artifact declares `humidity_rel` in
+[35.7, 100] %, `wind_speed` in [0.28, 9.82] m/s and `radiation_sol` in [0, 480]
+W/m2, because those are the ranges the synthetic weather covers. `risk` fails the
+unit closed on the first refusal, which names humidity: no batch, no level, the
+previously published batch stays as it was, and the 15-minute cycle logs
+`cycle_incomplete`. That is the guard behaving correctly - a sample outside the
+training domain must not produce a band - and its operational reading is that this
+demo cannot obtain a `risk`-side classification from this artifact until the
+sample it sends is inside the declared domain. A stored level under this wiring
+would also carry the registry row's `params_hash`, which describes the fixture,
+while the artifact that actually answered is named in the batch's `rationale`.
+
+Scoring the artifact directly, with a sample inside that domain, is the check that
+does work. The container has no shell and no host port, so the client is a
+throwaway one on the project's internal network - this file declares
+`name: firewatch`, so it is `firewatch_backend`, and `<project>_backend` under a
+`-p` override:
+
+```bash
+docker run --rm --network firewatch_backend curlimages/curl:8.12.1 -sS \
+  -X POST http://inference:8080/predict -H 'Content-Type: application/json' \
+  -d '{"features":{"temp_max":36.0,"temp_min":20.0,"humidity_rel":36.0,
+       "wind_speed":9.8,"wind_dir":270.0,"precip_sum":0.0,"radiation_sol":480.0}}'
+# {"level":"high","probability":0.5350341305180273,
+#  "model_version":"synthetic-provenance-rehearsal-v1"}
+```
+
+The artifact's own centring point - the training mean, the vector
+`sigmoid(intercept)` scores - answers `0.020244457423205707`, level `low`. The two
+answers straddle both thresholds, which is the calibrated scale doing its job: one
+vector of feature values moves the probability across `medium` (0.115829) and
+`high` (0.167131) instead of sitting in one band.
+
+### 11.4 Returning to the defaults
+
+```bash
+docker compose up -d --no-deps risk        # MODEL_ID falls back to firewatch-rule-v2
+docker compose up -d --no-deps inference   # the source falls back to the fixture
+```
+
+None of this writes anything: the artifact stays untracked under `training/out/`,
+the registry is untouched, and no volume is involved.

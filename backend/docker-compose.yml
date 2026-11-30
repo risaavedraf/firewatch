@@ -209,7 +209,25 @@ services:
       APP_ENV: development
       FIREWATCH_MODEL_PATH: /models/logistic.json
     volumes:
-      - ./services/inference/testdata/logistic.json:/models/logistic.json:ro
+      # The artifact this service serves. The SOURCE is substitutable and the
+      # TARGET is not: FIREWATCH_MODEL_PATH above names /models/logistic.json,
+      # and deploy/k8s/base/inference.yaml mounts the same file at the same
+      # path, so a different artifact must not move the path both deployments
+      # and the reader's contract agree on.
+      #
+      # The default is the committed fixture, which is what a fresh clone gets,
+      # what `docker compose config` resolves to with no environment, and what
+      # the k8s ConfigMap renders. A trained artifact is a local, regenerable
+      # file under training/out/ (gitignored, never versioned), so it arrives
+      # through the variable rather than an edit here:
+      #
+      #   INFERENCE_MODEL_PATH=./training/out/synthetic-model/artifact.json \
+      #     docker compose up -d --no-deps inference
+      #
+      # docs/operations.md §11 is the runbook: which variable `risk` needs for a
+      # classification to travel this path at all, and why the result is not
+      # evidence of the phenomenon.
+      - ${INFERENCE_MODEL_PATH:-./services/inference/testdata/logistic.json}:/models/logistic.json:ro
     healthcheck:
       # The image is distroless: no shell and no HTTP client, so the probe is
       # the service's own deploy-time gate. `/server -validate` loads and
