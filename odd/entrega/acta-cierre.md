@@ -91,6 +91,31 @@ Lo que esta corrección establece, y que las secciones anteriores de esta acta n
 
 La consecuencia operativa es una sola: **la entrega de E1 no se llama `v1.0-produccion`**. El inventario de lo que falta para llegar a esa versión, con los IDs de ODD que hay que cerrar, es trabajo de la fase siguiente y no se resuelve en esta acta.
 
+### 5.1 Enmienda del 2026-11-30: el tag se emite con doce excepciones nombradas
+
+**Fecha de este corte de cierre: 2026-11-30.** La corrección de arriba se conserva como historia y esta enmienda la completa: el bloqueo que su punto 2 estableció **se levanta para el commit que contiene esta enmienda**, que es el commit de cierre de la v1.0. El tag **se emite sobre el commit que contiene esta enmienda**, sin push y sin despliegue, y no acredita ninguna corrida en producción.
+
+**Qué se cerró.** El cómputo de cierre se hace sobre las 64 filas de [`../tasks/v1-produccion.md`](../tasks/v1-produccion.md): **52 filas cerradas y 12 abiertas**, equivalente a **50 unidades cerradas y 12 abiertas sobre sus 62 unidades** (`L35`). El corte documental que lo acompaña también queda hecho: la presentación del mandante se regeneró con base `765f5fa` y fecha 2026-11-30, y `python -B odd/tools/check_md_links.py` devuelve `BROKEN: 0`.
+
+**Qué no se cerró.** Las 12 filas que quedan abiertas **no se cierran ni se declaran cumplidas**: se nombran aquí como **excepciones del tag**, cada una con su razón, y su criterio sigue vigente en el documento de tareas.
+
+| # | Fila | Por qué queda abierta |
+| --- | --- | --- |
+| 1 | `V1-F-07` | Aplazada por decisión del responsable (`L34`): no hay registry, llaves de firma ni entorno de producción donde verificar la firma y el rollout. |
+| 2 | `PM-05` | Falta la corrección de la nota de `CompareView` y la aceptación de la fila. |
+| 3 | `PM-12` | La capa de vegetación vive en la rama de frontend: falta actualizarla, fusionarla y aceptar la fila. |
+| 4 | `V1-D-04` | `frontend/WCAG-AA-CONFORMANCE.md` deja 7 criterios `Not evaluated` y 11 `Partly met`, y falta la aceptación de la fila. |
+| 5 | `V1-F-06` | Falta el reporte pasa/falla de k6 y el RTO medido. |
+| 6 | `V1-F-08` | 36 de los 41 IDs de U1 siguen sin evidencia final; los nombres de D3 ya están registrados. |
+| 7 | `V1-F-09` | Falta la medición por criterio y la prueba con lector de pantalla en los tres flujos que fija D5. |
+| 8 | `V1-F-11` | `BH-04`, `BH-06`, `BH-10` y `BH-11` siguen pendientes. |
+| 9 | `V1-H-04` | El mínimo privilegio del broker no se verificó en el entorno de destino. |
+| 10 | `V1-H-06` | El egress de Kubernetes no se verificó en el entorno autorizado. |
+| 11 | `V1-H-10` | Falta la repetibilidad de la idempotencia concurrente. |
+| 12 | `V1-H-11` | Falta la verificación de seguridad del despliegue. |
+
+**Qué significa el tag.** `v1.0-produccion` marca el **corte de entrega de la v1.0**, no la aprobación de producción. La aprobación de producción sigue siendo la de [`go-no-go.md`](go-no-go.md), y **no está aprobada**: sus casillas `GNG-V1`…`GNG-V5` siguen sin marcar y sus filas de matriz conservan los resultados que el propio documento registra. La decisión del alcance sintético del modelo es otra y vive en [`go-no-go-modelo.md`](go-no-go-modelo.md); ninguna de las dos convierte este tag en un permiso para operar en producción.
+
 ## 6. Alcance de la versión 1.0
 
 Decisión del responsable del proyecto, textual:

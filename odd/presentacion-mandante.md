@@ -1,15 +1,15 @@
 # FireWatch — guion único para la reunión de hoy
 
-**Fecha:** 2026-10-20 · **Base:** `main`, con la entrega documental del 2026-10-20 (`ef686c0` más los PR #44–#49 y #51).
-**Una regla antes de empezar:** este documento no cierra requisitos. Ningún ID está cerrado y ninguna casilla está marcada. Todo lo que dice «existe» se leyó o se buscó en el árbol; no se levantó el stack ni se ejecutó una prueba funcional para escribirlo.
+**Fecha:** 2026-11-30 · **Base:** `765f5fa` (registro de decisiones) + el commit de cierre que contiene esta presentación (`odd/tasks/v1-produccion.md` `L35`; acta de cierre, enmienda §5.1).
+**Una regla antes de empezar:** este documento no cierra requisitos. El cierre de la v1.0 se cuenta sobre las **64 filas** de `odd/tasks/v1-produccion.md` —**52 cerradas y 12 abiertas**, **50 y 12 de sus 62 unidades**—, y las 12 abiertas son las excepciones que el tag no espera cerrar (sección 5). Del checklist del mandante, **6 de sus 132 IDs** figuran como `Implemented` en los cuatro registros y ninguna casilla está marcada. Todo lo que dice «existe» se leyó o se buscó en el árbol; no se levantó el stack ni se ejecutó una prueba funcional para escribirlo.
 
 ---
 
 ## 1. Qué es FireWatch
 
 FireWatch es un sistema que mira el clima y el terreno de una comuna y entrega un nivel de riesgo de incendio: bajo, medio, alto o desconocido.
-Está construido como una aplicación real: cuatro servicios, una base de datos con mapas, un monitor de salud y una página web.
-Hoy funciona de punta a punta **con observaciones inventadas**: el mapa usa geometría real de las comunas, pero el clima y el terreno salen de datos sintéticos. No usa observaciones reales de incendios y no tiene un modelo entrenado.
+Está construido como una aplicación real: cuatro servicios de aplicación, un servicio de inferencia, una base de datos con mapas, un monitor de salud y una página web.
+Hoy funciona de punta a punta **con observaciones inventadas**: el mapa usa geometría real de las comunas, pero el clima y el terreno salen de datos sintéticos. No usa observaciones reales de incendios. Hay un modelo entrenado con esos datos sintéticos, pero su evaluación —`backend/training/REPORT-synthetic.md`— mide el generador y no el fenómeno: lo escribe con sus propias palabras, «every number here measures the generator and not the phenomenon» (`backend/training/REPORT-synthetic.md:13-16`), y el artefacto queda marcado como no registrable ni activable, sin despliegue.
 
 ---
 
@@ -35,22 +35,22 @@ Que exista **no** significa que esté medido bajo carga. Eso está en la secció
 
 ## 3. Lo que falta: tres cajas distintas
 
-**La idea que ordena la reunión:** de los 66 requisitos bloqueados, **27 mencionan a un responsable** que debe decidir o firmar, pero casi todos necesitan además datos reales, un modelo o una corrida. Solo un puñado —`GOB-I3`, `SES-I1`, `OPT-I1`— depende únicamente de una decisión. Los nombres y los umbrales se acuerdan en una reunión; los datos, el modelo y las mediciones, no. Las tres cajas de abajo agrupan por tipo de insumo y se solapan: no son un reparto exacto de los 66.
+**La idea que ordena la reunión:** de los **65 requisitos bloqueados**, **27 mencionan a un responsable** que debe decidir o firmar —cifra del corte por palabra clave de `odd/estado-requerimientos-cliente.md`, que no se recalculó—, pero casi todos necesitan además datos reales, un modelo o una corrida. Los que dependían solo de una decisión ya se movieron: los cinco documentos de la caja 3 están implementados y cerrados, y el oficial de seguridad y el comandante de incidentes están nombrados desde el 2026-11-30. Los nombres y los umbrales se acuerdan en una reunión; los datos, el modelo y las mediciones, no. Las tres cajas de abajo agrupan por tipo de insumo y se solapan: no son un reparto exacto de los 65.
 
 ### Caja 1 — Falta hacer (hay que construir algo)
 
 | Qué falta, en simple | Por qué falta | ID que lo bloquea |
 |---|---|---|
 | Conectar una fuente real de observaciones | El adaptador HTTP/JSON existe y se configura con `FIREWATCH_SOURCE_URL`, pero no hay endpoint real, credenciales ni datos: por defecto sirve un fixture sintético | `DAT-I1`, `DAT-I2` |
-| Un modelo entrenado con su exactitud, su precisión y su recall medidos | No se construyó: lo que clasifica hoy es una regla fija escrita a mano | `REG-I1`, `MET-I1` |
+| Un modelo entrenado con datos reales, con su exactitud, su precisión y su recall medidos | Hay uno entrenado con datos sintéticos y su evaluación registrada mide el generador, no el fenómeno: no hay métricas contra incendios reales | `REG-I1`, `MET-I1` |
 | Guardar el resultado real de un incendio (qué pasó después) | No hay ni la fuente ni el formato | `LOG-I3`, `ALR-V1` |
 | Un conjunto de datos etiquetado para entrenar y evaluar | No existe el conjunto | `LEA-I1` |
 | Firmar las imágenes y publicarlas en un registro oficial | No está implementado; la verificación automática produce el inventario, no la firma | `CT-V1` |
 | Trazas distribuidas para seguir una petición entre servicios | No está implementado; hoy solo hay un identificador de correlación. La lista del mandante no tiene un ID para esto | — (`backend/docs/architecture.md:55`) |
 | Correr la prueba de carga y anotar los números | El escenario está escrito; la corrida no existe | `SLA-V1`, `SLA-V2` |
-| Probar el crecimiento automático en un servidor de verdad | El archivo está escrito; nadie lo aplicó en un servidor | `ESC-V1` |
+| Probar el crecimiento automático en un servidor de verdad | Se vio escalar de 2 a 6 réplicas en un clúster local; el clúster de destino sigue sin aplicarse | `ESC-V1` |
 
-**Cuatro cosas que el sistema no tiene en ninguna forma:** trazas OpenTelemetry, firma de imágenes y promoción a un registro, un modelo entrenado, y el resultado observado de un incendio real. Conviene decirlas antes de que las pregunten.
+**Cuatro cosas que el sistema no tiene en ninguna forma:** trazas OpenTelemetry, firma de imágenes y promoción a un registro, un modelo entrenado con datos reales, y el resultado observado de un incendio real. Conviene decirlas antes de que las pregunten.
 
 ### Caja 2 — Falta decidir (alguien acuerda, firma o da permiso)
 
@@ -59,19 +59,19 @@ Que exista **no** significa que esté medido bajo carga. Eso está en la secció
 | Aceptar los objetivos de velocidad y de carga como compromiso del equipo | Un responsable con nombre | `SLA-I1`, `SLA-I2` |
 | Aceptar cuánto puede tardar una recuperación y cuándo debe sonar una alerta | Un responsable con nombre | `ESC-I2`, `ALR-I1` |
 | Nombrar al dueño del tablero y documentar la respuesta de cada alerta | Un responsable con nombre | `MET-I4`, `ALR-I2` |
-| Nombrar formalmente al oficial de seguridad (la política la podemos redactar nosotros) | La organización | `GOB-I3` |
-| Firmar el Go/No-Go (la autorización para producción) | Un responsable con nombre | `GNG-V5` |
+| Nombrar formalmente al oficial de seguridad (la política la podemos redactar nosotros) — **el nombre ya está**: Ricardo Saavedra F. es AI Security Officer y Miguel Calderón, comandante de incidentes (2026-11-30); falta el registro de nombramiento con sus funciones | La organización | `GOB-I3` |
+| Firmar el Go/No-Go **de producción** (la autorización para operar) — la entrega de la v1.0 ya está firmada; esta casilla no | Un responsable con nombre | `GNG-V5` |
 | Acordar cuánto ruido aguanta el sistema antes de considerarlo un fallo grave | Un responsable con nombre | `ROB-I2`, `ROB-V1` |
 | Acordar qué rangos de datos son válidos para el mundo real | Un responsable con nombre | `DAT-I2`, `DAT-V4` |
 | Autorizar un servidor o entorno aislado para medir | Permiso de la organización | `SBX-V1` |
 
 ### Caja 3 — Lo que podemos cerrar sin ustedes
 
-Cinco requisitos son trabajo propio, ya definido y sin insumo externo: `GOB-I1` (redactar la política), `AME-I1` y `AME-I2` (modelado de amenazas MITRE ATLAS y sus mitigaciones), `RED-I3` (plan de respuesta a incidentes) y `GNG-I1` (historial de versiones del documento). Ninguno cierra un criterio por sí solo, pero ninguno espera una reunión. `SES-V3` es distinto: hay un «no aplica» escrito que solo espera que un responsable lo acepte.
+Los cinco requisitos de trabajo propio, ya definidos y sin insumo externo, están **implementados y cerrados**: `GOB-I1` (la política), `AME-I1` y `AME-I2` (modelado de amenazas MITRE ATLAS y sus mitigaciones), `RED-I3` (plan de respuesta a incidentes) y `GNG-I1` (historial de versiones del documento). Ninguno necesitó una reunión y ninguna casilla del checklist quedó marcada (`backend/docs/checklist-evidence-u1.md:149`, `backend/docs/checklist-evidence-u5.md:116`). `SES-V3` es distinto: hay un «no aplica» escrito que solo espera que un responsable lo acepte.
 
 ### En qué orden conviene desbloquear
 
-1. **Cerrar los cinco documentos que no dependen de nadie** → mueve `GOB-I1`, `AME-I1`, `AME-I2`, `RED-I3` y `GNG-I1` sin costo externo.
+1. **Los cinco documentos que no dependían de nadie: hechos** → `GOB-I1`, `AME-I1`, `AME-I2`, `RED-I3` y `GNG-I1` quedaron implementados y cerrados sin costo externo.
 2. **Acuerdo escrito de umbrales y responsables** → nombra al dueño y fija el número de 27 requisitos bloqueados; el resto sigue esperando datos, modelo o corrida.
 3. **Datos reales y resultado observado** → libera `DAT-*`, `DRF-*`, `SES-*`, `LEA-*`, `LOG-*`.
 4. **Modelo entrenado, versionado y con vuelta atrás** → libera `MET-*`, `REG-*`, `RED-I2`.
@@ -97,14 +97,16 @@ Cinco requisitos son trabajo propio, ya definido y sin insumo externo: `GOB-I1` 
 | Estado | Cuántos | Qué significa, en una frase |
 |---|---:|---|
 | Con algo hecho (parcial) | 60 | Existe algo en el repositorio que habla del requisito, pero eso no es su criterio de cierre. |
-| Bloqueado | 66 | Falta un insumo que el repositorio no tiene: un dato real, un umbral, un responsable o una corrida. |
-| Pendiente | 5 | Es trabajo definido y acotado, no empezado, y no espera nada de afuera. |
+| Bloqueado | 65 | Falta un insumo que el repositorio no tiene: un dato real, un umbral, un responsable o una corrida. |
+| Pendiente | 0 | Era trabajo definido y acotado, no empezado y sin insumo externo; los cinco que había están implementados. |
 | Propuesto | 1 | Hay una respuesta escrita (un «no aplica» justificado) que ningún responsable firmó. |
-| Cerrado | 0 | Nadie cerró ningún criterio. |
+| Implementado y cerrado | 6 | El artefacto cumple el criterio del ID y su registro lo cuenta como implementado y cerrado, sin marcar ninguna casilla. |
 
-**Qué hace falta para cerrar uno.** Cuatro cosas a la vez: evidencia reproducible, umbrales acordados, un responsable con nombre y, cuando el criterio lo pide, datos reales. Por eso hay 0 de 132: una prueba en verde no aporta ninguna de las cuatro por sí sola. Ese «0» aplica una regla de cierre más estricta que la lista original: con el criterio literal, seis IDs de implementación que solo piden definir o elegir (`SLA-I1`, `SLA-I2`, `SLA-I3`, `ESC-I1`, `DRF-I1`, `CT-I1`) ya tienen su artefacto; lo que falta es que un responsable los acepte.
+Los números son el corte del 2026-11-30 sobre los cuatro registros `backend/docs/checklist-evidence-u*.md`, contando la columna de estado de cada fila: `65 Blocked`, `60 Partial`, `6 Implemented`, `1 Proposed`. Reemplazan el `66 / 60 / 5 / 1 / 0` del corte del 2026-10-20, que este documento citaba.
 
-**De los 66 bloqueados, qué espera cada uno.** Un requisito puede necesitar más de un insumo, así que esto es una clasificación por palabra clave, no exacta.
+**Qué hace falta para cerrar uno.** Cuatro cosas a la vez: evidencia reproducible, umbrales acordados, un responsable con nombre y, cuando el criterio lo pide, datos reales. Por eso hay 6 de 132 implementados y ninguna casilla marcada: una prueba en verde no aporta ninguna de las cuatro por sí sola. Los seis —`GOB-I1`, `GOB-I2`, `AME-I1`, `AME-I2`, `RED-I3` y `GNG-I1`— tienen su registro y su evidencia; los otros 126 siguen esperando umbrales aceptados, un responsable que firme o los datos reales. La regla de cierre es más estricta que la lista original: con el criterio literal, seis IDs de implementación que solo piden definir o elegir (`SLA-I1`, `SLA-I2`, `SLA-I3`, `ESC-I1`, `DRF-I1`, `CT-I1`) ya tienen su artefacto; lo que falta es que un responsable los acepte.
+
+**De los bloqueados, qué espera cada uno.** Un requisito puede necesitar más de un insumo, así que esto es una clasificación por palabra clave, no exacta; es la del corte del 2026-10-20 sobre los 66 bloqueados de entonces y no se recalculó, así que su suma es 66 y no 65.
 
 | Qué espera | Cuántos |
 |---|---:|
@@ -119,31 +121,69 @@ Cinco requisitos son trabajo propio, ya definido y sin insumo externo: `GOB-I1` 
 
 ---
 
-## 5. Qué decir y qué no decir hoy
+## 5. El cierre de la v1.0: qué quedó cerrado y qué viaja como excepción
+
+El tag `v1.0-produccion` se emite sobre el commit de cierre y marca el **corte de entrega de la versión 1.0**, no una aprobación de producción. Se cuenta sobre las tareas de `odd/tasks/v1-produccion.md`, no sobre los 132 IDs del mandante.
+
+| Qué se cuenta | Total | Cerrado | Abierto |
+|---|---:|---:|---:|
+| Filas de `odd/tasks/v1-produccion.md` | 64 | 52 | 12 |
+| Unidades de trabajo | 62 | 50 | 12 |
+
+**Lo que cerró con datos sintéticos.** Tres filas del frente de producción cerraron el 2026-11-30 bajo el alcance sintético que el responsable redefinió (`L34`): `V1-F-02` (servicio de inferencia), `V1-F-12` (evaluación científica) y `V1-F-13` (decisión firmada). La decisión es APROBADO para el alcance del modelo sintético y vive en `odd/entrega/go-no-go-modelo.md`. Lo que ninguna de las tres acredita es desempeño: el informe mide el generador y no el fenómeno, y así se cita en las tres filas.
+
+**Lo que se resolvió por decisión.** El oficial de seguridad y el comandante de incidentes están nombrados desde el 2026-11-30: **Ricardo Saavedra F.** como AI Security Officer y **Miguel Calderón** como comandante de incidentes (acta §2, D3). El nombre habilita el escalamiento; el registro de nombramiento con las funciones del rol sigue pendiente, y por eso `GOB-I3` no cierra.
+
+**Lo que se aplazó sin cerrar.** `V1-F-07` —firma de imágenes, registry y rollout— queda aplazada por decisión del responsable: no hay registry, llaves de firma ni entorno de producción donde verificarla.
+
+**Las 12 excepciones del tag.** Son las filas abiertas, y cada una viaja con su razón escrita en el §5.1 del acta. No están cerradas, no se cuentan como cerradas y su criterio sigue vigente.
+
+| Fila | Por qué queda abierta, en una línea |
+|---|---|
+| `V1-F-07` | Aplazada: sin registry, llaves de firma ni entorno de producción. |
+| `PM-05` | Falta la corrección de la nota del comparador y la aceptación de la fila. |
+| `PM-12` | La capa de vegetación está en la rama de frontend: actualizar, fusionar y aceptar. |
+| `V1-D-04` | El informe WCAG deja 7 criterios `Not evaluated` y 11 `Partly met`, y falta la aceptación. |
+| `V1-F-06` | Falta el reporte de k6 y el RTO medido. |
+| `V1-F-08` | 36 de los 41 IDs de U1 sin evidencia final; los nombres de D3 ya están registrados. |
+| `V1-F-09` | Falta la medición por criterio y la prueba con lector de pantalla en los tres flujos de D5. |
+| `V1-F-11` | `BH-04`, `BH-06`, `BH-10` y `BH-11` siguen pendientes. |
+| `V1-H-04` | El mínimo privilegio del broker no se verificó en el entorno de destino. |
+| `V1-H-06` | El egress de Kubernetes no se verificó en el entorno autorizado. |
+| `V1-H-10` | Falta la repetibilidad de la idempotencia concurrente. |
+| `V1-H-11` | Falta la verificación de seguridad del despliegue. |
+
+**Y lo que el tag no cambia:** el Go/No-Go de producción sigue siendo `odd/entrega/go-no-go.md` y **no está aprobado**. Sus casillas `GNG-V1`…`GNG-V5` siguen sin marcar; la firma del §7 es la de la entrega de la v1.0, y la del modelo sintético es la de `go-no-go-modelo.md`, no la de operar en producción.
+
+---
+
+## 6. Qué decir y qué no decir hoy
 
 **Se puede decir:**
 
-1. «Tenemos el sistema completo ejecutando el flujo sobre datos sintéticos, con contratos, observabilidad y pruebas registradas en verde.»
-2. «Lo que no tenemos es la materia prima real, el modelo entrenado y ninguna medición bajo carga.»
-3. «De los 66 requisitos bloqueados, 27 nombran a un responsable que debe decidir o firmar; solo un puñado depende únicamente de esa decisión.»
-4. «El clasificador de hoy es una regla escrita a mano: funciona, pero no está calibrada contra incendios reales.»
+1. «Tenemos el corte de la v1.0 cerrado en 52 de 64 filas y 50 de 62 unidades, y las 12 filas que quedan abiertas están nombradas como excepciones, con su razón escrita.»
+2. «El sistema completo ejecuta el flujo sobre datos sintéticos, con contratos, observabilidad y pruebas registradas en verde.»
+3. «Lo que no tenemos es la materia prima real, el desempeño del modelo medido contra incendios reales y ninguna corrida de carga.»
+4. «De los 65 requisitos bloqueados, 27 nombran a un responsable que debe decidir o firmar; casi todos necesitan además datos, un modelo o una corrida.»
 5. «Los datos que se ven en la pantalla son seis escenarios inventados: prueban el sistema, no el terreno.»
 
 **No se puede decir:**
 
-1. «El modelo tiene tal exactitud» — no existe ninguna métrica de modelo.
+1. «El modelo predice incendios reales» o «el modelo tiene tal exactitud» — la evaluación existe, pero mide el generador sintético y no el fenómeno (`backend/training/REPORT-synthetic.md:13-16`).
 2. «Tal comuna tiene riesgo alto de verdad» — el nivel sale de datos inventados.
 3. «Cumplimos el SLA» o «tenemos 99,5 % de disponibilidad» — son objetivos escritos, no mediciones.
+4. «La v1.0 está aprobada para producción» — el tag marca el corte de entrega; el Go/No-Go de producción sigue sin aprobar.
 
 ---
 
-## 6. Glosario
+## 7. Glosario
 
 | Palabra | Qué significa | Comparación cotidiana |
 |---|---|---|
 | Requisito (ID) | Una obligación de la lista del mandante, con un código propio | Una línea de la lista de útiles del colegio |
 | Umbral | El número acordado que separa «normal» de «avisar» | Decir «avísame si tardo más de medio segundo» |
 | Bloqueado | No se puede terminar porque falta algo que no está en el repositorio | Una receta a la que le falta el horno |
+| Excepción del tag | Una fila abierta que el tag de la v1.0 no espera cerrar, con su razón escrita | Un pendiente que viaja en el equipaje, anotado |
 | Ground truth | El resultado real de lo que pasó después | Saber si llovió de verdad, no si el pronóstico acertó |
 | Sintético | Dato inventado con reglas fijas, no observado | Un simulador de vuelo, no un avión |
 | Clúster | Un grupo de servidores coordinados donde corre el sistema | Un edificio con varios departamentos |
