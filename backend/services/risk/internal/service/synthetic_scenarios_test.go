@@ -295,7 +295,7 @@ func TestPublisherWithoutScenarioKeepsTheConfiguredProviderExactly(t *testing.T)
 	if writer.request.ScenarioID != "" || writer.request.EvaluatedAt != nil {
 		t.Fatalf("a legacy request gained synthetic metadata: %+v", writer.request)
 	}
-	if writer.assessment.RiskLevel != string(classify.LevelAlto) {
-		t.Fatalf("legacy fixture level is %q, want %q", writer.assessment.RiskLevel, classify.LevelAlto)
+	if writer.assessment.RiskLevel != string(classify.LevelMedio) {
+		t.Fatalf("legacy fixture level is %q, want %q", writer.assessment.RiskLevel, classify.LevelMedio)
 	}
 }

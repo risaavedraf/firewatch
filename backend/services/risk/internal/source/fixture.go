@@ -11,7 +11,14 @@ import (
 // constant is what lets every fixture-based test be reproducible without a
 // clock, including the classifier tests that must prove a missing input is never
 // reported as low risk.
-var SampleInstant = time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
+//
+// The day is part of the sample's identity, not decoration. The readings history
+// is append-only and idempotent by (zone, variable, instant): a stored reading at
+// an instant already occupied is left untouched, by design, so a correction has
+// to arrive at its own instant. Moving this constant when the sample's values
+// change is therefore what makes the corrected sample the one the aggregates
+// read, instead of a re-publication of the values an earlier sample left behind.
+var SampleInstant = time.Date(2026, 10, 2, 15, 0, 0, 0, time.UTC)
 
 // FixtureProvider serves a small synthetic sample.
 //
@@ -33,7 +40,7 @@ func (FixtureProvider) Describe() observations.SourceDescriptor {
 		DisplayName: "Muestra sintética de demostración",
 		Kind:        observations.SourceKindFile,
 		Origin:      observations.OriginPublicOfficial,
-		Endpoint:    "builtin://fixture-sample/sample-v1",
+		Endpoint:    "builtin://fixture-sample/sample-v2",
 		License:     "N/A (datos sintéticos de demostración)",
 		Attribution: "FireWatch (2026). Muestra sintética de demostración. No contiene observaciones reales.",
 		Variables:   ReadingVariableNames(),
@@ -83,7 +90,7 @@ func (FixtureProvider) Fetch(ctx context.Context, window observations.Window) (o
 		return observations.ObservationSet{}, err
 	}
 	provenance := ProvenanceFrom(FixtureProvider{}.Describe())
-	provenance.QueryFingerprint = "builtin:sample-v1"
+	provenance.QueryFingerprint = "builtin:sample-v2"
 	provenance.RetrievedAt = SampleInstant
 	provenance.CutoffAt = SampleInstant
 	provenance.Format = "builtin"
@@ -104,6 +111,29 @@ func (FixtureProvider) Fetch(ctx context.Context, window observations.Window) (o
 // readings history stores. Values and units are fixed so a test can assert an
 // exact classification and an exact aggregate.
 //
+// IT IS DEMONSTRATION DATA. Every value below was invented so the pipeline has
+// something to carry; none of them observes anything. It exists to exercise the
+// path end to end - source descriptor, validation, readings history, the daily
+// aggregates, the model request and the published band - and nothing else. It is
+// not a measurement of any place on any day, it supports no claim about fire
+// risk, and the descriptor's Synthetic flag is what carries that fact into every
+// publication derived from it.
+//
+// The values are a plausible spring day in the Valparaíso region (mild
+// temperature, moderate humidity, a breeze, a bright sky and a dry week) and they
+// are chosen to stay inside the declared domain of the artifact the demonstration
+// serves, version synthetic-provenance-rehearsal-v1: temp_max [5.7, 36.3],
+// temp_min [-4.7, 22.9], humidity_rel [35.7, 100] %, wind_speed [0.28, 9.82] m/s,
+// wind_dir [0, 360] degrees, precip_sum [0, 40.86] mm and radiation_sol
+// [0, 480] W/m2. That domain is a guard, not a target to widen: the artifact
+// refuses a sample it never saw, and refusing is the correct answer. A sample
+// outside it is the defect, which is why the values are constrained here and
+// pinned by a test rather than described in a comment and forgotten.
+//
+// The sample holds one instant, so the daily maximum and minimum the aggregates
+// derive from it coincide: the temperature is bounded by temp_min's narrower
+// range, and a value that satisfied only temp_max would still be refused.
+//
 // The sample carries the weather variables the trained artifact asks for, not
 // only the five the rule classifiers use, so the whole publication path -
 // readings history, daily aggregates, model request - is exercisable end to end
@@ -116,9 +146,9 @@ func FixtureRecords() []observations.Observation {
 		value    float64
 		unit     string
 	}{
-		{observations.VariableTemperature, 32.0, "C"},
-		{observations.VariableHumidity, 18.0, "%"},
-		{observations.VariableWind, 45.0, "km/h"},
+		{observations.VariableTemperature, 22.4, "C"},
+		{observations.VariableHumidity, 48.0, "%"},
+		{observations.VariableWind, 22.0, "km/h"},
 		{observations.VariableVegetation, 65.0, "%"},
 		{observations.VariableHistoricalFires, 4.0, "count"},
 		{VariableWindDirection, 225.0, "deg"},
@@ -126,7 +156,7 @@ func FixtureRecords() []observations.Observation {
 		// covered, so zero millimetres is a real reading and must stay
 		// distinguishable from the null a missing window produces.
 		{VariablePrecipitation, 0.0, "mm"},
-		{VariableRadiation, 640.0, "W/m2"},
+		{VariableRadiation, 420.0, "W/m2"},
 	}
 	records := make([]observations.Observation, 0, len(values))
 	for _, entry := range values {
