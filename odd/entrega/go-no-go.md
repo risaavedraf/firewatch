@@ -15,10 +15,10 @@
 Es el registro donde una decisión Go/No-Go **podría** quedar tomada y firmada, con la evidencia disponible en el momento, tal como exige la
 fuente (`Referencias/tareas_verificacion_implementacion_IA.md:459`).
 
-**No es una aprobación.** Este documento se crea para que la decisión tenga un lugar donde ocurrir y un formato verificable. Hoy:
+**No es una aprobación de producción.** Este documento se crea para que la decisión tenga un lugar donde ocurrir y un formato verificable. Hoy:
 
-- No hay decisión APROBADO ni RECHAZADO.
-- No hay firma de responsable.
+- No hay decisión APROBADO ni RECHAZADO para producción.
+- La firma del responsable para la entrega de la v1.0 está en §7, con fecha 2026-11-30: es la entrega de la v1.0, no la aprobación de producción.
 - No se declara aptitud para producción, ni desempeño del modelo, ni validez científica.
 
 Esas tres frases están aquí para que nadie cite este archivo como si dijera lo contrario.
@@ -39,20 +39,20 @@ posible por fila es `Cumple`, `No cumple` o `No verificado`, y `No verificado` b
 | Calidad científica del modelo | Métricas, tolerancias y protocolo escritos y ejecutados contra datos reales | El análisis de datos entregados concluye que no alcanzan (`backend/training/ANALYSIS-delivered-data.md` §4) | **No verificado** — bloqueado por S3 |
 | Firma y promoción de imágenes | Una imagen firmada se verifica antes de habilitar su promoción, y el rollout se verifica con su rollback | Camino vigente en `backend/deploy/k8s/README.md` §Path to a real production cluster: el rollback por digest existe y es manual; la firma de imágenes y la promoción verificada no existen (`odd/plan-produccion/07-firma-registry-rollout.md:19-22`) | **No cumple** — frente 7 abierto |
 | Respuesta a incidentes | El plan existe, está nombrado y hubo simulacro | Plan redactado (`odd/security/incident-response.md`); sin nombres (D3) y sin simulacro | **No verificado** — `RED-V1` abierto |
-| Accesibilidad y experiencia | Criterios WCAG AA medidos por criterio, dentro del alcance que fije D5 | Sin medición registrada; D5 abierta | **No verificado** — frentes 9 y G1 abiertos |
-| Interfaces del producto | La interfaz declarada existe y funciona | Siete tareas `V1-P-01…07` abiertas en `odd/tasks/v1-produccion.md` | **No cumple** — G6 abierto |
+| Accesibilidad y experiencia | Criterios WCAG AA medidos por criterio, dentro del alcance que fijó D5 | Sin medición registrada; el alcance está escrito en D5, resuelta el 2026-11-30 (acta §8) | **No verificado** — frentes 9 y G1 abiertos |
+| Interfaces del producto | La interfaz declarada existe y funciona | Siete tareas `V1-P-01…07` **aceptadas por el responsable** en `odd/tasks/v1-produccion.md` —`V1-P-01`, `V1-P-02`, `V1-P-03`, `V1-P-05` y `V1-P-06` en `L27`; `V1-P-04` con `PM-04` y `V1-P-07` con `PM-10` en `L28`— | **No cumple** — G6 abierto |
 
 ## 3. Estado de los frentes de cierre
 
-Resumen del único inventario vinculante: `odd/tasks/v1-produccion.md`. **46 tareas, 6 cerradas** (`V1-F-05`, observabilidad medida y reglas validadas, más `V1-C-01`…`V1-C-05`, el cierre documental), 40 abiertas, de las cuales 6 bloqueadas por insumo externo o decisión humana:
+Resumen del único inventario vinculante: `odd/tasks/v1-produccion.md`. **Cifra del 2026-11-09 sobre las 46 filas `V1-*`, anteriores a las 18 filas `PM-*`; no es la cuenta vigente:** **46 tareas, 6 cerradas** (`V1-F-05`, observabilidad medida y reglas validadas, más `V1-C-01`…`V1-C-05`, el cierre documental), 40 abiertas, de las cuales 6 bloqueadas por insumo externo o decisión humana:
 
 | Frente | Tema | Estado |
 | --- | --- | --- |
 | G1 | Diseño web | Abierto — 5 tareas |
 | G2 | Usuarios y asignación | Abierto — 4 tareas |
 | G3 | Modelo de datos | **Cerrado** — las cuatro tareas (`V1-M-01`…`V1-M-04`); la de motor se resolvió el 2026-11-09 (acta §7) |
-| G4 | Frentes de producción | Abierto — 12 tareas; `V1-F-05` cerrada, 3 bloqueadas por S3 y **ninguna por D1**, que se resolvió el 2026-11-09 (acta §7). `V1-F-14` sigue abierta por la política de backups y el restore probado, no por la decisión |
-| G5 | Hardening | Abierto — 7 tareas, `BH-12` bloqueada por activación explícita |
+| G4 | Frentes de producción | Abierto — 12 tareas; `V1-F-05` cerrada, 3 bloqueadas por S3 y **ninguna por D1**, que se resolvió el 2026-11-09 (acta §7). `V1-F-14` está cerrada por aceptación del responsable en `L27`; la política de backups y el restore probado siguen sin implementar ni medir, y ya no condicionan la fila |
+| G5 | Hardening | Abierto — 7 tareas, `BH-12` cerrada: activación explícita registrada el 2026-11-21 y aceptación del responsable en `L27` |
 | G6 | Interfaz declarada no implementada | Abierto — 7 tareas |
 | G7 | Cierre documental | En ejecución |
 
@@ -60,10 +60,10 @@ Resumen del único inventario vinculante: `odd/tasks/v1-produccion.md`. **46 tar
 
 1. **S3 — datos reales.** Sin meteorología diaria en días sin incendio y sin acceso al registro de eventos de CONAF, el frente del modelo no
    se desbloquea y las filas de calidad y regresión quedan en `No verificado`.
-2. **D1 — motor de datos productivo.** **Resuelta el 2026-11-09** (acta §7) y enmendada el 2026-11-17 para que el sustrato de entrega sea Kubernetes (acta §7.3) y el proveedor Google Cloud con GKE (acta §7.4), que además resuelve el compromiso de residencia del §7.2 con la región `southamerica-west1` (Santiago, Chile). Ya no bloquea: `V1-M-03` quedó cerrada. Lo que sigue abierto es la política de backups implementada y el restore probado, que condicionan `V1-F-14`.
-3. **D3 — responsables de gobierno.** El AI Security Officer y el comandante de incidente no tienen nombre; sin ellos no hay quién apruebe ni
-   quién firme.
-4. **D5 — alcance de accesibilidad.** Sin alcance escrito no hay criterio de aceptación para el frente 9.
+2. **D1 — motor de datos productivo.** **Resuelta el 2026-11-09** (acta §7) y enmendada el 2026-11-17 para que el sustrato de entrega sea Kubernetes (acta §7.3) y el proveedor Google Cloud con GKE (acta §7.4), que además resuelve el compromiso de residencia del §7.2 con la región `southamerica-west1` (Santiago, Chile). Ya no bloquea: `V1-M-03` quedó cerrada. La política de backups y el restore probado siguen sin implementar; `V1-F-14` está cerrada por aceptación del responsable en `L27` y ya no la condicionan.
+3. **D3 — responsables de gobierno.** El AI Security Officer y el comandante de incidente no tienen nombre; sin ellos no hay quién apruebe los
+   controles de U1 ni quién firme la aprobación de producción del §5, y la firma de entrega del §7 no nombra esos roles ni los sustituye.
+4. **D5 — alcance de accesibilidad.** **Resuelta el 2026-11-30** (acta §8): el alcance está escrito y el criterio de aceptación del frente 9 ya lo fija. Ya no bloquea; lo que falta es la medición, no la decisión.
 
 ## 5. Qué haría falta para emitir APROBADO
 
@@ -80,13 +80,23 @@ proyecto: es la decisión correcta cuando la evidencia no alcanza, y hoy la evid
 ```text
 Decisión:            [ ] APROBADO PARA PRODUCCIÓN      [ ] RECHAZADO
 
-Responsable:         ______________________________________
+Responsable:         Ricardo Saavedra
 
-Nombre y rol:        ______________________________________
+Nombre y rol:        Ricardo Saavedra, líder de equipo
 
-Fecha:               ______________________________________
+Fecha:               2026-11-30
 
 Documento firmado sobre la evidencia de:  versión 0.1 de este documento
 ```
 
-Vacía por decisión, no por olvido: `GNG-V1` a `GNG-V5` no se marcan hasta que exista un responsable nombrado y la evidencia de §2 lo sostenga.
+La decisión firmada por el responsable se registra a continuación.
+
+> **Decisión del responsable — entrega de la v1.0 (2026-11-30).**
+>
+> **APROBADO:** la entrega de la versión 1.0 con el modelo en su estado actual, conforme a S2.
+>
+> **NO aprobado:** el desempeño del modelo. No se declara que prediga incendios en la Región del Maule. La evaluación existente mide el generador sintético y no el fenómeno —`backend/training/REPORT-synthetic.md:13-16`, «every number here measures the generator and not the phenomenon»— y sus cifras no se presentan como validación.
+>
+> **Condición de reapertura:** la firma de desempeño se emite cuando exista el insumo de S3 —meteorología diaria en días sin incendio unida por `(comuna, fecha)` y acceso al registro de eventos de CONAF—. Hasta entonces `V1-F-13` permanece abierta.
+>
+> **Alcance:** esta firma no cierra ninguna fila del acta ni modifica el cómputo: 47 filas cerradas y 17 abiertas sobre 64.
