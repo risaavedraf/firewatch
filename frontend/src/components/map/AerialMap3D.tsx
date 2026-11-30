@@ -1095,6 +1095,22 @@ export function AerialMap3D({
       data-layers={enabledLayers}
       data-dragging={dragging === null ? undefined : dragging}
     >
+      {/* Every commune is a tab stop, so reaching the workstation took ~46 presses
+          (review of 2e02539, finding E). This link, visible only while focused,
+          jumps past the shapes and the map controls. Like the shell's skip link it
+          stops the fragment navigation (the router would treat `#aerial-rail` as an
+          unknown view) and moves focus itself. */}
+      <a
+        className="map-3d-skip"
+        href="#aerial-rail"
+        onClick={event => {
+          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          document.getElementById('aerial-rail')?.focus();
+        }}
+      >
+        Saltar el mapa
+      </a>
       <div
         className="map-3d-stage"
         ref={stageRef}

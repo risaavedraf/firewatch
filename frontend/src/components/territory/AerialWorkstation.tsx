@@ -81,7 +81,9 @@ export function AerialWorkstation({
   levelsText,
 }: AerialWorkstationProps) {
   return (
-    <aside className="aerial-rail" aria-labelledby="aerial-work-title">
+    // `tabIndex={-1}`: the map's «Saltar el mapa» link moves focus here, past the
+    // commune shapes and the map controls (review of 2e02539, finding E).
+    <aside className="aerial-rail" id="aerial-rail" tabIndex={-1} aria-labelledby="aerial-work-title">
       <h3 id="aerial-work-title">Estación de trabajo</h3>
 
       <section className="aerial-block" aria-labelledby="aerial-request-title">

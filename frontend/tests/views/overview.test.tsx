@@ -2396,3 +2396,23 @@ test('las contribuciones se leen con dos decimales y los guardianes no se muestr
   expect(textOf('assistant-status')).not.toMatch(/GRD/);
   expect(element('overview').textContent ?? '').not.toMatch(/GRD-I[12]/);
 });
+
+// Review of 2e02539, finding E: every commune is a tab stop, so a keyboard user
+// crossed ~46 stops to reach the workstation. «Saltar el mapa» comes before the
+// shapes and moves focus to the workstation without touching the route.
+test('«Saltar el mapa» precedes the commune shapes and moves focus to the workstation', async () => {
+  await openSignedIn();
+  await serveCatalogue(catalogue([feature('05101', 'Valparaíso'), feature('05109', 'Viña del Mar')]));
+
+  const skip = screen.getByRole('link', { name: 'Saltar el mapa' });
+  const firstShape = document.querySelector('#overview path.zone-shape');
+  expect(firstShape).not.toBeNull();
+  expect(skip.compareDocumentPosition(firstShape as Element) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+
+  const hashBefore = window.location.hash;
+  act(() => {
+    skip.click();
+  });
+  expect(document.activeElement).toBe(document.getElementById('aerial-rail'));
+  expect(window.location.hash).toBe(hashBefore);
+});
