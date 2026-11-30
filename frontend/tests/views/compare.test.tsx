@@ -18,8 +18,9 @@ import { createFetchStub, createStorageStub, flush, jwt } from '../core/harness'
 //      and an echo that matches the question that was asked;
 //   2. the view: the selection order is the comparison axis, a null assessment is
 //      stated instead of invented, an empty answer is an answer, a transport
-//      failure stays inside the panel, and no priority axis is offered while
-//      PM-11 has no accepted weights.
+//      failure stays inside the panel, and no priority axis is drawn — the
+//      comparison route does not expose the measure the batch reads serve, and
+//      the view says that instead of marking the axis unimplemented.
 //
 // `fetch` is stubbed end to end, so no test can substitute a fixture when the
 // read fails.
@@ -754,7 +755,7 @@ test('a transport failure stays inside the panel and says what happened', async 
   expect(zoneBodies()).toHaveLength(0);
 });
 
-test('no priority axis is offered, and the view says when it will arrive', async () => {
+test('no priority axis is drawn, and the view names the route as the reason', async () => {
   const { compareDouble } = await mountWithCatalogue();
 
   fireEvent.change(picker(), { target: { value: '05101' } });
@@ -768,17 +769,24 @@ test('no priority axis is offered, and the view says when it will arrive', async
   expect(screen.queryByRole('heading', { name: /prioridad/i })).toBeNull();
   expect(document.querySelector('#compare-zones')?.textContent).not.toMatch(/prioridad/i);
 
-  // The absence is declared in writing, with the dependency that would change it.
-  const note = document.querySelector('#compare .unimplemented-note');
+  // The absence is declared in writing, in the paragraph that closes the card,
+  // right after the zone grid.
+  const note = document.querySelector('#compare-zones + p');
   expect(note).not.toBeNull();
+  // `NO IMPLEMENTADO` is the marker for a capability the backend cannot back.
+  // The backend does serve this measure on the batch reads, so the note must not
+  // carry that badge.
+  expect(note).not.toHaveTextContent(/NO IMPLEMENTADO/);
   expect(note).toHaveTextContent(/prioridad/i);
-  // Review 2026-11-29: the rule it waits for is named in words, not by its ticket.
+  // The measure is named for what it is, not by the ticket that accepted it.
   expect(note).toHaveTextContent(/prioridad territorial/i);
   expect(note).not.toHaveTextContent(/PM-11/);
-  // The measure exists (PM-11 accepted, weights ratified): the note must not say
-  // otherwise, and it states how the service marks a zone it cannot score.
-  expect(note).toHaveTextContent(/pesos ratificados/i);
-  expect(note).toHaveTextContent(/insuficiente/i);
+  // The reason is the route that compares, not a missing capability: the service
+  // computes the measure for the batches it can score and leaves it null when the
+  // batch is not enough to score it. The note must not say either measure is
+  // absent from the product.
+  expect(note).toHaveTextContent(/la ruta de comparación no expone/i);
+  expect(note).toHaveTextContent(/no alcanza para puntuarla/i);
   expect(note).not.toHaveTextContent(/no existe/i);
 });
 

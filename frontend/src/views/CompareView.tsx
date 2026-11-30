@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { idleCopy, SESSION_EXPIRED } from '../app/sessionCopy';
 import { useSessionState } from '../app/store';
-import { Chip, DataList, PanelHeading, UnimplementedNote, type ChipTone } from '../components/ui';
+import { Chip, DataList, PanelHeading, type ChipTone } from '../components/ui';
 import {
   COMPARISON_GRANULARITIES,
   COMPARISON_MAX_ZONES,
@@ -554,11 +554,15 @@ export function CompareView() {
             })}
           </div>
 
-          <UnimplementedNote>
-            Prioridad: el servicio ya calcula la prioridad territorial de cada comuna con los pesos ratificados (70 % riesgo, 30 %
-            exposición de la infraestructura) y la declara insuficiente cuando el lote publicado de la comuna no basta para
-            puntuarla. Esta vista todavía no la suma como eje de la comparación.
-          </UnimplementedNote>
+          {/* Deliberately NOT an `UnimplementedNote`: the backend does compute and
+              serve this measure on the batch reads, so the `NO IMPLEMENTADO` badge
+              would be false. The comparison route is what does not expose it, and the
+              copy says so. The `panel-note` class is the app's muted note style. */}
+          <p className="panel-note">
+            Prioridad: fuera de esta comparación. El servicio calcula la prioridad territorial de cada comuna para los lotes
+            que puede puntuar, y la deja nula cuando el lote no alcanza para puntuarla; la ruta de comparación no expone esa
+            medida, así que esta vista no dibuja el eje en lugar de inventarlo.
+          </p>
         </article>
       </div>
     </section>
