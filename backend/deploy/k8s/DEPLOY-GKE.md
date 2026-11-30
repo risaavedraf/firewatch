@@ -542,7 +542,7 @@ This is the step the whole file exists for, and it must not run before Phase 3.
 kubectl apply -k backend/deploy/k8s/overlays/delivery
 ```
 
-**Expected:** the objects created or configured — namespace, ConfigMaps, StatefulSets, Deployments, Services, PodDisruptionBudgets, HPAs, NetworkPolicies, the Ingress, and the two Jobs `migrate-v17-j6` and `broker-provision`. Kustomize renders a list and guarantees no order; `base/kustomization.yaml` lists the data plane first because the application cannot become ready before it, and that intent is honoured by the retries below, not by the apply.
+**Expected:** the objects created or configured — namespace, ConfigMaps, StatefulSets, Deployments, Services, PodDisruptionBudgets, HPAs, NetworkPolicies, the Ingress, and the two Jobs `migrate-v22-j7` and `broker-provision`. Kustomize renders a list and guarantees no order; `base/kustomization.yaml` lists the data plane first because the application cannot become ready before it, and that intent is honoured by the retries below, not by the apply.
 
 **If it fails:** `violates PodSecurity "restricted"` means a field the base already satisfies was changed. `firewatch-tls not found` is not an apply failure — that is 4.3.
 
@@ -569,11 +569,11 @@ kubectl -n firewatch get statefulsets
 kubectl -n firewatch get jobs
 ```
 
-**Expected:** `migrate-v17-j6` `Complete 1/1` and `broker-provision` `Complete 1/1`. The migration Job runs `migrate-risk`, then `migrate-prevention`, then `migrate-jobs` as one ordered unit (`base/jobs-migrate.yaml:90-179`), because the prevention schema takes the next versions of the risk database's ledger.
+**Expected:** `migrate-v22-j7` `Complete 1/1` and `broker-provision` `Complete 1/1`. The migration Job runs `migrate-risk`, then `migrate-prevention`, then `migrate-jobs` as one ordered unit (`base/jobs-migrate.yaml:90-179`), because the prevention schema takes the next versions of the risk database's ledger.
 
-**If it fails:** `migrate-v17-j6` backs off six times by design, because a cold cluster starts the Job before PostgreSQL answers; a `Failed` Job after that is a schema or credential problem a human reads. `broker-provision` failing means the broker topology was not provisioned and every service will fail its next reconnect.
+**If it fails:** `migrate-v22-j7` backs off six times by design, because a cold cluster starts the Job before PostgreSQL answers; a `Failed` Job after that is a schema or credential problem a human reads. `broker-provision` failing means the broker topology was not provisioned and every service will fail its next reconnect.
 
-**Do not continue unless** both named Jobs report `Complete 1/1`. An older `migrate-v17` is not evidence for jobs migration 006 and need not be deleted. For an existing volume, complete the [query-audit credential upgrade](README.md#configure-before-applying). The database operator should confirm version `6` exists in the `jobs` database's `schema_migrations` table. Once the realm is configured, confirm an authenticated `GET /v1/prevention/observations` returns `200`, then as an administrator confirm `/v1/audit` contains the new `prevention.observations.read` query with the matching request ID as `trace_id`. A `503` is a failed readiness check even if pods are ready.
+**Do not continue unless** both named Jobs report `Complete 1/1`. The name carries both ledgers — `v22` is the highest version in risk/prevention's shared ledger and `j7` the highest in the independent jobs ledger — so `migrate-v22-j7` reporting `Complete 1/1` is what shows those versions were applied. An older completed Job, such as `migrate-v17`, is not evidence for either and need not be deleted: `apply` does not re-run it. For an existing volume, complete the [query-audit credential upgrade](README.md#configure-before-applying). The database operator should confirm version `7` exists in the `jobs` database's `schema_migrations` table. Once the realm is configured, confirm an authenticated `GET /v1/prevention/observations` returns `200`, then as an administrator confirm `/v1/audit` contains the new `prevention.observations.read` query with the matching request ID as `trace_id`. A `503` is a failed readiness check even if pods are ready.
 
 ### 5.4 The nodes pulled the pinned digests
 

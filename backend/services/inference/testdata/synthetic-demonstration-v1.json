@@ -1,0 +1,368 @@
+{
+  "format": "firewatch-model/v1",
+  "version": "synthetic-provenance-rehearsal-v1",
+  "trained_at": "2026-11-29T00:00:00Z",
+  "data_hash": "5e44ce22963015d5df4563793614c99112e7c228ebccd074ef90645fdbc2511f",
+  "features": [
+    {
+      "name": "temp_max",
+      "unit": "degC",
+      "min": 5.7,
+      "max": 36.3
+    },
+    {
+      "name": "temp_min",
+      "unit": "degC",
+      "min": -4.7,
+      "max": 22.9
+    },
+    {
+      "name": "humidity_rel",
+      "unit": "%",
+      "min": 35.7,
+      "max": 100.0
+    },
+    {
+      "name": "wind_speed",
+      "unit": "m/s",
+      "min": 0.28,
+      "max": 9.82
+    },
+    {
+      "name": "wind_dir",
+      "unit": "deg",
+      "min": 0.0,
+      "max": 360.0
+    },
+    {
+      "name": "precip_sum",
+      "unit": "mm",
+      "min": 0.0,
+      "max": 40.86
+    },
+    {
+      "name": "radiation_sol",
+      "unit": "W/m2",
+      "min": 0.0,
+      "max": 480.0
+    }
+  ],
+  "impute": [
+    20.6,
+    8.6,
+    69.3,
+    3.825,
+    256.8,
+    1.38,
+    247.4
+  ],
+  "center": [
+    20.007447728911252,
+    8.701204037490987,
+    70.37302090843582,
+    3.8640346070656095,
+    245.04179524152937,
+    3.97695818312905,
+    245.15653929343802
+  ],
+  "scale": [
+    5.08220130003184,
+    4.914063143144106,
+    13.631909489838344,
+    1.6548429946500172,
+    72.51254611445776,
+    5.9007893045883915,
+    109.0642327167929
+  ],
+  "kind": "logistic",
+  "intercept": -3.9448355316404484,
+  "coef": [
+    0.32391922398073475,
+    0.22780380821279217,
+    -0.2464499398941387,
+    0.001758981900039484,
+    -0.04635173061461003,
+    -0.5419087821596329,
+    0.4769931198730357
+  ],
+  "thresholds": {
+    "medium": 0.105066,
+    "high": 0.142951
+  },
+  "metrics": {
+    "provenance": "synthetic",
+    "synthetic": true,
+    "must_not_be_registered": false,
+    "must_not_be_activated": false,
+    "servable_by_risk": true,
+    "demonstration_only": true,
+    "validated_against_observed_fires": false,
+    "serving_conditions": "This artifact may be served ONLY as a synthetic demonstration: every value it was fitted on is invented from a seed, no number it produces has been compared with an observed fire, and every surface that presents its output -- the API response, the dashboard, an export, a report -- must say so where the score is shown; a surface that cannot state that must not show the score.",
+    "serving_conditions_reason": "The seven features are the contract's own, in its order and units, so `risk` can build this vector -- and what it must never do is present the result as a risk estimate: every value the model was fitted on is invented from a seed, and its probability has never been checked against observed fires. The label is no longer a restatement of the feature vector, so recovering the generator's arithmetic is not the objection; the objection is that no CONAF registry and no real meteorology stand behind a single number here. An invented panel licenses a demonstration of the pipeline, not a model of record -- which is why the condition is a flag and not a footnote, and why servable_by_risk=true holds only together with demonstration_only=true.",
+    "is_not": "a measurement of the phenomenon and not a validation of it, demonstration or not. The label is synthetic as well: an unobserved ignition drawn from the season alone, combined with a spread the day's weather drives, so the feature vector no longer determines a comuna-day's label -- and the panel is still an invention. Nothing produced from it has been compared with an observed fire; real meteorology on the quiet days and the real CONAF registry are still missing, and no criterion of odd/tasks/v1-produccion.md is closed by this document.",
+    "not_versioned": "the panel is regenerated from the seed; backend/training/out/ is git-ignored, so these parameters can be reproduced and cannot be audited as history",
+    "name": "logistic",
+    "kind": "logistic",
+    "rows": 13870,
+    "positives": 705,
+    "threshold": 0.08,
+    "pr_auc": 0.156006,
+    "recall": 0.605674,
+    "brier": 0.045122,
+    "roc_auc": 0.829091,
+    "alerts": 2781,
+    "true_positives": 427,
+    "calibrated": true,
+    "calibration": {
+      "method": "platt",
+      "form": "sigmoid(slope * log_odds(score) + intercept), applied to the model's score",
+      "slope": 0.729738,
+      "intercept": -3.00978,
+      "monotone": true,
+      "ranking": "preserved by construction: the map is strictly increasing in the score, so the order of any two comuna-days is unchanged and PR-AUC and ROC-AUC cannot move",
+      "folded_into_parameters": "intercept' = slope * intercept + intercept_calibrator and coef' = slope * coef, so the exported scorer returns the calibrated probability itself",
+      "window": {
+        "fitted_on": "the training window (a complete July-to-June cycle on the full panel), scored OUT OF FOLD: each block of consecutive civil days by a model fitted on the other blocks, with the preprocessing fitted there too, so every score is out of sample and none is a row's own echo",
+        "first_date": "2016-07-01",
+        "last_date": "2017-06-30",
+        "rows": 13870,
+        "positives": 727,
+        "test_first_date": "2017-07-01",
+        "test_season_used": false,
+        "asserted": "the window's last date is strictly before the test season's first date, and the fit is handed exactly this window's rows"
+      }
+    },
+    "uncalibrated": {
+      "name": "logistic",
+      "kind": "logistic",
+      "rows": 13870,
+      "positives": 705,
+      "threshold": 0.685,
+      "pr_auc": 0.156006,
+      "recall": 0.608511,
+      "brier": 0.176176,
+      "roc_auc": 0.829091,
+      "alerts": 2787,
+      "true_positives": 429
+    },
+    "thresholds": {
+      "rows": 13870,
+      "positives": 705,
+      "base_rate": 0.050829,
+      "rule": "the k-th largest calibrated probability with k = round(capacity * rows), over the season this run measures; a capacity is a quantile of the score distribution being served, and this is the only served population the run has",
+      "owner_parameter": "the capacity is the owner's to change (--capacity-high, --capacity-medium). It is an alert budget, not a number fitted to make the metrics look better: a smaller high capacity raises the cut and lowers the alerts, and because a capacity selects the top k rows by rank, precision and recall at the cut do not depend on the numeric threshold at all",
+      "medium": {
+        "capacity": 0.1,
+        "threshold": 0.105066,
+        "count": 1387,
+        "fraction": 0.1,
+        "precision": 0.160058,
+        "recall": 0.314894,
+        "lift": 3.1489
+      },
+      "high": {
+        "capacity": 0.02,
+        "threshold": 0.142951,
+        "count": 277,
+        "fraction": 0.019971,
+        "precision": 0.194946,
+        "recall": 0.076596,
+        "lift": 3.8353
+      }
+    },
+    "reliability": [
+      {
+        "band": 1,
+        "lower": 5.9e-05,
+        "upper": 0.007442,
+        "rows": 4623,
+        "mean_predicted": 0.003556,
+        "observed": 0.001298,
+        "lift": 0.0255
+      },
+      {
+        "band": 2,
+        "lower": 0.007442,
+        "upper": 0.048029,
+        "rows": 4623,
+        "mean_predicted": 0.021135,
+        "observed": 0.021198,
+        "lift": 0.4171
+      },
+      {
+        "band": 3,
+        "lower": 0.048029,
+        "upper": 0.320849,
+        "rows": 4624,
+        "mean_predicted": 0.092143,
+        "observed": 0.129974,
+        "lift": 2.5571
+      }
+    ],
+    "seed": 20261001,
+    "source": {
+      "generator": "backend/training/synthetic.py",
+      "command": "python backend/training/synthetic.py --seed 20261001 --start 2016-07-01 --end 2018-06-30  # add --out to choose the directory; it is not part of this record",
+      "panel": "the comuna-day panel synthetic_panel.py built from that source"
+    },
+    "selected_by": "pr_auc on the validation window (the later half of the training seasons), then Brier, then name",
+    "selection_note": "The test season is measured and never used to choose. The choice was made on a validation window inside the training seasons, and the chosen kind was then refitted on the whole training window. The number below is the first honest one this artifact can report -- and it measures a generated panel: the label is an unobserved ignition from the season plus a spread the day's weather drives, so the vector does not determine the label and no figure here is a statement about an observed fire.",
+    "preprocessing": "impute/center/scale and the min/max guards were fitted on the training seasons only; the preprocessing order is NaN -> impute, then (x - center) / scale",
+    "calibration_note": "The parameters below are the calibrated ones: the Platt map fitted out of fold on the training window is folded into intercept/coef, so predict_proba returns the calibrated probability. The window is the whole training calendar -- one July-to-June cycle, peak and wet tail -- and every score the map read came from a model that had that row held out; the test season was measured and never fitted on. Taken together with the threshold rule, the mean prediction on the measured season is within MEAN_TOLERANCE of the observed rate and the Brier score beats the climatology baseline, while PR-AUC and ROC-AUC are unchanged because a strictly increasing map cannot reorder two comuna-days. It still measures the generator.",
+    "split": {
+      "kind": "temporal",
+      "rule": "the latest fire season of the panel is the test split and every earlier season trains; a season starts on month 07 of its year",
+      "train_seasons": [
+        2016
+      ],
+      "test_seasons": [
+        2017
+      ],
+      "train_first_date": "2016-07-01",
+      "train_last_date": "2017-06-30",
+      "test_first_date": "2017-07-01",
+      "test_last_date": "2018-06-30",
+      "train_rows": 13870,
+      "test_rows": 13870,
+      "train_positives": 727,
+      "test_positives": 705,
+      "train_rate": 0.052415,
+      "test_rate": 0.050829,
+      "asserted": "every test date is strictly after every training date, and the two sides share no date"
+    },
+    "selection": {
+      "rule": "highest PR-AUC on the validation window, then lowest Brier, then name -- train_delivered.select_winner's rule, aimed at a validation split instead of at the test split",
+      "test_split_used": false,
+      "fit_first_date": "2016-07-01",
+      "fit_last_date": "2016-12-29",
+      "validation_first_date": "2016-12-30",
+      "validation_last_date": "2017-06-30",
+      "fit_rows": 6916,
+      "validation_rows": 6954,
+      "fit_positives": 233,
+      "validation_positives": 494,
+      "asserted": "every validation date is strictly after every fit date",
+      "chosen": "logistic",
+      "models": [
+        {
+          "name": "logistic",
+          "kind": "logistic",
+          "rows": 6954,
+          "positives": 494,
+          "threshold": 0.782,
+          "pr_auc": 0.162289,
+          "recall": 0.546559,
+          "brier": 0.283909,
+          "roc_auc": 0.780222,
+          "alerts": 1614,
+          "true_positives": 270,
+          "role": "candidate",
+          "train_pr_auc": 0.125088
+        },
+        {
+          "name": "forest",
+          "kind": "forest",
+          "rows": 6954,
+          "positives": 494,
+          "threshold": 0.436,
+          "pr_auc": 0.146341,
+          "recall": 0.048583,
+          "brier": 0.068919,
+          "roc_auc": 0.747293,
+          "alerts": 125,
+          "true_positives": 24,
+          "role": "candidate",
+          "train_pr_auc": 1.0
+        }
+      ]
+    },
+    "panel": {
+      "comuna_days": 27740,
+      "events": 1684,
+      "fire_comuna_days": 1432,
+      "quiet_comuna_days": 26308,
+      "observed_daily_fire_rate": 0.051622,
+      "multi_fire_comuna_days": 213,
+      "max_fires_on_one_comuna_day": 3,
+      "events_collapsed_into_a_comuna_day": 252,
+      "burned_ha_total": 5202.46
+    },
+    "missing_feature_cells": 0,
+    "comparison": [
+      {
+        "name": "logistic",
+        "kind": "logistic",
+        "rows": 13870,
+        "positives": 705,
+        "threshold": 0.08,
+        "pr_auc": 0.156006,
+        "recall": 0.605674,
+        "brier": 0.045122,
+        "roc_auc": 0.829091,
+        "alerts": 2781,
+        "true_positives": 427,
+        "role": "model",
+        "beats": {
+          "climatology": true,
+          "climatology_why": "higher PR-AUC (0.1560 vs 0.0508) and lower Brier (0.0451 vs 0.0482)"
+        },
+        "calibrated": true
+      },
+      {
+        "name": "forest",
+        "kind": "forest",
+        "rows": 13870,
+        "positives": 705,
+        "threshold": 0.481,
+        "pr_auc": 0.133408,
+        "recall": 0.019858,
+        "brier": 0.050882,
+        "roc_auc": 0.799454,
+        "alerts": 78,
+        "true_positives": 14,
+        "role": "model",
+        "beats": {
+          "climatology": false,
+          "climatology_why": "Brier 0.0509 does not undercut 0.0482"
+        },
+        "calibrated": false
+      },
+      {
+        "name": "climatology",
+        "kind": "baseline",
+        "rows": 13870,
+        "positives": 705,
+        "threshold": 0.001,
+        "pr_auc": 0.050829,
+        "recall": 1.0,
+        "brier": 0.048248,
+        "roc_auc": 0.5,
+        "alerts": 13870,
+        "true_positives": 705,
+        "role": "baseline",
+        "beats": {
+          "logistic": false,
+          "logistic_why": "PR-AUC 0.0508 does not exceed 0.1560; Brier 0.0482 does not undercut 0.0451",
+          "forest": false,
+          "forest_why": "PR-AUC 0.0508 does not exceed 0.1334"
+        },
+        "calibrated": false
+      }
+    ]
+  },
+  "baseline": {
+    "name": "climatology",
+    "kind": "baseline",
+    "rows": 13870,
+    "positives": 705,
+    "threshold": 0.001,
+    "pr_auc": 0.050829,
+    "recall": 1.0,
+    "brier": 0.048248,
+    "roc_auc": 0.5,
+    "alerts": 13870,
+    "true_positives": 705,
+    "definition": "the prevalence of fire days in the training window, applied as a constant probability to every test row",
+    "train_prevalence": 0.052415
+  }
+}

@@ -36,10 +36,18 @@ metadata:
   # immutable field) -- and the application then rolls out against the old
   # schema. Naming it after the schema it produces makes a release with new
   # migrations a different object, while re-applying the same release stays a
-  # no-op, which is the truth: there is nothing new to migrate. The render
-  # contract derives the name from both ledgers: v17 for risk/prevention's
-  # shared ledger and j6 for the independent jobs ledger.
-  name: migrate-v17-j6
+  # no-op, which is the truth: there is nothing new to migrate.
+  #
+  # What the name tracks: both ledgers. v22 is the highest version in
+  # risk/prevention's shared ledger and j7 the highest in the independent jobs
+  # ledger. Writing a migration to either ledger means renaming this Job to the
+  # new pair in the same change -- the bump is part of the migration, not part
+  # of the release. Leaving the name behind is exactly the silent skip this
+  # paragraph exists to prevent: `apply` sees an unchanged, already completed
+  # Job and does nothing, and the pod that rolls out afterwards meets the schema
+  # it did not migrate. `tests/render-contract.sh` derives the expected name
+  # from the tree and fails when it is stale.
+  name: migrate-v22-j7
   namespace: firewatch
   labels:
     app.kubernetes.io/name: migrate
