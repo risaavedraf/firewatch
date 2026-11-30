@@ -403,6 +403,20 @@ export function buildMapLayout(collection: ZoneCollection | null | undefined): M
 // `relief` an extruded commune rises by is the illustrative index above.
 
 export const AERIAL_VIEW: ViewSize = { width: 960, height: 560 };
+
+// The commune names are drawn in AERIAL_VIEW user units and the view is scaled to fit
+// its stage (preserveAspectRatio "meet"), so a size in user units renders at
+// `units * scale` CSS pixels. This returns the size, in user units, that keeps the
+// rendered name at or above the 12 px type floor while never going below the
+// designed 13 units. An unmeasured stage keeps the designed size.
+export const COMMUNE_LABEL_FLOOR_PX = 12;
+export const COMMUNE_LABEL_DESIGN_UNITS = 13;
+
+export function communeLabelUnits(stage: ViewSize): number {
+  if (!(stage.width > 0) || !(stage.height > 0)) return COMMUNE_LABEL_DESIGN_UNITS;
+  const scale = Math.min(stage.width / AERIAL_VIEW.width, stage.height / AERIAL_VIEW.height);
+  return Math.max(COMMUNE_LABEL_DESIGN_UNITS, COMMUNE_LABEL_FLOOR_PX / scale);
+}
 export const AERIAL_DEFAULT_PITCH = (52 * Math.PI) / 180;
 export const AERIAL_DEFAULT_BEARING = -0.34;
 export const AERIAL_PITCH_MAX = 1.26;

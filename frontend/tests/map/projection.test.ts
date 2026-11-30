@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import {
   AERIAL_DEFAULT_BEARING,
   AERIAL_VIEW,
+  communeLabelUnits,
   AERIAL_ZOOM_MAX,
   AERIAL_ZOOM_MIN,
   DETACHED_LONGITUDE,
@@ -334,5 +335,33 @@ describe('aerial 3D camera', () => {
     expect(km!).toBeGreaterThan(170);
     expect(km!).toBeLessThan(200);
     expect(frameWidthKm({ ...frame, bounds: null })).toBeNull();
+  });
+});
+
+// Review of 2e02539, finding 7: the commune names are SVG text in viewBox units, so
+// at the stage widths of a 1280 and a 1366 px window they rendered at 10.6 and
+// 11.7 px. The size in user units now compensates the scale.
+describe('communeLabelUnits keeps the rendered commune name at or above 12 px', () => {
+  test.each([
+    [781, 533],
+    [867, 533],
+    [941, 533],
+    [480, 400],
+    [1920, 1120],
+  ])('a %ix%i stage', (width, height) => {
+    const units = communeLabelUnits({ width, height });
+    const scale = Math.min(width / AERIAL_VIEW.width, height / AERIAL_VIEW.height);
+    expect(units * scale).toBeGreaterThanOrEqual(12 - 1e-9);
+    // Never smaller than the designed size.
+    expect(units).toBeGreaterThanOrEqual(13);
+  });
+
+  test('a stage at scale 1 or more keeps the designed 13 units', () => {
+    expect(communeLabelUnits({ width: 960, height: 560 })).toBe(13);
+    expect(communeLabelUnits({ width: 1920, height: 1120 })).toBe(13);
+  });
+
+  test('an unmeasured stage keeps the designed size', () => {
+    expect(communeLabelUnits({ width: 0, height: 0 })).toBe(13);
   });
 });
