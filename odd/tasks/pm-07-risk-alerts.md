@@ -4,7 +4,7 @@ Scope: persisted transition alerts only. PM-08 (notification center) and PM-10's
 
 ## Specs
 
-- S1 — [PM-07 acceptance](../plan-produccion/16-producto-mandante.md#L47): «Existe una entidad de alerta con zona, nivel anterior, nivel nuevo, umbral y fecha; una prueba cubre el ascenso, el descenso y la ausencia de alerta cuando el nivel no cambia; el umbral es un valor acordado y está escrito, no un literal escondido.»
+- S1 — [PM-07 acceptance](../plan-produccion/16-producto-mandante.md#tasks): «Existe una entidad de alerta con zona, nivel anterior, nivel nuevo, umbral y fecha; una prueba cubre el ascenso, el descenso y la ausencia de alerta cuando el nivel no cambia; el umbral es un valor acordado y está escrito, no un literal escondido.»
 - S2 — Approved recommendation: «generar una alerta ante cualquier ascenso o descenso entre niveles conocidos»; «`bajo → medio` y `alto → medio` generan alerta; `medio → medio` no. `desconocido` indica falta de datos, no un nivel de riesgo.» User: «ok, continua nomas».
 
 ## Tasks

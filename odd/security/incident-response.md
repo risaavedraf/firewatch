@@ -16,16 +16,15 @@ esos se rigen por el frente 14.
 
 ## 2. Roles
 
-Los roles se definen **por función**, no por persona. El nombramiento es la decisión abierta **D3**
-(`odd/entrega/acta-cierre.md:31,37`) y este documento no inventa nombres: un plan con nombres inventados se lee como cubierto y no lo está.
+Los roles se definen **por función**, no por persona. El nombramiento es la decisión **D3** (`odd/entrega/acta-cierre.md` §2): el 2026-11-30 quedaron nombrados el comandante del incidente y el AI Security Officer, y los demás roles siguen sin nombre. Este documento no inventa nombres: un plan con nombres inventados se lee como cubierto y no lo está.
 
 | Rol | Responsabilidad en el incidente | Nombrado |
 | --- | --- | --- |
-| **Comandante del incidente** | Declara severidad, decide contención y cierre, única voz oficial | **No** — D3 abierta |
-| **Responsable de servicio** | Ejecuta contención y recuperación sobre `gateway`, `jobs`, `risk`, `prevention` | **No** — D3 abierta |
-| **AI Security Officer** | Decide si el modelo sigue siendo confiable; aprueba retirar o restaurar el artefacto | Rol creado por la política; **sin nombramiento** |
+| **Comandante del incidente** | Declara severidad, decide contención y cierre, única voz oficial | **Miguel Calderón** (nombrado el 2026-11-30, D3) |
+| **Responsable de servicio** | Ejecuta contención y recuperación sobre `gateway`, `jobs`, `risk`, `prevention` | **No** — el rol sigue sin nombre |
+| **AI Security Officer** | Decide si el modelo sigue siendo confiable; aprueba retirar o restaurar el artefacto | Rol creado por la política; **Ricardo Saavedra F.** (nombrado el 2026-11-30, D3) |
 | **Responsable del proyecto** | Autoriza el rollback mayor, comunica al mandante, firma el cierre | **Ricardo Saavedra F.** (aprobador registrado en la política) |
-| **Observador de evidencia** | Congela métricas, logs, auditoría y DLQ antes de tocar nada | **No** — D3 abierta |
+| **Observador de evidencia** | Congela métricas, logs, auditoría y DLQ antes de tocar nada | **No** — el rol sigue sin nombre |
 
 ## 3. Severidades
 
@@ -114,4 +113,4 @@ desplegado nunca se ejecutó, así que este procedimiento está escrito y no pro
 - **Ningún simulacro.** No hubo drill de S1 ni de rollback; `RED-V1` sigue abierto por eso.
 - **Ningún incidente real** ocurrió en este sistema.
 - **Sin Alertmanager**, la detección automática→escalamiento no existe; el plan describe el trabajo manual correcto.
-- **Sin responsables nombrados** (D3), los roles están definidos y vacíos: un plan sin nombres asignados no se puede ejecutar bajo presión.
+- **Con dos de los cinco roles nombrados** (D3, 2026-11-30): el comandante del incidente y el AI Security Officer tienen nombre; los otros tres no. Un plan con roles vacíos no se puede ejecutar bajo presión.

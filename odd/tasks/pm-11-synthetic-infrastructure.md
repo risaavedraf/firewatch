@@ -4,7 +4,7 @@ Scope: fictional data only; not the mandante's real infrastructure catalogue, pr
 
 ## Specs
 
-- S1 — [PM-11 acceptance](../plan-produccion/16-producto-mandante.md#L56): «Cada elemento expuesto —colegio, vivienda, hospital, ruta, hidrante— tiene entidad, zona y geometría, con su origen declarado; la prioridad se calcula con pesos escritos y aceptados; si los datos son fixture, la interfaz y el PDF lo dicen en texto visible.»
+- S1 — [PM-11 acceptance](../plan-produccion/16-producto-mandante.md#tasks): «Cada elemento expuesto —colegio, vivienda, hospital, ruta, hidrante— tiene entidad, zona y geometría, con su origen declarado; la prioridad se calcula con pesos escritos y aceptados; si los datos son fixture, la interfaz y el PDF lo dicen en texto visible.»
 - S2 — Selected data source: «Preparar una versión con datos sintéticos». Approved demo recommendation: «mostrar el desglose por tipo y contar un punto por elemento».
 - S3 — Follow-up requested: «ya si, me parece bien tu recomendación, aunque igusl creo que podríamos dejsr una tarea para buscar información luego sobre esto, si es necesario que todos tengan el mismonpuntajeno cambie según corresponda».
 

@@ -13,6 +13,8 @@
 
 Consecuencia: los datos sintéticos quedan autorizados como vehículo de la ingeniería del frente. **No satisfacen `S3`** del acta (meteorología real en días sin incendio y registro real de CONAF), y por tanto **no cierran** `V1-F-02`, `V1-F-12` ni `V1-F-13`; sus criterios no se reescriben en esta unidad.
 
+**Nota del 2026-11-30 — el requisito anterior queda como historia.** El responsable redefinió `S3` del acta en `L34` de `odd/tasks/v1-produccion.md`: la versión 1.0 cierra con el modelo sintético y `V1-F-02`, `V1-F-12` y `V1-F-13` cierran bajo ese alcance. La consecuencia escrita arriba se conserva tal como se escribió, como registro de lo que regía cuando se autorizó el sintético: no se reescribe, no se borra y no queda como el estado vigente. Lo que cambia es el estado —esas tres filas ya no esperan datos reales para cerrar— y no la afirmación científica: la evaluación sintética sigue midiendo el generador y no el fenómeno (`backend/training/REPORT-synthetic.md:13-16`), el artefacto `synthetic-provenance-rehearsal-v1` sigue sin registrarse en `models` y sin activarse, y los datos reales siguen siendo la condición que reabre el frente del modelo. La decisión firmada de ese alcance vive en `odd/entrega/go-no-go-modelo.md`, documento hermano de `odd/entrega/go-no-go.md`, que es el Go/No-Go de producción y no adopta la decisión del modelo.
+
 **S3 — Forma obligatoria de los datos sintéticos.** La que pide el acta, autoridad `backend/training/ANALYSIS-delivered-data.md:531-540`, textual:
 
 > 1. **An event registry keyed by comuna CUT with a local date.** One row per fire,

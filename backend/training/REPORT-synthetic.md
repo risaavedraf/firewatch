@@ -20,7 +20,21 @@ The artifact is a rehearsal of the exporter as well. It **must not be registered
 `models`** and **must not be activated** as the real model, and **nothing here
 closes any criterion of `odd/tasks/v1-produccion.md`**: the acta's S3 still requires
 real meteorology on the quiet days and the real CONAF registry, and neither is in
-this data. `V1-F-02`, `V1-F-12` and `V1-F-13` stay open.
+this data. `V1-F-02`, `V1-F-12` and `V1-F-13` stay open -- see the closure note of
+2026-11-30 below, which supersedes that status.
+
+**Closure note, 2026-11-30.** The responsible redefined S3 in
+`odd/tasks/v1-produccion.md` `L34`: under that decision `V1-F-02`, `V1-F-12` and
+`V1-F-13` close under the synthetic scope, and the real meteorology on the quiet
+days plus the real CONAF registry stop being a requirement of v1.0 and become the
+condition that reopens the model front. The sentences above are kept as the record
+of what this report said when it was written; the decision that supersedes their
+status is `L34`, and the signed decision of the model is recorded in
+`odd/entrega/go-no-go-modelo.md`. Nothing else moves with that closure: **every
+number here still measures the generator and not the phenomenon**, no figure in
+this report is a validation of the fire phenomenon, the artifact still **must not
+be registered in `models`** and **must not be activated**, and no deployment is
+claimed by this note.
 
 ## The seed and the exact commands
 
@@ -293,3 +307,9 @@ can see what the calibration did and what the cuts mean.
 Until then this report is the record of a pipeline that runs, and the artifact is a
 rehearsal of an exporter. It closes no criterion of `odd/tasks/v1-produccion.md`:
 `V1-F-02`, `V1-F-12` and `V1-F-13` stay open, as the front's own log records.
+
+*Status, 2026-11-30: `L34` of that document closed those three rows under the
+synthetic scope. The paragraphs above stay as written, and the closure note near
+the top of this report carries the terms -- the numbers still measure the
+generator, the artifact is still neither registrable nor activatable, and real
+data remains the condition that reopens the model front.*

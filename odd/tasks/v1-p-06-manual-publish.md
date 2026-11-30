@@ -24,7 +24,7 @@ Lo que esta unidad entrega, sin ampliar el criterio — `T1`:
 - **Cliente.** `frontend/src/core/api.ts` gana la llamada a `POST /v1/risk/cycle/run` con cuerpo explícitamente vacío y guard fail-closed de la respuesta, en la misma forma que las lecturas ya existentes.
 - **Página.** `frontend/src/views/JobsView.tsx` ofrece la publicación manual y muestra el resultado del ciclo; los lotes leídos de `BatchCore` muestran su procedencia (`evaluation_trigger`, `evaluated_by`) en vez de dejarla invisible. Los `font-size` que añada quedan en `rem`, como el resto de la hoja.
 - **Autorización probada.** Una prueba cubre el rechazo por rol de las tres acciones —`viewer` → `403` y sin sesión → `401`— y, para cada una, el estado resultante publicado: la transición aplicada, la reevaluación registrada y el lote publicado con su procedencia.
-- **`NOT_IMPLEMENTED`.** La entrada «Publicar lote, avance manual y reevaluación» de [`PendingView.tsx:61`](../../frontend/src/views/PendingView.tsx) sale de la lista y de su prueba ([`pending.test.tsx`](../../frontend/tests/views/pending.test.tsx)), cuyo conteo pasa al número real; no se retira ninguna otra fila.
+- **`NOT_IMPLEMENTED`.** La entrada «Publicar lote, avance manual y reevaluación» de `PendingView.tsx:61` sale de la lista y de su prueba (`pending.test.tsx`), cuyo conteo pasa al número real; no se retira ninguna otra fila.
 
 ## Tasks
 

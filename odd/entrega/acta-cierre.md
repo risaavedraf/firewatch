@@ -28,13 +28,13 @@ Los anexos no se editan nunca a mano. Cualquier número del informe que no esté
 
 ## 2. Decisiones pendientes
 
-Ninguna de las cinco bloquea la entrega de E1. **D1 quedó resuelta el 2026-11-09 y se registra en el §7, y D5 quedó resuelta el 2026-11-30 y se registra en el §8**: ninguna de las dos bloquea ya la versión 1.0. Las tres que siguen abiertas —D2, D3 y D4— sí la bloquean, y siguen sin responsable asignado a la fecha de esta acta.
+Ninguna de las cinco bloquea la entrega de E1. **D1 quedó resuelta el 2026-11-09 y se registra en el §7, D3 quedó resuelta en sus nombres el 2026-11-30 y se registra en su fila del §2 —la aprobación previa a producción de los controles U1 sigue pendiente—, y D5 quedó resuelta el 2026-11-30 y se registra en el §8.** D2 y D4 siguen abiertas, sí bloquean la versión 1.0 y siguen sin responsable asignado.
 
 | # | Decisión | Bloquea | Quién decide |
 | --- | --- | --- | --- |
 | D1 | Motor de datos productivo, backups y SLA | Frente 14 y parte del 6 | **Resuelta el 2026-11-09: ver §7.** La decide el responsable del proyecto |
 | D2 | Registry, llaves de firma y acceso al clúster | Frente 7 y la ejecución del 6 | Infraestructura |
-| D3 | Responsables de gobierno y aprobación de controles U1 | Frente 8 — 41 de los 132 IDs | Cliente / jefe de proyecto |
+| D3 | Responsables de gobierno y aprobación de controles U1 | Frente 8 — 41 de los 132 IDs. **Nombrados el 2026-11-30:** Ricardo Saavedra F. como AI Security Officer y Miguel Calderón como comandante de incidentes; la aprobación previa a producción de los controles U1 y la firma del §5 siguen pendientes | Cliente / jefe de proyecto |
 | D4 | Qué subconjunto de los 132 IDs es requisito real | Todo el marcado de IDs | Cliente |
 | D5 | Alcance de accesibilidad: ¿WCAG AA? ¿lector de pantalla? | Cierre del frente 9 — la decisión está cerrada desde el 2026-11-30; lo que sigue bloqueando el cierre es la medición, no la decisión | **Resuelta el 2026-11-30: ver §8.** La decide el responsable del proyecto |
 

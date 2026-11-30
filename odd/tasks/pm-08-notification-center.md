@@ -4,7 +4,7 @@ Scope: authenticated paginated reads and the notification screen. The global red
 
 ## Specs
 
-- S1 — [PM-08 acceptance](../plan-produccion/16-producto-mandante.md#L48): «La página lista las alertas de PM-07 con su cambio de riesgo y su fecha, ordenadas y paginadas; sin alertas que mostrar el estado vacío lo dice; depende de PM-07 y no lo simula.»
+- S1 — [PM-08 acceptance](../plan-produccion/16-producto-mandante.md#tasks): «La página lista las alertas de PM-07 con su cambio de riesgo y su fecha, ordenadas y paginadas; sin alertas que mostrar el estado vacío lo dice; depende de PM-07 y no lo simula.»
 - S2 — «recuerda que hicimos cambios en el front con design, por lo que todavía queda cambiar el frontend por el nuevo diseño, puedes dejarlo anotado para la sesión de diseño en caso de que no este diseñada esa seccion de notificaciones». The existing `design/firewatch-v1-vuelo/09-notificaciones.html` in the registered `g1-gentle-design` worktree defines «Notificaciones», «Sin notificaciones», «Orden de la lista», «Más recientes primero», «Más antiguas primero», «Fecha», «Sector», «Cambio de nivel», «Anterior» and «Siguiente».
 
 ## Tasks

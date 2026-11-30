@@ -47,7 +47,7 @@ El repositorio ya tiene una familia de requerimientos y **estas 20 filas no pert
 
 Ninguna de las dos cierra a la otra. Un panel ejecutivo perfecto no aporta evidencia de sesgo ni de robustez; un `MET-V1` cerrado no le sirve de nada al mandante frente a la pantalla.
 
-**El cruce que ya existía y nadie había anotado.** La página declara por escrito siete capacidades que el backend no respalda, en `NOT_IMPLEMENTED` de [`frontend/src/views/PendingView.tsx`](../frontend/src/views/PendingView.tsx), y esas siete están planificadas como `V1-P-01`…`V1-P-07` en [`tasks/v1-produccion.md`](tasks/v1-produccion.md) (G6). **Tres de las veinte funcionalidades del mandante son, casi palabra por palabra, tres de esas siete filas.** Eso es lo primero que hay que aprovechar: parte del pedido nuevo ya tiene tarea, criterio de cierre y forma de cerrarse.
+**El cruce que ya existía y nadie había anotado.** La página declara por escrito siete capacidades que el backend no respalda, en `NOT_IMPLEMENTED` de `frontend/src/views/PendingView.tsx`, y esas siete están planificadas como `V1-P-01`…`V1-P-07` en [`tasks/v1-produccion.md`](tasks/v1-produccion.md) (G6). **Tres de las veinte funcionalidades del mandante son, casi palabra por palabra, tres de esas siete filas.** Eso es lo primero que hay que aprovechar: parte del pedido nuevo ya tiene tarea, criterio de cierre y forma de cerrarse.
 
 ---
 
