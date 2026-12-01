@@ -38,6 +38,7 @@ if [ $# -eq 3 ]; then
 	cat >"$params" <<-EOF
 	API_HOST='api.$dashed.sslip.io'
 	AUTH_HOST='auth.$dashed.sslip.io'
+	GRAFANA_HOST='grafana.$dashed.sslip.io'
 	WEB_ORIGIN='$page'
 	ACME_EMAIL='$email'
 	EOF
@@ -47,7 +48,16 @@ fi
 [ -f "$params" ] || die "first run needs: bash up.sh <static-ip> <page-origin> <email>"
 # shellcheck disable=SC1090
 . "$params"
-export API_HOST AUTH_HOST WEB_ORIGIN ACME_EMAIL
+# GRAFANA_HOST is derived when the file predates it: this script runs unattended
+# from the CD, on a VM whose ~/.firewatch-pitch.env was written by the first
+# install and is not rewritten by a later run. Deriving it from API_HOST is the
+# same value the first-run branch above writes, so both paths agree; the line is
+# appended once so the file stays a complete description of this install.
+GRAFANA_HOST=${GRAFANA_HOST:-grafana.${API_HOST#api.}}
+if ! grep -q '^GRAFANA_HOST=' "$params"; then
+	printf "GRAFANA_HOST='%s'\n" "$GRAFANA_HOST" >>"$params"
+fi
+export API_HOST AUTH_HOST GRAFANA_HOST WEB_ORIGIN ACME_EMAIL
 
 for tool in docker kind kubectl openssl python3; do
 	command -v "$tool" >/dev/null || die "$tool is missing (see install-tools.sh)"
@@ -100,6 +110,7 @@ render() {
 	kubectl kustomize "$here" | sed \
 		-e "s|PITCH_API_HOST|$API_HOST|g" \
 		-e "s|PITCH_AUTH_HOST|$AUTH_HOST|g" \
+		-e "s|PITCH_GRAFANA_HOST|$GRAFANA_HOST|g" \
 		-e "s|PITCH_WEB_ORIGIN|$WEB_ORIGIN|g"
 }
 say "applying the pitch overlay"
@@ -132,6 +143,15 @@ for r in $(kubectl -n "$ns" get deployment -o name); do
 	kubectl -n "$ns" rollout status "$r" --timeout=600s
 done
 
+# The monitoring stack lives in its own namespace, so the loop above does not see
+# it. Nothing here restarts these two on purpose: they roll when their generated
+# ConfigMaps change, which is what kustomize's name suffix is for, and their
+# images are pinned tags rather than builds of this checkout.
+say "waiting for the monitoring stack"
+for r in $(kubectl -n monitoring get deployment -o name); do
+	kubectl -n monitoring rollout status "$r" --timeout=600s
+done
+
 # --- realm and edge -------------------------------------------------------------
 say "realm firewatch"
 python3 "$here/provision-realm.py" "$WEB_ORIGIN"
@@ -139,7 +159,7 @@ python3 "$here/provision-realm.py" "$WEB_ORIGIN"
 say "public edge (Caddy on the host)"
 docker rm -f firewatch-edge >/dev/null 2>&1 || true
 docker run -d --name firewatch-edge --restart unless-stopped --network host \
-	-e API_HOST -e AUTH_HOST -e ACME_EMAIL \
+	-e API_HOST -e AUTH_HOST -e GRAFANA_HOST -e ACME_EMAIL \
 	-v "$here/Caddyfile:/etc/caddy/Caddyfile:ro" \
 	-v firewatch-edge-data:/data -v firewatch-edge-config:/config \
 	caddy:2.10-alpine >/dev/null
@@ -169,6 +189,7 @@ cat <<EOF
 Done.
   API:    https://$API_HOST
   Login:  https://$AUTH_HOST/realms/firewatch/.well-known/openid-configuration
+  Panel:  https://$GRAFANA_HOST   (user admin; the password is in the grafana-admin Secret)
   Page:   $WEB_ORIGIN   (build the frontend with these three lines in frontend/.env.production)
 
 VITE_GATEWAY_ORIGIN=https://$API_HOST

@@ -1,0 +1,40 @@
+# The public half of the dashboard. Same shape as identity-ingress.yaml, and the
+# same edge: Caddy on the VM host terminates TLS for the sslip.io name and
+# forwards to the ingress controller published on 127.0.0.1:8443 by
+# kind-config.yaml, which routes by Host. No port is opened for this and no
+# Security Group rule is added: 443 is the edge `api.` and `auth.` already use.
+#
+# Grafana is the one monitoring surface that is published. It has an
+# administrator password and anonymous access is off (grafana.yaml); Prometheus
+# has neither, so it stays ClusterIP-only and is read through this datasource
+# (odd/tasks/pitch-observability.md, S11).
+#
+# `backend-protocol: HTTPS` is what the base's two Ingresses set, because the
+# gateway and Keycloak terminate TLS themselves. Grafana does not: it serves
+# plain HTTP on 3000, and this annotation is the one place that difference is
+# stated. Without it the controller speaks TLS to a plaintext port and every
+# request is a 502.
+#
+# The whole site is routed, not a path prefix: a Grafana page loads its login,
+# its API, its assets and its avatars from the same origin, and a prefix would
+# break the first navigation. Contrast identity-ingress.yaml, which serves only
+# the two paths the browser login needs.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: grafana
+  namespace: monitoring
+  annotations:
+    nginx.ingress.kubernetes.io/backend-protocol: 'HTTP'
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: PITCH_GRAFANA_HOST
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port: {number: 3000}

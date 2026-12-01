@@ -9,18 +9,21 @@ clúster regional. GKE sigue siendo el destino documentado en `deploy/k8s/README
 ```text
 navegador ──► Cloudflare Pages (frontend)
     │
-    ├─► https://api.<ip>.sslip.io  ─┐
-    └─► https://auth.<ip>.sslip.io ─┤  Caddy en la VM (Let's Encrypt)
-                                    ▼
-                         127.0.0.1:8443 ── kind ── ingress-nginx
-                                    │ TLS verificado con la CA interna
-                         gateway (/v1, /health)   keycloak (/realms/firewatch, /resources)
+    ├─► https://api.<ip>.sslip.io     ─┐
+    ├─► https://auth.<ip>.sslip.io    ─┤  Caddy en la VM (Let's Encrypt)
+    └─► https://grafana.<ip>.sslip.io ─┤
+                                       ▼
+                            127.0.0.1:8443 ── kind ── ingress-nginx
+                                       │ TLS verificado con la CA interna en api y auth
+                                       │ HTTP en grafana:3000, que es lo que Grafana sirve
+                            gateway (/v1, /health)   keycloak (/realms/firewatch)   grafana (todo el sitio)
 ```
 
 | Público | No público |
 | --- | --- |
 | API del gateway (`/v1/`, `/health/`) | Consola de admin y realm `master` de Keycloak |
 | Login del realm `firewatch` | `/metrics`, RabbitMQ, PostgreSQL, inferencia |
+| Panel de Grafana (`https://grafana.<ip>.sslip.io`, con usuario y contraseña) | Prometheus: su UI no tiene autenticación |
 
 ## Requisitos de la VM
 
@@ -45,10 +48,11 @@ bash up.sh <ip-estatica> https://<proyecto>.pages.dev <correo-del-equipo>
 ```
 
 `up.sh` crea el clúster, instala metrics-server e ingress-nginx con las recetas
-de `local/`, genera Secrets y CA con `bootstrap-secrets.sh`, construye las cinco
-imágenes y las carga con `kind load`, aplica este overlay, espera los Jobs y los
-Deployments, crea el realm (`provision-realm.py`) y levanta Caddy. Al final
-imprime las tres líneas `VITE_*` del frontend.
+de `local/`, genera Secrets y CA con `bootstrap-secrets.sh` (incluidos los dos del
+namespace `monitoring`), construye las cinco imágenes y las carga con `kind load`,
+aplica este overlay, espera los Jobs y los Deployments —también Prometheus y
+Grafana—, crea el realm (`provision-realm.py`) y levanta Caddy. Al final imprime las
+tres líneas `VITE_*` del frontend y la URL del panel.
 
 En el computador, dentro de `frontend/`, con esas tres líneas en `.env.production`:
 
@@ -95,7 +99,7 @@ kubectl -n firewatch get secret pitch-demo-users -o jsonpath='{.data.DEMO_ADMIN_
 
 Con la VM detenida el clúster se detiene con ella. Al encenderla Caddy vuelve
 solo (`restart unless-stopped`); el contenedor del nodo de kind no lleva esa
-política y puede quedarse detenido, con Caddy arriba y las dos rutas públicas sin
+política y puede quedarse detenido, con Caddy arriba y las tres rutas públicas sin
 respuesta. La revisión es `kubectl -n firewatch get pods`: si el servidor de la
 API no contesta, el nodo está parado y el remedio es
 `docker start firewatch-control-plane`.
@@ -121,6 +125,14 @@ API no contesta, el nodo está parado y el remedio es
   `deploy/local/keycloak-themes/firewatch` y Keycloak monta en
   `/opt/keycloak/themes/firewatch`; si cambia, `up.sh` reinicia Keycloak (que
   cachea los temas en modo producción), lo que cierra las sesiones abiertas.
+- Prometheus y Grafana corren en el namespace `monitoring`, con su propio Ingress
+  y un tercer host del borde (`grafana.<ip>.sslip.io`). Prometheus no se publica:
+  su UI no tiene autenticación y expone el clúster a cualquiera (ver «Panel de
+  observabilidad»).
+- Este overlay **no lleva campo `namespace:`**. Kustomize aplica ese transformer a
+  todo el render, y aquí hay dos namespaces: `firewatch` lo pone `base/` para la
+  aplicación y `monitoring` lo pone `observability/` para lo que la observa. Cada
+  archivo del overlay nombra el suyo, y uno nuevo que lo olvide cae en `default`.
 
 ## Acceso con Google
 
@@ -153,6 +165,65 @@ GOOGLE_CLIENT_SECRET=%s
 3. Agrega `VITE_GOOGLE_LOGIN=true` a `frontend/.env.production`, recompila y
    vuelve a publicar la página.
 
+## Panel de observabilidad (Grafana y Prometheus)
+
+`up.sh` despliega las dos piezas desde `observability/`: las mismas recetas de
+`deploy/local/` (`prometheus.yml`, `alerts.yml`, el provisioning y el dashboard),
+con los objetivos de scrape traducidos a Services del clúster y el dashboard
+`firewatch-overview` con sus ocho paneles. No hay Alertmanager: las reglas de
+`alerts.yml` se evalúan y se ven en la UI de Prometheus, y eso es todo lo que se
+declara.
+
+**Grafana** es la superficie pública, en `https://grafana.<ip-con-guiones>.sslip.io`,
+servida por el mismo Caddy que `api.` y `auth.` (bloque `{$GRAFANA_HOST}` del
+`Caddyfile`) y por el Ingress `grafana` del overlay. No hay túnel en el camino del
+usuario y no hay puerto nuevo: el 443 es el que ya estaba abierto.
+
+- Usuario: `admin`.
+- Contraseña: la genera `bootstrap-secrets.sh` en el namespace `monitoring`, y no
+  está en ningún manifiesto:
+
+  ```bash
+  kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.GF_SECURITY_ADMIN_PASSWORD}' | base64 -d; echo
+  ```
+
+- Comprobación: `curl -s -o /dev/null -w '%{http_code}\n' https://grafana.<ip>.sslip.io/login`
+  responde `200`. Un `502` en esa ruta es la mitad de red del borde: revisa primero la
+  NetworkPolicy (ver «NetworkPolicy: soportadas por kindnet»), como en el resto del
+  clúster.
+
+**Prometheus** queda ClusterIP y no se publica: su UI no tiene autenticación de
+ningún tipo, así que publicarla deja consultar el clúster a cualquiera. Se lee desde
+Grafana. Para mirar sus objetivos como operador, desde la VM:
+
+```bash
+kubectl -n monitoring port-forward svc/prometheus 19090:9090
+# y en la VM: http://127.0.0.1:19090/targets — seis objetivos
+```
+
+Ese `port-forward` es una herramienta de diagnóstico del operador, no el camino del
+usuario: el panel se abre por la URL pública.
+
+Las copias de `deploy/local/` no se referencian, se copian: kustomize no puede leer
+un archivo fuera de este overlay. Cada copia dice en su cabecera cuál es su
+referencia. El dashboard es la excepción, porque el JSON no admite comentarios, y
+por eso se comprueba byte a byte:
+
+```bash
+cmp backend/deploy/local/grafana/dashboards/firewatch-overview.json \
+    backend/deploy/k8s/overlays/pitch/observability/grafana/dashboards/firewatch-overview.json
+```
+
+Ninguno de los dos pods tiene PVC: la historia de scrape y el SQLite de Grafana se
+reconstruyen solos, y una claim añadiría una dependencia de StorageClass a un clúster
+de un nodo para estado desechable. `base/` sí usa claims donde el estado no se puede
+reconstruir (PostgreSQL y RabbitMQ).
+
+Lo que este panel **no** prueba por sí solo: que los seis objetivos estén arriba en
+la VM. Esa es la verificación en vivo del documento ODD
+([`odd/tasks/pitch-observability.md`](../../../../../odd/tasks/pitch-observability.md),
+T6), y necesita la corrida del CD que aplique este overlay.
+
 ## Consola de administración de Keycloak
 
 No tiene ruta pública (`/admin` responde 404 en `auth.<ip>.sslip.io`, a
@@ -179,7 +250,9 @@ redirija al hostname público; por eso el puerto local tiene que ser 18443.
 
 ## NetworkPolicy: soportadas por kindnet
 
-El overlay instala las NetworkPolicies de `base/` y añade una propia. kindnet, el
+El overlay instala las NetworkPolicies de `base/` y añade las propias: una para
+admitir a ingress-nginx en Keycloak y, en `observability-network.yaml`, las dos
+mitades de cada arista del panel. kindnet, el
 CNI que kind pone por defecto, implementa NetworkPolicy desde kind v0.24.0
 mediante `sigs.k8s.io/kube-network-policies`: la
 [release v0.24.0](https://github.com/kubernetes-sigs/kind/releases/tag/v0.24.0) lo
@@ -197,6 +270,15 @@ Por eso `identity-from-ingress.yaml` no es decorativo. La política
 `identity-entry-and-data` de la base admite solo a los cuatro servicios, y el
 login del navegador llega por el ingress controller: sin esa política del
 overlay, ingress-nginx no alcanza Keycloak en 8443 y el login responde 502.
+
+Lo mismo vale para el panel, y con una vuelta más: el scrape tiene dos extremos.
+`default-deny` cierra todo pod de `firewatch`, así que cada arista necesita el
+egress de Prometheus **y** el ingress del servicio que responde. La base ya admite
+al namespace `monitoring` en `jobs` y `risk` (8080) y en `prevention` (8084); el
+overlay agrega las tres aristas que faltaban —`gateway`, `inference` y el puerto
+de métricas de `rabbitmq`— y, del lado de `monitoring`, el DNS que esos dos pods no
+heredan de la base, los seis puertos del scrape y las dos mitades de Grafana:
+`grafana → prometheus:9090` y `ingress-nginx → grafana:3000`.
 
 La consecuencia vale para depurar: cuando algo detrás del Ingress falla, lo
 primero que hay que revisar son las políticas de red, no lo último. Un 502 en el
@@ -329,3 +411,14 @@ que existe en `base/` con la forma esperada, y la sustitución del realm.
 verde en `gateway`, `jobs`, `risk`, `prevention` e `inference` y `answered 204` en el
 borde, así que «ni aplicado» ya no rige; siguen sin observarse el login y el par de
 sondas de NetworkPolicy.
+
+**Agregado después, sin aplicar todavía:** el panel de observabilidad
+(`observability/`, `grafana-ingress.yaml`, `observability-network.yaml`, el tercer
+bloque del `Caddyfile` y los dos valores que `bootstrap-secrets.sh` escribe en el
+namespace `monitoring`). Lo verificado de ese cambio es estático y reproducible:
+`kubectl kustomize` renderiza Prometheus, Grafana, el Ingress del panel y las
+NetworkPolicies, y el render conserva los 50 objetos que ya tenía más 17 nuevos. Lo
+que ninguna máquina de este repositorio puede observar es lo que solo existe en la
+VM: que los seis objetivos queden `up`, que el certificado del tercer host se emita,
+que kindnet aplique las reglas nuevas y que el panel muestre datos. Esa es la
+verificación en vivo del documento ODD (T6).
