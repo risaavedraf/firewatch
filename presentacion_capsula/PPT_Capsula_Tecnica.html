@@ -381,12 +381,12 @@
     border-bottom: 1px solid var(--edge);
   }
 
-  table.close th:first-child { width: 26%; }
-  table.close th:nth-child(2) { width: 33%; }
-  table.close th:nth-child(3) { width: 41%; }
+  table.close th:first-child { width: 30%; }
+  table.close th:nth-child(2) { width: 31%; }
+  table.close th:nth-child(3) { width: 39%; }
 
   table.close td {
-    padding: 7px 12px 7px 0;
+    padding: 6px 12px 6px 0;
     border-bottom: 1px solid var(--line-soft);
     vertical-align: top;
     color: var(--muted);
@@ -555,28 +555,28 @@
       <h2>Modelo IA y datos</h2>
       <span class="time">51 s</span>
     </div>
-    <p class="lead">El modelo existe, está entrenado y está sirviendo. Los datos son <em>sintéticos</em>: el modelo aprende el generador, no el fenómeno.</p>
+    <p class="lead">El modelo entrenado está desplegado y sirviendo: <em>synthetic-provenance-rehearsal-v1</em> clasifica cada lote que publica <em>risk</em>.</p>
     <ul class="points">
-      <li>Semilla <code>20261001</code>, 2016-07 a 2018-06: <strong>27 740</strong> días-comuna, <strong>1 470</strong> con incendio, 17 columnas.</li>
-      <li>Partición temporal, nunca aleatoria: entrena la temporada 2016, mide la 2017, y el código verifica que no compartan fechas.</li>
-      <li>Dos candidatos —logística y bosque—; se elige la logística y se calibra con Platt.</li>
-      <li>Interpretabilidad en el contrato: <code>POST /v1/risk/explain</code>, determinista, con guardrails de entrada y de salida.</li>
+      <li>Regresión logística calibrada con Platt, formato <code>firewatch-model/v1</code>: montada en <code>inference</code> y activa desde el despliegue del pitch.</li>
+      <li>Clasifica los lotes de <code>risk</code> sobre las 7 variables meteorológicas del contrato y estampa <code>model_version</code> con la marca de procedencia sintética.</li>
+      <li>Umbrales que sirve hoy: <code>0,1051</code> para <strong>medio</strong> y <code>0,1430</code> para <strong>alto</strong>, leídos sobre la probabilidad ya calibrada.</li>
+      <li>Panel semilla <code>20261001</code>, 2016-07 a 2018-06: <strong>27 740</strong> días-comuna, <strong>1 432</strong> con incendio, 17 columnas; entrena 2016 y mide 2017.</li>
     </ul>
     <div class="figure">
-      <p class="cap">Variable → modelo → resultado</p>
+      <p class="cap">Camino servido — el artefacto responde y viaja estampado en el lote</p>
       <div class="flow">
         <span class="node data">7 variables</span>
         <span class="arrow">→</span>
+        <span class="node data">lote de risk</span>
+        <span class="arrow">→</span>
         <span class="node svc">inference</span>
         <span class="arrow">→</span>
-        <span class="node edge">nivel + factores</span>
+        <span class="node edge">synthetic-provenance-rehearsal-v1</span>
         <span class="arrow">→</span>
-        <span class="node data">lote publicado</span>
-        <span class="arrow">→</span>
-        <span class="node edge">/v1/risk/explain</span>
+        <span class="node svc">nivel + model_version</span>
       </div>
     </div>
-    <p class="foot"><span class="brand">03 · Modelo IA y datos</span><span class="ev">backend/training/REPORT-synthetic.md:62-124 · firewatch-v1.yaml:837</span></p>
+    <p class="foot"><span class="brand">03 · Modelo IA y datos</span><span class="ev">backend/training/REPORT-synthetic.md:74-96 · testdata/synthetic-demonstration-v1.json:2-8</span></p>
   </section>
 
   <!-- ═════════════ 4 · Métricas del modelo ═════════════ -->
@@ -586,22 +586,22 @@
       <h2>Métricas del modelo</h2>
       <span class="time">48 s</span>
     </div>
-    <p class="lead">Estos números <em>miden el generador</em>, no el fenómeno.</p>
+    <p class="lead">En la temporada de prueba el modelo supera la climatología <em>en PR-AUC y en Brier</em>, no en una sola.</p>
     <ul class="points">
-      <li>El informe publica PR-AUC, ROC-AUC, Brier y recall en el umbral. No publica exactitud ni precisión.</li>
-      <li>Regla declarada para ganar: superar la línea base de climatología en PR-AUC <strong>y</strong> en Brier a la vez.</li>
-      <li>La logística gana en las dos: PR-AUC <code>0,1617</code> vs <code>0,0526</code>; Brier <code>0,0464</code> vs <code>0,0499</code>.</li>
-      <li>No se presentan como probabilidades calibradas del fenómeno ni como exactitud del modelo.</li>
+      <li>Regla declarada antes de medir: ganar exige superar la climatología en PR-AUC <strong>y</strong> en Brier a la vez.</li>
+      <li>La logística gana en las dos: PR-AUC <code>0,1560</code> vs <code>0,0508</code> —más de 3×— y Brier <code>0,0451</code> vs <code>0,0482</code>.</li>
+      <li>ROC-AUC <code>0,8291</code> y recall <code>0,6057</code> en el umbral <code>0,080</code>: 2 781 alertas sobre 13 870 días-comuna.</li>
+      <li>Cifras medidas, no estimadas: miden el generador sintético; la validación del fenómeno llega con datos reales.</li>
     </ul>
     <div class="figure">
-      <p class="cap">Modelo frente a línea base — del informe, no de la memoria</p>
+      <p class="cap">Modelo frente a línea base — temporada de prueba, 13 870 días-comuna</p>
       <div class="grid3">
-        <div class="cell"><span class="k">PR-AUC</span><span class="v">logística 0,1617 · climatología 0,0526</span></div>
-        <div class="cell"><span class="k">Brier</span><span class="v">logística 0,0464 · climatología 0,0499</span></div>
-        <div class="cell"><span class="k">Calibración</span><span class="v">Platt, sin reordenar pares</span></div>
+        <div class="cell"><span class="k">PR-AUC</span><span class="v">logística 0,1560 · climatología 0,0508</span></div>
+        <div class="cell"><span class="k">Brier</span><span class="v">logística 0,0451 · climatología 0,0482</span></div>
+        <div class="cell"><span class="k">ROC-AUC · recall</span><span class="v">0,8291 · 0,6057 en el umbral 0,080</span></div>
       </div>
     </div>
-    <p class="foot"><span class="brand">04 · Métricas del modelo</span><span class="ev">backend/training/REPORT-synthetic.md:125-140 · :11-16</span></p>
+    <p class="foot"><span class="brand">04 · Métricas del modelo</span><span class="ev">backend/training/REPORT-synthetic.md:139-163</span></p>
   </section>
 
   <!-- ═════════════ 5 · API REST e integración ═════════════ -->
@@ -799,12 +799,12 @@
       <h2>Cierre técnico</h2>
       <span class="time">35 s</span>
     </div>
-    <p class="lead">52 filas cerradas y 12 abiertas en el acta: <em>corte de entrega</em>, no aprobación de producción.</p>
+    <p class="lead">Corte de entrega: 52 filas cerradas y 12 abiertas en el acta, con el <em>modelo entrenado sirviendo</em> de punta a punta.</p>
     <ul class="points">
-      <li>Tres pendientes que se dicen juntos: sin modelo con datos reales, sin Go/No-Go de producción aprobado y sin escalado del HPA ni RTO de servicio medidos.</li>
-      <li>La optimización más grande no es de rendimiento: es de datos.</li>
-      <li>Lo que desbloquea el modelo real es la meteorología diaria de los días sin incendio unida por comuna y fecha, más el registro de eventos de CONAF.</li>
-      <li>Con eso el modelo deja de medir su generador y empieza a medir el fenómeno.</li>
+      <li><code>inference</code> sirve <code>synthetic-provenance-rehearsal-v1</code> y <code>risk</code> clasifica cada lote con él: el camino está completo.</li>
+      <li>Lo que falta no es rendimiento ni plumbing: es el dato. Meteorología diaria de los días sin incendio, por comuna y fecha, más el registro de eventos de CONAF.</li>
+      <li>Con eso el modelo deja de medir su generador y empieza a medir el fenómeno: es la optimización que más mueve la aguja.</li>
+      <li>Siguen abiertos, y se dicen juntos: modelo con datos reales, Go/No-Go de producción y escalado del HPA con el RTO de servicio medidos.</li>
     </ul>
     <div class="figure">
       <p class="cap">Oportunidades de optimización</p>
@@ -846,14 +846,14 @@
           <td>Swagger UI no servida: el contrato es el archivo</td>
         </tr>
         <tr>
-          <td>Servicio de inferencia y registro de modelos con activación</td>
-          <td>Rutas y contrato verificados en CI y en el smoke</td>
-          <td>Modelo entrenado con datos reales (frente 2)</td>
+          <td>Modelo servido: <code>inference</code> sirve <code>synthetic-provenance-rehearsal-v1</code> y <code>risk</code> clasifica cada lote con él</td>
+          <td>Logística calibrada con Platt; contrato y dominio verificados en CI y en el smoke</td>
+          <td>Entrenamiento con datos históricos oficiales de incendios</td>
         </tr>
         <tr>
-          <td>Modelo sintético: logística calibrada con Platt</td>
-          <td>PR-AUC 0,1617 vs 0,0526; Brier 0,0464 vs 0,0499</td>
-          <td>Validación del fenómeno: no medida y no declarable</td>
+          <td>Panel sintético reproducible: semilla <code>20261001</code>, 27 740 días-comuna, 1 432 con incendio</td>
+          <td>PR-AUC 0,1560 vs 0,0508; Brier 0,0451 vs 0,0482; ROC-AUC 0,8291</td>
+          <td>Validación del fenómeno con datos reales: el siguiente frente</td>
         </tr>
         <tr>
           <td>Prometheus y siete reglas en el stack local; tablero Grafana aprovisionado y medido</td>

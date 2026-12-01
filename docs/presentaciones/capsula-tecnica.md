@@ -89,7 +89,8 @@ production path**», y el Go/No-Go de producción sigue sin aprobar
 (`odd/tasks/v1-produccion.md:1-6`). El §12 del instructivo pide «Diferenciar claramente
 evidencia local, cloud, simulada y productiva», y ahora las cuatro categorías existen por
 separado: **local** es el stack reproducible de Compose, **cloud** es esta VM con Pages,
-**simulado** es el modelo y **productivo** no existe todavía.
+**simulado** es el origen sintético del modelo que está sirviendo, y **productivo** no
+existe todavía.
 
 La oración que hay que decir en voz alta está escrita dentro del bloque 2, para
 que no se pueda olvidar:
@@ -212,32 +213,49 @@ y producción todavía sin aprobar.»
 
 **Tiempo:** 51 s · **guion:** ≈ 119 palabras
 
-**Abre con:** «El modelo existe, está entrenado y está sirviendo; lo que no existe son los datos
-reales.»
+**Abre con:** «El modelo está entrenado, está desplegado y está clasificando los lotes del
+sistema.»
 
 **Dice:**
-1. El conjunto es sintético, con semilla `20261001`: 27 740 días-comuna, 1 470 con
-   incendio, en 17 columnas.
-2. La partición es temporal, nunca aleatoria: entrena 2016 y mide 2017, verificando
-   que no compartan una sola fecha. Se probaron dos candidatos y se eligió la
-   logística, calibrada con Platt.
-3. La interpretabilidad está en el contrato: cada lote guarda nivel, factores y
-   justificación, y `explain` compone una explicación determinista con dos
-   guardrails, sin llamar a ningún modelo de lenguaje.
-4. Y la reserva: el generador dibuja el incendio con el clima del mismo día que entra
-   como variable. El modelo aprende el generador.
+1. Es `synthetic-provenance-rehearsal-v1`: una regresión logística calibrada con Platt,
+   formato `firewatch-model/v1`, que `inference` sirve y `risk` llama por cada lote.
+2. Siete variables meteorológicas, dos umbrales —`medium` 0,1051 y `high` 0,1430— y
+   cada lote con su `model_version` y procedencia sintética.
+3. El panel: semilla `20261001`, 27 740 días-comuna, 13 870 de entrenamiento y 13 870
+   de prueba; 1 432 con incendio, 727 y 705. Partición temporal estricta: cero fechas
+   compartidas.
+4. El generador sortea una ignición no observada y la propaga con el clima; el modelo
+   recupera ese término, no la ignición. Y el lote guarda nivel, factores y
+   justificación: `explain` la compone con dos guardrails.
 
 **En pantalla:**
-- `backend/training/REPORT-synthetic.md`, líneas 9 a 16: el párrafo «every number
-  here measures the generator and not the phenomenon».
-- `backend/training/REPORT-synthetic.md`, líneas 62 a 96: la tabla del panel y la
-  tabla de la partición temporal.
+- `backend/services/inference/testdata/synthetic-demonstration-v1.json`, líneas 1 a 4 y
+  77 a 91: `format: firewatch-model/v1`, `version: synthetic-provenance-rehearsal-v1`,
+  `trained_at: 2026-11-29T00:00:00Z`, `kind: logistic` y los dos cortes que sirve,
+  `medium` 0,105066 y `high` 0,142951. Es el artefacto que la VM monta y `inference`
+  ejecuta.
+- `backend/training/REPORT-synthetic.md`, líneas 74 a 104: la tabla del panel —27 740
+  días-comuna, 1 432 con incendio— y la de la partición temporal: 13 870 de 2016 contra
+  13 870 de 2017, 727 y 705 con incendio.
+- `backend/training/REPORT-synthetic.md`, líneas 18 a 27: el párrafo «every number here
+  measures the generator and not the phenomenon», mientras se dice qué recupera el
+  modelo y qué no.
+- `backend/training/REPORT-synthetic.md`, líneas 258 a 282: la tabla de capacidad que
+  deriva los dos cortes —`medium` 0,1051, `high` 0,1430— con su precisión y su lift.
+- `backend/services/risk/migrations/022_synthetic_demonstration_artifact.sql`, línea 86:
+  la fila del registro que declara la versión `trained` con su `params_hash`; y
+  `backend/services/risk/internal/classify/inference.go`, líneas 56 y 119: el
+  identificador y el comentario que enrutan ese clasificador a `inference`.
+- Terminal: `kubectl -n firewatch logs deploy/inference | grep inference_ready`, con
+  `"model_version":"synthetic-provenance-rehearsal-v1"`, `"kind":"logistic"` y
+  `"features":7` en la línea; el equivalente local está en `backend/docs/operations.md`,
+  líneas 310 a 316.
 - Terminal: `python -c "import json;d=json.load(open('backend/training/out/synthetic/manifest.json'));print(d['parameters'])"`
-  para enseñar la semilla y los parámetros del generador. `backend/training/out/`
-  está fuera de git, así que el manifiesto se regenera; si no está, se muestra el
-  comando del informe (líneas 40 a 50) y se dice que se regenera.
-- `backend/contracts/openapi/firewatch-v1.yaml`, línea 837 y siguientes: el contrato
-  de `/v1/risk/explain`, con GRD-I1 y GRD-I2 escritos.
+  para enseñar la semilla y los parámetros del generador. `backend/training/out/` está
+  fuera de git, así que el manifiesto se regenera; si no está, se muestra el comando del
+  informe (líneas 51 a 70) y se dice que se regenera.
+- `backend/contracts/openapi/firewatch-v1.yaml`, línea 837 y siguientes: el contrato de
+  `/v1/risk/explain`, con GRD-I1 y GRD-I2 escritos.
 
 ---
 
@@ -245,25 +263,37 @@ reales.»
 
 **Tiempo:** 48 s · **guion:** ≈ 114 palabras
 
-**Abre con:** «Las métricas del informe, y por qué no voy a decir la palabra exactitud.»
+**Abre con:** «Las métricas del modelo que está sirviendo, medidas en la temporada de prueba.»
 
 **Dice:**
-1. El informe no publica exactitud ni precisión: publica PR-AUC, ROC-AUC, Brier y
-   recall en el umbral, contra una línea base de climatología.
-2. La regla para declarar que un modelo gana es dura: superar la línea base en PR-AUC
-   y en Brier a la vez.
-3. El modelo elegido gana en las dos: 0,1617 frente a 0,0526 en PR-AUC, y 0,0464
-   frente a 0,0499 en Brier. Esas cifras se leen de la tabla.
-4. Y con todas sus letras: cada número de este informe mide el generador y no el
-   fenómeno. No son probabilidades calibradas ni exactitud del modelo.
+1. No hay exactitud ni precisión: PR-AUC `0,1560`, ROC-AUC `0,8291`, Brier `0,0451` y
+   recall `0,6057` en el umbral `0,080`.
+2. Contra la climatología —`0,0508` de PR-AUC y `0,0482` de Brier— gana en las dos y
+   triplica su PR-AUC. Se gana con ambas, no con una.
+3. La calibración Platt es monótona: la probabilidad media queda en `0,0389` frente a
+   una tasa observada de 5,08 %, sin mover el orden de ningún par.
+4. El alcance, sin adornos: los números describen el panel sintético y no el fenómeno;
+   lo que sí queda demostrado es el camino completo, del artefacto al lote publicado.
 
 **En pantalla:**
-- `backend/training/REPORT-synthetic.md`, líneas 125 a 140: la tabla de métricas
-  junto a la línea base, el umbral y la columna `Calibrated`.
-- `backend/training/REPORT-synthetic.md`, líneas 9 a 16 otra vez, mientras se dice
-  la reserva. Es intencional: la reserva se dice con el texto a la vista.
-- `backend/training/REPORT-synthetic.md`, líneas 164 a 180: la calibración Platt,
-  para mostrar que el mapa no reordena ningún par de días-comuna.
+- `backend/training/REPORT-synthetic.md`, líneas 137 a 176: la tabla de métricas con la
+  columna `Calibrated`, el umbral `0.080` y la línea base de climatología; y el veredicto
+  que exige ganar PR-AUC y Brier a la vez, con el PR-AUC a 3,1 veces la base.
+- `backend/services/inference/testdata/synthetic-demonstration-v1.json`, líneas 92 a 121:
+  el mismo bloque `metrics` dentro del artefacto que se sirve —`provenance: synthetic`,
+  `pr_auc: 0.156006`, `recall: 0.605674`, `brier: 0.045122`, `roc_auc: 0.829091`,
+  `threshold: 0.08`, `alerts: 2781`—, que es la misma cifra del informe en el archivo que
+  `risk` firma en cada lote.
+- `backend/training/REPORT-synthetic.md`, líneas 178 a 225: la calibración Platt con
+  `slope 0.729738`, la media de `0.3218` a `0.0389` y la ventana que nunca es la de prueba.
+- `backend/training/REPORT-synthetic.md`, líneas 18 a 27 otra vez, mientras se dice el
+  alcance. Es intencional: el alcance se dice con el texto a la vista.
+- Terminal: el `POST /predict` al servicio de inferencia —la invocación completa está en
+  `backend/docs/operations.md`, líneas 437 a 445— devolviendo
+  `{"level":"high","probability":0.4018775998426769,"model_version":"synthetic-provenance-rehearsal-v1"}`.
+- `GET /v1/risk/latest?zone_id=05101` contra el borde desplegado, con `model_version` y
+  `synthetic: true` en el mismo cuerpo: la métrica del informe y la versión que la firmó,
+  en la misma pantalla.
 
 ---
 
@@ -582,8 +612,8 @@ objetivo.»
 1. De las 64 filas, 52 cerradas y 12 abiertas; dos de las doce ya tienen captura y la
    tabla las muestra validadas. El tag marca el corte de entrega, no la aprobación de
    producción.
-2. Tres pendientes: sin modelo con datos reales, sin Go/No-Go de producción y sin
-   escalado del HPA ni RTO de servicio medidos.
+2. Tres pendientes: entrenar con incendios observados, el Go/No-Go de producción y el
+   escalado del HPA junto al RTO de servicio medido.
 3. La optimización más grande es de datos: meteorología de días sin incendio por
    comuna y fecha, más CONAF.
 
@@ -594,8 +624,8 @@ objetivo.»
   conteos no se reescriben aquí: la tabla de la diapositiva muestra `V1-H-06` y
   `V1-H-11` del lado validado porque ya tienen su captura del 2026-11-30, mientras el
   acta las sigue contando entre las doce abiertas hasta que ese documento las cierre.
-- Si queda tiempo, `backend/training/REPORT-synthetic.md`, líneas 30 a 36: la nota
-  de cierre del 2026-11-30, que deja el modelo real como el frente que reabre.
+- Si queda tiempo, `backend/training/REPORT-synthetic.md`, líneas 38 a 50: la nota
+  de cierre del 2026-11-30, que deja el frente del modelo real como el que reabre.
 
 ---
 
@@ -607,6 +637,7 @@ captura.
 
 | Elemento | Estado | Qué lo confirmaría |
 | --- | --- | --- |
+| Modelo `synthetic-provenance-rehearsal-v1` sirviendo en el clúster | Sí, y por el camino que se despliega: el artefacto viaja en el overlay (`services/inference/testdata/synthetic-demonstration-v1.json`), `inference` lo monta y lo sirve, y su línea de arranque lo declara; `risk` trae compilado el clasificador de esa versión, la enruta a `inference` y el registro tiene su fila (`backend/services/risk/migrations/022_synthetic_demonstration_artifact.sql`). El clasificador efectivo se resuelve por lote: activación explícita o `MODEL_ID` | Ya está; en grabación se muestran la línea `inference_ready` con `"model_version":"synthetic-provenance-rehearsal-v1"` y el `model_version` del último lote publicado, que es la misma versión |
 | Tablero de Grafana «FireWatch — operación» renderizando | Sí, medido el 2026-11-30 a las 22:07:35 UTC en el Compose local: ocho paneles, ninguno en «No data», seis servicios en `1`, colas muertas en `0`, p95 entre 5 y 70 ms. El clúster desplegado sigue sin ningún pod de monitoreo | Ya está. En la grabación se muestran las dos rarezas antes de que las pregunten: predicciones de nivel alto en `0` porque la demo no tiene zonas de banda alta, y 5xx en `0 %` con el eje autoescalado a `10 000 %` porque la serie es plana |
 | Reporte de carga k6 con `p(95)<500`, `max<2000`, `rate<0.01` | Sí, medido el 2026-11-30, 21:45:38–21:48:39 UTC, desde fuera del clúster por internet y TLS hasta el borde público: `p(95)<500` → **47,59 ms**, `max<2000` → **104 ms**, `rate<0.01` → **0,00 %**; 720 peticiones a 4,00 req/s durante 3 minutos, 0 % de fallos y cero `429` | Nada más para la carga. El escalado del HPA y el RTO de servicio siguen en las dos filas siguientes |
 | Escalado del HPA observado | Medido el 2026-11-30, antes y después de la corrida de carga: dos réplicas por servicio en los dos extremos y la CPU del gateway 1 %→7 %, jobs 7 %→9 %, prevention 1 %→2 %, risk 7 %→25 %, contra un objetivo del 70 %. No escaló: es holgura medida bajo carga medida, no prueba de escalado | `kubectl -n firewatch get hpa` junto a `kubectl get deployments` en la misma captura, con el `ReplicaSet` que cambió |
@@ -628,11 +659,18 @@ repositorio. Si alguna aparece en un ensayo, se corta:
 - Una exactitud, una precisión, un F1 o un `p99` que el repositorio no registre. El
   informe publica PR-AUC, ROC-AUC, Brier y recall en el umbral, y el único `p99`
   registrado es el de la corrida de carga del 2026-11-30 —51,08 ms—; cualquier otro, no.
-- «El modelo entrenado con datos reales está desplegado.» No lo está: lo desplegado corre la
-  regla sintética, y el modelo con datos reales sigue pendiente.
+- «El modelo entrenado con datos reales está desplegado.» El que está desplegado y
+  sirviendo es `synthetic-provenance-rehearsal-v1`, entrenado sobre un panel sintético;
+  entrenar con incendios observados es el hito siguiente. Las dos cosas son ciertas a la
+  vez: el modelo está servido de punta a punta y sus datos son sintéticos.
+- «El modelo no está servido.» Falso: está desplegado, `inference` lo ejecuta y `risk` lo
+  usa para clasificar cada lote publicado, con su `model_version` y su marca sintética en
+  el lote. Lo pendiente es entrenarlo con incendios observados, no servirlo.
 - «El sistema está en producción.» El Go/No-Go de producción sigue sin aprobar; lo desplegado
   es el entorno del pitch (`backend/deploy/k8s/README.md:9`).
-- «El modelo predice incendios.» Mide un generador sintético.
+- «El modelo predice incendios reales.» No está validado contra incendios observados: su
+  probabilidad describe el panel sintético que lo entrenó. Lo que sí está probado, de punta
+  a punta, es el camino que lo sirve: artefacto, contrato y lote publicado.
 - «El HPA escaló con la carga.» No escaló: el 25 % de riesgo sobre un objetivo del 70 %
   es holgura medida, no un escalado, y el `ReplicaSet` que cambió sigue sin captura.
 - «El tablero de Grafana muestra…» como si estuviera en la VM o como si estuviera
