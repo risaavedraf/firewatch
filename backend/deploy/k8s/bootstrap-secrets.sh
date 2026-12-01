@@ -39,6 +39,12 @@ if [ -z "$base_namespace" ]; then
 	exit 1
 fi
 namespace="${1:-$base_namespace}"
+# The monitoring stack runs in its own namespace: Prometheus and Grafana watch the
+# application from outside it, so the application's `default-deny` keeps one
+# description of what the application itself may reach. The name is a constant
+# here and a manifest in deploy/k8s/overlays/pitch/observability/namespace.yaml;
+# the manifest is the declarative one, and the two have to agree.
+monitoring_namespace=monitoring
 workdir="$(mktemp -d)"
 ca_staging_dir=""
 ca_staging_key=""
@@ -660,6 +666,50 @@ if exists gateway-upstream-ca; then
 elif [ -s "$workdir/ca.crt" ]; then
 	"$kubectl_bin" --namespace "$namespace" create secret generic gateway-upstream-ca \
 		--from-file=ca.crt="$workdir/ca.crt"
+fi
+
+# --- the monitoring namespace's two pieces of material ---------------------
+# Prometheus scrapes the five application listeners over TLS and verifies each one
+# against the same internal CA those services trust; Grafana reads Prometheus and
+# needs an administrator password that no committed manifest may carry. Neither
+# piece arrives by reference from `firewatch`: a Secret belongs to one namespace,
+# and these two consumers live in `monitoring`.
+#
+# The CA is copied rather than referenced, exactly like `gateway-upstream-ca`
+# above and for the same reason: this is one consumer's anchor, and a later change
+# to `firewatch-ca` (a rotation bundle, a second CA) has to be a deliberate
+# decision for the scrape too. Replacing the CA therefore means deleting this
+# Secret as well; until it is re-created Prometheus marks every HTTPS target down
+# instead of scraping it unverified.
+#
+# The namespace is created here because this script runs before the overlay's
+# Namespace object is applied (`up.sh`, "Secrets and internal CA"), and neither
+# value can be written into a namespace that does not exist yet. The overlay
+# declares the same object with the Pod Security labels, so applying it is what
+# repairs a namespace this line created bare.
+echo "namespace/$monitoring_namespace"
+"$kubectl_bin" get namespace "$monitoring_namespace" >/dev/null 2>&1 ||
+	"$kubectl_bin" create namespace "$monitoring_namespace"
+
+if [ -s "$workdir/ca.crt" ]; then
+	if "$kubectl_bin" --namespace "$monitoring_namespace" get secret prometheus-upstream-ca >/dev/null 2>&1; then
+		echo "secret/prometheus-upstream-ca already exists, left untouched"
+	else
+		"$kubectl_bin" --namespace "$monitoring_namespace" create secret generic prometheus-upstream-ca \
+			--from-file=ca.crt="$workdir/ca.crt"
+	fi
+fi
+
+# The Grafana administrator, under the rule every credential above follows: an
+# existing Secret is never rewritten, because replacing the password under a
+# running Grafana locks the operator out of the panel the demonstration is
+# showing. The username is the image's default (`admin`) and is not a Secret; the
+# Deployment reads this key and nothing else.
+if "$kubectl_bin" --namespace "$monitoring_namespace" get secret grafana-admin >/dev/null 2>&1; then
+	echo "secret/grafana-admin already exists, left untouched"
+else
+	"$kubectl_bin" --namespace "$monitoring_namespace" create secret generic grafana-admin \
+		--from-literal="GF_SECURITY_ADMIN_PASSWORD=$(random_hex)"
 fi
 
 # New certificates need the signing key, which the cluster no longer holds. The

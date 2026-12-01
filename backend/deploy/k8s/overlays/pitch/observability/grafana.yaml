@@ -1,0 +1,135 @@
+# Grafana for the pitch cluster: the same image and the same provisioned files
+# the local `observability` profile runs, so the panel the team already verified
+# is the panel the VM serves.
+#
+# Everything an operator could change in the browser is provisioned from files
+# instead (grafana/provisioning/), and the dashboard is a byte-for-byte copy of
+# backend/deploy/local/grafana/dashboards/firewatch-overview.json: uid
+# `firewatch-overview`, datasource uid `prometheus`, eight panels. The datasource
+# points at the Prometheus Service in this namespace, never at 127.0.0.1.
+#
+# The administrator password is the one value that is not a file: it comes from
+# the `grafana-admin` Secret that deploy/k8s/bootstrap-secrets.sh creates, and
+# no committed manifest carries it. `GF_SECURITY_ADMIN_USER` is left at its
+# default `admin`.
+#
+# `readOnlyRootFilesystem` is deliberately absent, the same exception
+# base/keycloak.yaml documents: the image writes its SQLite database and its
+# plugin directory under /var/lib/grafana at start-up. Pod Security `restricted`
+# does not require the field, so admission is unaffected.
+#
+# NO PVC, ON PURPOSE, for the reason prometheus-server.yaml gives: the only
+# state here is what a provisioned dashboard produced, and a restarted pod
+# recreates it from the files.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: grafana}
+  template:
+    metadata:
+      labels: {app: grafana}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        # 472 is the user the Grafana image is built around; the group is the
+        # same number so the mounted volume is readable and writable through
+        # fsGroup without proving anything needs root.
+        runAsUser: 472
+        runAsGroup: 472
+        fsGroup: 472
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: grafana
+          image: grafana/grafana:11.5.2
+          ports: [{name: http, containerPort: 3000}]
+          envFrom: []
+          env:
+            # The reference, never the value: this is the only credential the
+            # container needs, and it is created outside the repository.
+            - name: GF_SECURITY_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: grafana-admin
+                  key: GF_SECURITY_ADMIN_PASSWORD
+            # The same two settings the Compose service sets: a public Grafana
+            # with anonymous access or open sign-up would be an unauthenticated
+            # dashboard on the internet.
+            - name: GF_AUTH_ANONYMOUS_ENABLED
+              value: 'false'
+            - name: GF_USERS_ALLOW_SIGN_UP
+              value: 'false'
+            # Absolute URLs and the post-login redirect are built from the
+            # public host, not from localhost:3000. `up.sh` replaces the
+            # placeholder in the rendered stream, as it does for the two
+            # existing hosts.
+            - name: GF_SERVER_ROOT_URL
+              value: https://PITCH_GRAFANA_HOST
+            # The pod's egress is closed to everything but DNS and the
+            # Prometheus Service (observability-network.yaml), so the phone-home
+            # and update checks would only time out in the logs.
+            - name: GF_ANALYTICS_REPORTING_ENABLED
+              value: 'false'
+            - name: GF_ANALYTICS_CHECK_FOR_UPDATES
+              value: 'false'
+          volumeMounts:
+            # `items` rebuilds the directory layout: a ConfigMap key cannot
+            # contain `/`, and Grafana reads one file per datasource and one per
+            # dashboard provider from these two directories.
+            - name: provisioning
+              mountPath: /etc/grafana/provisioning
+              readOnly: true
+            # The dashboard JSON, at the path the dashboard provider names
+            # (grafana/provisioning/dashboards/firewatch.yml, options.path).
+            - name: dashboards
+              mountPath: /var/lib/grafana/dashboards
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/grafana
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: '1', memory: 512Mi}
+          # `/api/health` is the route the image answers without a session; it
+          # reports the database it opened, which is the part that can fail.
+          readinessProbe:
+            httpGet: {path: /api/health, port: http}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            failureThreshold: 6
+      volumes:
+        - name: provisioning
+          configMap:
+            name: grafana-provisioning
+            items:
+              - {key: datasources-grafana.yml, path: datasources/prometheus.yml}
+              - {key: dashboards-firewatch.yml, path: dashboards/firewatch.yml}
+        - name: dashboards
+          configMap:
+            name: grafana-dashboard
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+  namespace: monitoring
+spec:
+  selector: {app: grafana}
+  # ClusterIP, which is the default: the only public path to this Service is the
+  # Ingress the overlay declares for it, behind the Caddy edge that already
+  # serves api. and auth. Grafana serves plain HTTP on 3000, so the Ingress tells
+  # ingress-nginx not to speak TLS upstream (grafana-ingress.yaml).
+  ports: [{name: http, port: 3000, targetPort: http}]

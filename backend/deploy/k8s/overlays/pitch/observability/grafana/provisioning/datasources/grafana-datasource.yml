@@ -1,0 +1,26 @@
+# COPY of backend/deploy/local/grafana/provisioning/datasources/prometheus.yml.
+# The file is named for what it is here (a Grafana datasource, not a
+# Prometheus config); the reference is the path on the line above.
+# The body below the blank line is that file, with one cluster change: `url`
+# is the Prometheus Service in this namespace instead of the Compose name.
+# It is a copy because kustomize cannot read a file outside this overlay.
+# Keep it in step by hand; the body is the reference file, so diff it with
+#   diff <(sed '1,/^$/d' grafana/provisioning/datasources/grafana-datasource.yml) ref
+# where ref is the deploy/local file named on the first line.
+
+# The datasource is provisioned from this file rather than created by hand, so
+# a fresh volume comes up with the panels already pointed at Prometheus. The uid
+# is fixed because the dashboard JSON references it by that name.
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus.monitoring.svc:9090
+    isDefault: true
+    # The datasource is part of the deployment, not something an operator edits
+    # in the browser: a change made in the UI would be invisible to review and
+    # would disappear on the next recreate.
+    editable: false

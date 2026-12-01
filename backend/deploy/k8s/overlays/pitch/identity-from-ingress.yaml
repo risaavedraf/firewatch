@@ -6,6 +6,9 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: identity-from-ingress
+  # Named here and not inherited: this overlay has no `namespace:` transformer
+  # any more (kustomization.yaml), because one render now carries two namespaces.
+  namespace: firewatch
 spec:
   podSelector:
     matchLabels: {app: keycloak}

@@ -1,10 +1,12 @@
 # Public edge of the pitch VM. Caddy runs on the host (not in the cluster),
-# obtains Let's Encrypt certificates for the two sslip.io names and forwards to
+# obtains Let's Encrypt certificates for the three sslip.io names and forwards to
 # the ingress controller published on 127.0.0.1:8443 by kind-config.yaml.
 #
 # The loopback hop skips certificate verification: the controller serves its
 # default self-signed certificate there, and the traffic never leaves the VM.
-# Everything past the controller is verified TLS, as the base declares.
+# Everything past the controller is verified TLS for api. and auth., and plain
+# HTTP for grafana because that is what Grafana serves; see grafana-ingress.yaml.
+# No port is opened for the third name: 443 is the edge the other two already use.
 {
 	email {$ACME_EMAIL}
 }
@@ -36,5 +38,20 @@
 	}
 	handle {
 		respond 404
+	}
+}
+
+# The dashboard. Unlike the two blocks above, the whole site is proxied: a
+# Grafana page loads its login, its API, its assets and its avatars from this
+# origin, and a path allow-list would break the first navigation. What that
+# exposes is a login form, not an anonymous dashboard: anonymous access and open
+# sign-up are off in observability/grafana.yaml, and Prometheus is not published
+# at all.
+{$GRAFANA_HOST} {
+	reverse_proxy https://127.0.0.1:8443 {
+		header_up Host {host}
+		transport http {
+			tls_insecure_skip_verify
+		}
 	}
 }

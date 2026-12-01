@@ -1,0 +1,45 @@
+# The monitoring stack of the pitch cluster: Prometheus and Grafana in namespace
+# `monitoring`, built from the files `deploy/local/` already carries.
+#
+# This is a nested kustomization for one reason: the overlay root sets
+# `namespace: firewatch`, and kustomize applies that transformer to every
+# namespaced object it accumulates, so one render cannot hold two namespaces
+# unless the subtree that owns the other one sets its own. The root therefore has
+# no `namespace:` field and each of its own files names one; see the header of
+# ../kustomization.yaml.
+#
+# The generated ConfigMaps are the reviewable artifacts and stay in step with the
+# local stack by hand — kustomize cannot read a file outside this overlay, which
+# is why they are copies and not references:
+#
+#   prometheus.yml                        deploy/local/prometheus.yml, cluster targets
+#   alerts.yml                            deploy/local/alerts.yml (body unchanged)
+#   grafana/provisioning/datasources/...  deploy/local/.../prometheus.yml (url changed)
+#   grafana/provisioning/dashboards/...   deploy/local/.../firewatch.yml (body unchanged)
+#   grafana/dashboards/firewatch-overview.json
+#                                         a byte-for-byte copy, because JSON has no
+#                                         comments to carry this note; check it with
+#                                         `cmp`, not with `diff`.
+#
+# The name suffix hash is left on: a changed file renders a new ConfigMap, the
+# Deployment's volume reference changes with it, and the apply therefore rolls the
+# pod instead of leaving it on the old content.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - namespace.yaml
+  - prometheus-server.yaml
+  - grafana.yaml
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml=prometheus.yml
+      - alerts.yml=alerts.yml
+  - name: grafana-provisioning
+    files:
+      - datasources-grafana.yml=grafana/provisioning/datasources/grafana-datasource.yml
+      - dashboards-firewatch.yml=grafana/provisioning/dashboards/firewatch.yml
+  - name: grafana-dashboard
+    files:
+      - firewatch-overview.json=grafana/dashboards/firewatch-overview.json

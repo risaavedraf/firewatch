@@ -1,7 +1,7 @@
 # Pitch overlay: the base on a single-node kind cluster inside the demo VM,
 # reachable from the internet through Caddy on the VM host (see README.md).
 #
-# It differs from `overlays/delivery` in four ways, each for the pitch only:
+# It differs from `overlays/delivery` in six ways, each for the pitch only:
 #
 #   1. Images are built on the VM and loaded into the node with `kind load`, so
 #      they are pinned by the tag `pitch` instead of a registry digest. No
@@ -20,17 +20,32 @@
 #      deploy/local/keycloak-themes/firewatch (kustomize cannot read files outside
 #      this directory). The volume is optional: without the ConfigMap Keycloak
 #      starts and serves its built-in theme.
+#   6. Prometheus and Grafana run in their own `monitoring` namespace, so the
+#      panel `firewatch-overview` shows this cluster's metrics. Grafana is
+#      published on its own sslip.io host through the same Caddy edge that serves
+#      `api.` and `auth.`; Prometheus stays ClusterIP-only, because its UI has no
+#      authentication (odd/tasks/pitch-observability.md, S3 and S11).
 #
-# The three PITCH_* words are placeholders that `up.sh` replaces in the
+# The four PITCH_* words are placeholders that `up.sh` replaces in the
 # rendered output; this file is not meant to be applied with `kubectl apply -k`
 # directly.
+#
+# NO `namespace:` FIELD, ON PURPOSE. Kustomize applies that transformer to every
+# namespaced object it accumulates, so one render cannot carry two namespaces
+# while the field is set. This overlay has two: `firewatch` for the application —
+# the base sets it in base/kustomization.yaml — and `monitoring` for the two pods
+# that watch it (observability/kustomization.yaml). Every resource listed here
+# therefore names its own namespace, and a new one that forgets to is applied into
+# `default`: `kubectl get all -n default` is the check.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: firewatch
 resources:
   - ../../base
   - identity-ingress.yaml
   - identity-from-ingress.yaml
+  - observability
+  - grafana-ingress.yaml
+  - observability-network.yaml
 images:
   - {name: firewatch/gateway, newTag: pitch}
   - {name: firewatch/jobs, newTag: pitch}
