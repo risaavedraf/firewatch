@@ -324,6 +324,22 @@ El primero es el mismo comando que corre el workflow: si no responde en la VM, l
 corrida tampoco va a poder leer la CA. El segundo se recalcula **solo después** de
 revisar un cambio del script.
 
+**Pendiente para la próxima corrida.** El panel de observabilidad movió los bytes de
+`bootstrap-secrets.sh`: los dos valores del namespace `monitoring` (el ancla de la CA
+que verifica el scrape y la contraseña de administrador de Grafana) se crean ahí. El
+SHA-256 del script en el commit que revisa este cambio es
+`0350aa7502a1f761379a62837ece3410e1e38388d3443c7cb3d0659202960b15`, así que
+`PITCH_CD_BOOTSTRAP_SHA256` tiene que actualizarse a ese valor **antes** del próximo
+despliegue; si no, el workflow se detiene con `the checkout's bootstrap-secrets.sh is
+… and the approved pin is …` y no llega a `up.sh`. Es el comportamiento buscado: el
+pin compara bytes revisados, no intención. Si el archivo cambia otra vez durante la
+revisión, el valor se recalcula con el comando de arriba y no se copia de este
+documento.
+
+`GRAFANA_HOST` no es un pin: `up.sh` lo deriva de `API_HOST` cuando
+`~/.firewatch-pitch.env` todavía no lo trae, así que una VM cuyo archivo se escribió
+antes del panel despliega igual, sin editar nada a mano.
+
 ## Estado que vive en la VM y que `up.sh` reutiliza
 
 El CD no crea nada de esto: lo exige, lo lee o lo reutiliza. Si falta una pieza, se
@@ -332,7 +348,7 @@ despliegue.
 
 | En la VM | Qué es | Qué hace el CD |
 | --- | --- | --- |
-| `~/.firewatch-pitch.env` | los valores del arranque: `API_HOST`, `AUTH_HOST`, `WEB_ORIGIN`, `ACME_EMAIL` | los lee sin ejecutar el archivo y **valida los cuatro** antes de `up.sh`; no los crea ni los inventa |
+| `~/.firewatch-pitch.env` | los valores del arranque: `API_HOST`, `AUTH_HOST`, `GRAFANA_HOST`, `WEB_ORIGIN`, `ACME_EMAIL` | los lee sin ejecutar el archivo y **valida cuatro** (`API_HOST`, `AUTH_HOST`, `WEB_ORIGIN`, `ACME_EMAIL`) antes de `up.sh`; `GRAFANA_HOST` lo deriva `up.sh` si la línea falta. No los crea ni los inventa |
 | `~/.firewatch-internal-ca/ca.key` | la clave de firma de la CA, a propósito fuera del clúster | no la lee ni la copia. Si falta, `bootstrap-secrets.sh` conserva los certificados existentes |
 | el `kubeconfig` y el contexto `kind-firewatch` | el clúster de la VM | cada `kubectl` del wrapper lleva `--context`. `up.sh` deja ese contexto como actual: es un efecto del script reutilizado, declarado abajo |
 | el contenedor `firewatch-control-plane` | el nodo de kind | debe estar corriendo; si no, se niega antes de tocar la instalación |
