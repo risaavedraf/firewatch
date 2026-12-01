@@ -116,6 +116,21 @@ La consecuencia operativa es una sola: **la entrega de E1 no se llama `v1.0-prod
 
 **Qué significa el tag.** `v1.0-produccion` marca el **corte de entrega de la v1.0**, no la aprobación de producción. La aprobación de producción sigue siendo la de [`go-no-go.md`](go-no-go.md), y **no está aprobada**: sus casillas `GNG-V1`…`GNG-V5` siguen sin marcar y sus filas de matriz conservan los resultados que el propio documento registra. La decisión del alcance sintético del modelo es otra y vive en [`go-no-go-modelo.md`](go-no-go-modelo.md); ninguna de las dos convierte este tag en un permiso para operar en producción.
 
+### 5.2 Después del tag (2026-11-30): `PM-12` aceptada y evidencia nueva de cinco excepciones
+
+La lista de §5.1 es la del corte y **no se reescribe**: el tag `v1.0-produccion` conserva sus doce excepciones. Después del corte, el mismo 2026-11-30, `L38` de [`../tasks/v1-produccion.md`](../tasks/v1-produccion.md) registra lo siguiente; las excepciones #1, #6, #7, #8, #9 y #11 no cambian.
+
+| # | Fila | Estado posterior al tag |
+| --- | --- | --- |
+| 2 | `PM-05` | Sigue abierta. La nota de `CompareView` ya está corregida (`85d4901`); falta la aceptación de la fila. |
+| 3 | `PM-12` | **Cerrada:** aceptada por el responsable en `L38`. La capa está en el mapa con su atribución (PR `#186`, merge `ae27325`) y el pitch la sirve desde `20fefde`. |
+| 4 | `V1-D-04` | Sigue abierta. El informe registra once fallos medidos y corregidos (F1–F11) y deja 17 criterios `Not evaluated`; falta la prueba con lector de pantalla de los tres flujos de D5 (§8). |
+| 5 | `V1-F-06` | Sigue abierta. La carga está medida sobre el pitch con k6: 720 peticiones a 4 por segundo, 0 fallidas, p95 47,59 ms, sin ningún 429. Falta el RTO. |
+| 10 | `V1-H-06` | Sigue abierta. Sondas de egress en el pitch: el destino permitido conecta y los dos denegados dan timeout. La aceptación es del responsable. |
+| 12 | `V1-H-11` | Sigue abierta. El `securityContext` desplegado está verificado en los 13 pods. La aceptación es del responsable. |
+
+Con esto el cómputo vigente es **53 filas cerradas y 11 abiertas sobre 64**. El significado del tag no cambia: marca el corte de entrega, no la aprobación de producción.
+
 ## 6. Alcance de la versión 1.0
 
 Decisión del responsable del proyecto, textual:
