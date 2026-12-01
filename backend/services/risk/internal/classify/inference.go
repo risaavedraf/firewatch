@@ -173,17 +173,24 @@ const SyntheticProvenanceRehearsalV1ParamsHash = "64edffc52d08d4e9e3df16c4b68093
 // what failed is the input. codes are the contract's stable literals
 // (out_of_range, unknown_feature, missing_feature, invalid_body, ...), so a
 // caller can tell a bad reading apart from a broken call.
+//
+// A refusal is deterministic for the sample it describes, so it is also declared
+// permanent: see RefusalError.Permanent.
 var ErrModelRefused = errors.New("inference service refused the sample")
 
 // ErrModelUnavailable marks the model that did not answer: a transport failure,
 // a timeout, a 5xx, or a 200 whose body is not the documented prediction. None of
 // these produce a level, and none of them are a statement about the input.
 //
-// The distinction is carried in the error value and in the recorded reason, not
-// in the publication path's permanent/transient taxonomy, which is deliberately
-// left as narrow as it is: the provider is re-fetched on every attempt, so even
-// a 4xx refusal is a statement about data that may differ next time, and the
-// publisher's own rule is that when in doubt it retries.
+// The distinction is carried in the error value, in the recorded reason and in the
+// consumer's retry taxonomy. A refusal implements Permanent() (RefusalError), so a
+// deterministic "this sample is outside the domain I was fitted on" is dead-lettered
+// on the first attempt instead of spending the retry budget and being recorded as
+// retries_exhausted, which describes a transient fault that never happened.
+// Everything that means "the model did not answer" - a 5xx, a transport failure, a
+// timeout, an undocumented body - stays retryable, because a later attempt can
+// genuinely succeed. The guard itself is untouched by that classification: a refusal
+// is still a refusal and still produces no level.
 var ErrModelUnavailable = errors.New("inference service unavailable")
 
 // The transport's numbers. They are package-level named constants rather than
@@ -715,6 +722,25 @@ func (e RefusalError) Error() string {
 
 // Unwrap makes errors.Is(err, ErrModelRefused) true for a refusal.
 func (e RefusalError) Unwrap() error { return ErrModelRefused }
+
+// Permanent implements the consumer's permanent-error contract:
+// internal/messaging asks errors.As for interface{ Permanent() bool } and
+// dead-letters an event on the first attempt when it matches.
+//
+// A 4xx is deterministic for the vector that was sent. The inference service is up,
+// its artifact is loaded, and it declined this sample because the sample is wrong:
+// out_of_range names a value outside the domain the model was fitted on, and that
+// domain does not move between two attempts of the same publication. Retrying it
+// only spends the budget and then records retries_exhausted, which sends a reader
+// hunting for a transient fault that never existed. Declaring it permanent puts the
+// one fact an operator needs - "the sample is out of range" - in the first record.
+//
+// The guard is not weakened or bypassed here, and nothing about the refusal changes
+// except its retry class: it still returns this error and no assessment.
+// UnavailableError deliberately does NOT implement this method. A 5xx, a transport
+// failure and a timeout describe a service that did not answer, which a later attempt
+// can.
+func (e RefusalError) Permanent() bool { return true }
 
 // UnavailableError is the other class of failure: the model did not answer. Cause
 // is a stable literal (timeout, transport, status, body) so a log line can be
