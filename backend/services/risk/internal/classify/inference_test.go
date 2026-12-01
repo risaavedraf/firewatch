@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -743,6 +744,104 @@ func TestInferenceClassifierDistinguishesARefusalFromAnUnreachableModel(t *testi
 		t.Fatalf("transport error = %v, want it classified as the model being unavailable and not as a refusal", err)
 	}
 	assertNoFallbackAssessment(t, assessment)
+}
+
+// TestInferenceClassifierMarksARefusalPermanentAndLeavesAnUnansweredModelRetryable
+// pins the retry class the consumer reads off the error. The consumer
+// (internal/messaging) asks errors.As for interface{ Permanent() bool } and
+// dead-letters the first attempt when it matches, so that structural shape is what
+// this test asserts rather than the concrete type.
+//
+// A 4xx is deterministic: the service is up, its artifact is loaded, and it declined
+// THIS sample for a reason no later attempt can change - out_of_range names a value
+// outside the domain the model was fitted on, and the domain does not move between
+// two attempts. Retrying it spends the whole budget and then records
+// retries_exhausted, which describes a transient fault that never existed. A 5xx, a
+// transport failure and a timeout are the opposite: the model did not answer, and a
+// later attempt can succeed, so they stay retryable.
+func TestInferenceClassifierMarksARefusalPermanentAndLeavesAnUnansweredModelRetryable(t *testing.T) {
+	// The broker's own rule, reproduced structurally.
+	permanent := func(err error) bool {
+		var declared interface{ Permanent() bool }
+		return errors.As(err, &declared) && declared.Permanent()
+	}
+
+	t.Run("a 400 out_of_range refusal is permanent", func(t *testing.T) {
+		classifier, _ := servePredictor(t, time.Second, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+			io.WriteString(w, `{"code":"out_of_range","detail":"feature \"humidity_rel\" value 18 is outside [35.7, 100] %"}`)
+		})
+		_, err := classifier.Classify(context.Background(), fixtureFeatures(t))
+		if err == nil {
+			t.Fatal("a deterministic refusal was reported as a level")
+		}
+		if !permanent(err) {
+			t.Fatalf("refusal error = %v, want it declared permanent: retrying it can only spend the budget and record the refusal as retries_exhausted", err)
+		}
+		// The consumer never sees this value directly: the publication path returns
+		// fmt.Errorf("classify with %s: %w", ...), so the classification has to survive
+		// a %w chain or the broker would still retry the refusal.
+		if wrapped := fmt.Errorf("classify with %s: %w", SyntheticProvenanceRehearsalV1ID, err); !permanent(wrapped) {
+			t.Fatalf("the publisher's wrapped error %v lost the permanent classification", wrapped)
+		}
+	})
+
+	for _, tc := range []struct {
+		name string
+		code int
+		body string
+	}{
+		{"a 500 is retryable", http.StatusInternalServerError, `{"code":"scoring_failed"}`},
+		{"a 503 is retryable", http.StatusServiceUnavailable, `{"code":"model_unavailable"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			classifier, _ := servePredictor(t, time.Second, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.code)
+				io.WriteString(w, tc.body)
+			})
+			_, err := classifier.Classify(context.Background(), fixtureFeatures(t))
+			if err == nil {
+				t.Fatal("a server error was reported as a level")
+			}
+			if permanent(err) {
+				t.Fatalf("server error = %v, want it retryable: the model did not answer and a later attempt can succeed", err)
+			}
+		})
+	}
+
+	t.Run("a transport failure is retryable", func(t *testing.T) {
+		classifier, server := servePredictor(t, time.Second, func(w http.ResponseWriter, r *http.Request) {})
+		server.Close()
+		_, err := classifier.Classify(context.Background(), fixtureFeatures(t))
+		if err == nil {
+			t.Fatal("an unreachable inference service was reported as a level")
+		}
+		if permanent(err) {
+			t.Fatalf("transport error = %v, want it retryable", err)
+		}
+	})
+
+	t.Run("a timeout is retryable", func(t *testing.T) {
+		// The handler holds the response past the classifier's deadline and then
+		// returns on its own timer. Waiting on the request context instead would
+		// deadlock httptest.Server.Close, which is the stand-in's cleanup, not the
+		// behaviour under test.
+		const predictionTimeout = 150 * time.Millisecond
+		classifier, _ := servePredictor(t, predictionTimeout, func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(2 * predictionTimeout)
+			io.WriteString(w, predictionBody("medium", 0.5))
+		})
+		_, err := classifier.Classify(context.Background(), fixtureFeatures(t))
+		if err == nil {
+			t.Fatal("a timed-out prediction was reported as a level")
+		}
+		if !errors.Is(err, ErrModelUnavailable) {
+			t.Fatalf("timeout error = %v, want it classified as the model being unavailable", err)
+		}
+		if permanent(err) {
+			t.Fatalf("timeout error = %v, want it retryable", err)
+		}
+	})
 }
 
 // TestInferenceClassifierNeverProducesAnAssessmentOnFailure is the anti-fallback

@@ -15,13 +15,53 @@ The tests call the public `Provider.Fetch` and `Publisher.Publish` boundaries wi
 | ID | Temperature °C | Humidity % | Wind km/h | Vegetation % | Historical count | Expected demonstration outcome |
 |---|---:|---:|---:|---:|---:|---|
 | `mild` | 16 | 75 | 5 | 20 | 0 | `bajo` |
-| `mixed` | 25 | 40 | 30 | 40 | 2 | `medio` |
-| `dry-windy` | 32 | 18 | 45 | 65 | 4 | `alto` |
-| `missing-humidity` | 32 | absent | 45 | 65 | 4 | `desconocido`, not low |
-| `stale` | 32 | 18 | 45 | 65 | 4 | `desconocido`; observations are seven hours old |
-| `partial-retrieval` | 32 | 18 | 45 | 65 | 4 | Publication rejected; writer not called |
+| `mixed` | 20 | 45 | 25 | 55 | 3 | `medio` |
+| `dry-windy` | 22.8 | 35.8 | 35.0 | 70 | 5 | `alto` |
+| `missing-humidity` | 18 | deliberately not emitted | 12 | 35 | 2 | `desconocido`, not low |
+| `stale` | 17 | 70 | 8 | 25 | 1 | `desconocido`; observed seven hours before the evaluation instant |
+| `partial-retrieval` | 19 | 65 | 14 | 30 | 2 | Publication rejected; writer not called; provenance declares incomplete |
 
 These levels pin the behavior of `academic-rule-v1`. They are not labels obtained from actual fires, calibrated probabilities, operational thresholds, or evidence of model accuracy.
+
+## Declared domain and refusal behavior
+
+The same weather readings are also the inputs the risk service maps into
+the served model's feature vector. The model artifact at
+`backend/services/inference/testdata/synthetic-demonstration-v1.json` declares a
+domain per feature, and every tuple stays inside it. Two constraints narrow that
+domain for a scenario profile, and neither is obvious from the table:
+
+1. One scenario temperature feeds both `temp_max` and `temp_min`. A profile holds
+   a single instant, so that reading is the day's maximum and its minimum at once,
+   and the usable interval is the intersection of the two declared ranges:
+   **5.7–22.9 °C**. The wider `temp_max` ceiling of 36.3 °C does not apply alone.
+2. The scenario wind is stated in km/h while the artifact declares `wind_speed`
+   in m/s. The declared range is 0.28–9.82 m/s, which is **1.008–35.352 km/h**;
+   a profile's wind must stay inside that interval.
+
+`wind_dir`, `precip_sum` and `radiation_sol` have no synthetic reading: they
+travel to the model as explicit nulls that the artifact imputes, so their ranges
+do not constrain a profile.
+
+The inference service refuses a sample outside the domain with
+`400 out_of_range`, and that refusal is now a permanent error. A 4xx answer is
+deterministic for the vector that was sent, so the risk worker dead-letters it on
+the first attempt instead of retrying it. The previous profile values included 32 °C,
+18 % and 45 km/h: 32 °C is inside `temp_max`'s 5.7–36.3 °C but outside
+`temp_min`'s −4.7–22.9 °C, 18 % is below `humidity_rel`'s 35.7 % floor, and
+45 km/h is 12.5 m/s, above `wind_speed`'s 9.82 m/s ceiling. `mixed` also carried
+25 °C, above the shared temperature ceiling. Every affected job retried five
+times and ended as `retries_exhausted`; that failure mode is fixed too, because
+the same inference refusal now ends on the first attempt. This is a change in failure
+behavior, not evidence that the model was validated.
+
+`dry-windy` deliberately sits at the corner of the domain: 22.8 °C against the
+22.9 °C ceiling, 35.8 % against the 35.7 % humidity floor, and 35.0 km/h against
+the 35.352 km/h wind ceiling. Under the frozen `academic-rule-v1` parameters it
+computes to 0.67375 (approximately 0.674; the 22.9 °C ceiling value would score
+0.675), just above the 0.67 `alto` threshold. The label is therefore sensitive to
+a future tuning of that rule: a changed threshold or contribution would move
+`dry-windy` to another band.
 
 ## Provider contract
 

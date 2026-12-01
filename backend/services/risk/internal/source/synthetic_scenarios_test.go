@@ -109,6 +109,119 @@ func TestSyntheticScenariosAreCoherentAndReproducible(t *testing.T) {
 	}
 }
 
+// artifactDeclaredDomain is the declared domain of the artifact that scores every
+// synthetic scenario, one entry per feature it asks for and in that feature's own
+// unit, copied from
+// backend/services/inference/testdata/synthetic-demonstration-v1.json (`features`).
+//
+// The numbers are copied rather than read because this is an external test package
+// and the artifact belongs to the inference service: importing its fixture would
+// make the two services share a test file, which is the coupling the deployment
+// deliberately avoids. The copy is still the authority here, so loosening a number
+// to make a scenario fit cannot pass unnoticed - the inference service would keep
+// refusing the sample with `out_of_range` and every cycle of that scenario would
+// publish nothing, which is the defect this test exists to stop recurring.
+var artifactDeclaredDomain = map[string]struct {
+	min float64
+	max float64
+}{
+	"temp_max":      {min: 5.7, max: 36.3},
+	"temp_min":      {min: -4.7, max: 22.9},
+	"humidity_rel":  {min: 35.7, max: 100.0},
+	"wind_speed":    {min: 0.28, max: 9.82}, // m/s, the unit the artifact declares
+	"wind_dir":      {min: 0.0, max: 360.0},
+	"precip_sum":    {min: 0.0, max: 40.86},
+	"radiation_sol": {min: 0.0, max: 480.0},
+}
+
+// TestSyntheticScenarioProfilesStayInsideTheArtifactDeclaredDomain protects the
+// only publication path a demonstration has. A profile is the vector the model
+// request is built from, so a profile value outside the artifact's declared domain
+// turns every cycle of that scenario into a refused sample: the guard is correct,
+// and the defect is here.
+//
+// The checks are deliberately two. The first pins the bounds a profile may state
+// against the artifact's own numbers, so a bound loosened to accommodate an
+// out-of-domain profile fails here instead of in a deployment. The second takes the
+// observations the provider actually emits and maps them the way the model request
+// does, so a value that leaves the domain anywhere along that path fails too.
+func TestSyntheticScenarioProfilesStayInsideTheArtifactDeclaredDomain(t *testing.T) {
+	// The shared bounds are the artifact's, narrowed by the two mapping constraints
+	// documented in internal/source (one temperature feeds both temperature features;
+	// the scenario wind is km/h while the artifact declares m/s). A bound that moved
+	// away from them would let a profile the inference service refuses pass this test.
+	for _, bound := range []struct {
+		name string
+		got  float64
+		want float64
+	}{
+		{"source.ScenarioTemperatureFloorC", source.ScenarioTemperatureFloorC, artifactDeclaredDomain["temp_max"].min},
+		{"source.ScenarioTemperatureCeilingC", source.ScenarioTemperatureCeilingC, artifactDeclaredDomain["temp_min"].max},
+		{"source.ScenarioHumidityFloorPct", source.ScenarioHumidityFloorPct, artifactDeclaredDomain["humidity_rel"].min},
+		{"source.ScenarioHumidityCeilingPct", source.ScenarioHumidityCeilingPct, artifactDeclaredDomain["humidity_rel"].max},
+		{"source.ScenarioWindFloorKmh", source.ScenarioWindFloorKmh, artifactDeclaredDomain["wind_speed"].min * 3.6},
+		{"source.ScenarioWindCeilingKmh", source.ScenarioWindCeilingKmh, artifactDeclaredDomain["wind_speed"].max * 3.6},
+	} {
+		if math.Abs(bound.got-bound.want) > 1e-9 {
+			t.Fatalf("%s = %v, want the artifact's %v: a loosened bound lets a profile the inference service refuses pass this test", bound.name, bound.got, bound.want)
+		}
+	}
+
+	instant := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+	for _, scenario := range source.SyntheticScenarios() {
+		t.Run(scenario.ID, func(t *testing.T) {
+			provider, err := source.NewSyntheticProvider(scenario.ID, "05101", instant)
+			if err != nil {
+				t.Fatalf("the catalog lists %q and the provider refused it: %v", scenario.ID, err)
+			}
+			set, err := provider.Fetch(context.Background(), observations.Window{})
+			if err != nil {
+				t.Fatalf("fetch %q: %v", scenario.ID, err)
+			}
+			// The same mapping the model request applies: one retrieval instant is both
+			// the day's maximum and its minimum, and the wind the scenario states in
+			// km/h travels as wind_speed in m/s.
+			features := make(map[string]float64, len(artifactDeclaredDomain))
+			for _, record := range set.Records {
+				switch record.Variable {
+				case observations.VariableTemperature:
+					features["temp_max"] = record.Value
+					features["temp_min"] = record.Value
+				case observations.VariableHumidity:
+					features["humidity_rel"] = record.Value
+				case observations.VariableWind:
+					features["wind_speed"] = record.Value / 3.6
+				}
+			}
+			// A scenario may omit a variable (missing-humidity is the only one that
+			// does, and that omission is its declared defect), but it may not omit
+			// everything: without the temperature and the wind there is no domain check
+			// left to make.
+			for _, required := range []string{"temp_max", "temp_min", "wind_speed"} {
+				if _, sent := features[required]; !sent {
+					t.Fatalf("%s sends no %s, so its profile cannot be checked against the domain", scenario.ID, required)
+				}
+			}
+			if _, sent := features["humidity_rel"]; sent == (scenario.ID == "missing-humidity") {
+				t.Fatalf("%s sends humidity = %v, want %v", scenario.ID, sent, scenario.ID != "missing-humidity")
+			}
+			// wind_dir, precip_sum and radiation_sol are not scenario readings: they
+			// travel as explicit nulls the artifact imputes, so there is nothing here to
+			// bound. Every feature the scenario does produce must be inside its range.
+			for feature, domain := range artifactDeclaredDomain {
+				value, sent := features[feature]
+				if !sent {
+					continue
+				}
+				if value < domain.min || value > domain.max {
+					t.Errorf("%s sends %s = %v, outside the artifact's declared [%v, %v]: the inference service would refuse every %s cycle with out_of_range",
+						scenario.ID, feature, value, domain.min, domain.max, scenario.ID)
+				}
+			}
+		})
+	}
+}
+
 func TestSyntheticProviderRejectsInvalidConfiguration(t *testing.T) {
 	instant := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
