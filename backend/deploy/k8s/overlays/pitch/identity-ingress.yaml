@@ -10,6 +10,9 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: identity
+  # This overlay no longer carries a `namespace:` field (kustomization.yaml):
+  # one render holds two namespaces, so each file names its own.
+  namespace: firewatch
   annotations:
     nginx.ingress.kubernetes.io/backend-protocol: 'HTTPS'
     nginx.ingress.kubernetes.io/proxy-ssl-verify: 'on'

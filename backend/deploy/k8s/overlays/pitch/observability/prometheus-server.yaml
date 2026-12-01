@@ -1,0 +1,115 @@
+# Prometheus for the pitch cluster: the local observability profile's server,
+# with the cluster's own scrape targets (prometheus.yml) and rules (alerts.yml).
+#
+# NO PVC, ON PURPOSE. The base gives PostgreSQL and RabbitMQ claims
+# (base/postgres.yaml:210, base/rabbitmq.yaml:205) because their data cannot be
+# recreated by re-applying a manifest. This pod's data is a scrape history and
+# nothing else: every series is regenerated from the targets within one
+# `scrape_interval`, the retention window is a demo's, and the panel the pitch
+# shows reads the last 30 minutes. A claim here would add a provisioning
+# dependency (a StorageClass) to a single-node cluster for state that is
+# disposable, so the store is an emptyDir and a restarted pod starts with an
+# empty history instead of a stale one.
+#
+# The container's root filesystem is read-only, which is the base's rule for
+# every pod it can apply it to (base/workloads.yaml): the binary reads its
+# config from a ConfigMap, writes TSDB blocks into the emptyDir, and has no
+# reason to write anywhere else.
+#
+# `automountServiceAccountToken: false` is the base's rule too, and here it is
+# also what makes the pod's egress policy small: there is no API client, no
+# service discovery and no `kubernetes_sd_configs`, so nothing in this pod needs
+# the API server.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  # One replica. A second one would be a second independent history and no
+  # availability: the pitch cluster is one node.
+  replicas: 1
+  selector:
+    matchLabels: {app: prometheus}
+  template:
+    metadata:
+      labels: {app: prometheus}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.2.1
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            # Bounded on purpose: the node's disk is the VM's boot disk, and a
+            # default 15-day window of six targets is more history than a demo
+            # can show.
+            - --storage.tsdb.retention.time=6h
+          ports: [{name: http, containerPort: 9090}]
+          volumeMounts:
+            # One ConfigMap with two keys: prometheus.yml is the config this
+            # process reads and alerts.yml is the rule file it names. Both are
+            # the reviewable artifacts, mounted rather than baked into an image.
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            # The internal CA the scrape verifies every HTTPS target against.
+            - name: ca
+              mountPath: /etc/prometheus-ca
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: '1', memory: 1Gi}
+          # Prometheus's own endpoints: `ready` answers once the TSDB and the
+          # config are loaded, `healthy` for the process. A pod that cannot read
+          # its config exits at startup instead of serving an empty target list.
+          readinessProbe:
+            httpGet: {path: /-/ready, port: http}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /-/healthy, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-config
+        - name: ca
+          secret:
+            # Rendered by deploy/k8s/bootstrap-secrets.sh as a copy of
+            # firewatch-ca's ca.crt: a Secret is namespace-local, and this pod
+            # runs in `monitoring`. `optional` is deliberately absent — without
+            # the anchor the pod must not start and scrape unverified.
+            secretName: prometheus-upstream-ca
+            # A public certificate, readable by the pod's group like the base's
+            # TLS mounts; there is no private key in this Secret.
+            defaultMode: 0444
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+  namespace: monitoring
+spec:
+  selector: {app: prometheus}
+  # ClusterIP, which is the default and the statement: this Service is reached
+  # by Grafana in this namespace and by nothing outside the cluster. Its UI has
+  # no authentication of any kind, so publishing it would let anyone query the
+  # cluster (odd/tasks/pitch-observability.md, S11).
+  ports: [{name: http, port: 9090, targetPort: http}]

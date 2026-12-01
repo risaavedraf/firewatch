@@ -1,0 +1,23 @@
+# COPY of backend/deploy/local/grafana/provisioning/dashboards/firewatch.yml.
+# The body below the blank line is that file unchanged; this header is the
+# only difference. It is a copy because kustomize cannot read a file outside
+# this overlay. Keep it in step by hand and diff it the same way: strip up to
+# the first blank line, then compare with the deploy/local file named above.
+
+# Dashboards are loaded from files, never from the browser: what an operator
+# sees is the reviewed JSON here. Deletion and UI edits are disabled for the
+# same reason — a change that lives only in the running volume is
+# invisible to review and disappears on the next recreate.
+apiVersion: 1
+
+providers:
+  - name: firewatch
+    orgId: 1
+    folder: FireWatch
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /var/lib/grafana/dashboards
+      foldersFromFilesStructure: false

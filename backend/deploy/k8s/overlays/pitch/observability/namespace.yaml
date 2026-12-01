@@ -1,0 +1,22 @@
+# The namespace the two monitoring pods run in, separate from `firewatch`.
+#
+# It is separate so that `default-deny` in the application namespace
+# (base/network.yaml) does not have to describe the scrape, and so that the base's
+# existing admission for a `monitoring` source — `jobs` and `risk` on 8080
+# (base/network.yaml, service-entry-and-data) and `prevention` on 8084
+# (prevention-entry-and-data) — is the rule that covers those three edges. The
+# remaining three targets, and both halves of the Grafana edges, are declared by
+# the overlay itself (observability-network.yaml).
+#
+# The labels are base/namespace.yaml's: the same Pod Security floor for the two
+# pods, so neither can be privileged by omission.
+#
+# deploy/k8s/bootstrap-secrets.sh creates this namespace too, before it writes
+# the material the pods mount, because that script runs before this object is
+# applied. Re-applying this one is what attaches the labels.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

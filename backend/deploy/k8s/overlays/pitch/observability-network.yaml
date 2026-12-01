@@ -1,0 +1,177 @@
+# The network edges of the scrape, both halves in one file.
+#
+# `default-deny` (base/network.yaml) selects every pod in namespace `firewatch`
+# with `policyTypes: [Ingress, Egress]`, so a scrape has to be opened twice: an
+# egress rule on the pod that dials (Prometheus, in `monitoring`) and an ingress
+# rule on the pod that answers. The repository already warns about the same
+# defect in `inference-entry`: a rule that only opens egress leaves the
+# destination shut. Kubernetes unions every policy that selects a pod, so the
+# rules here add to the base's instead of replacing them.
+#
+# Half of the ingress side is already in the base and is not repeated here. It
+# admits `namespaceSelector: kubernetes.io/metadata.name: monitoring` into
+# `jobs` and `risk` on 8080 (base/network.yaml, `service-entry-and-data`) and
+# into `prevention` on 8084 (`prevention-entry-and-data`). Three targets are not
+# covered — the gateway, the model service and the broker's metrics port — and
+# those are the three policies below.
+#
+# The egress halves are in `monitoring`: DNS for both pods, the six scraped ports
+# for Prometheus, and the datasource edge to Prometheus for Grafana, plus the
+# ingress controller's way in to Grafana. The monitoring namespace has no
+# `default-deny` of its own, so these policies are what bound its egress: a pod
+# selected by any egress policy is denied everything that policy does not name.
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gateway-from-monitoring
+  namespace: firewatch
+spec:
+  # The gateway is the only service the Ingress reaches, and its own /metrics is
+  # answered before the bearer check precisely so a scrape can read it
+  # (services/gateway/internal/handler/gateway.go:248). `gateway-entry` opens it
+  # to ingress-nginx only, so this is its second and only other source.
+  podSelector:
+    matchLabels: {app: gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inference-from-monitoring
+  namespace: firewatch
+spec:
+  # One caller (risk) and one certificate, so the pod is closed to everything
+  # else. The model service answers /metrics on the same listener as /predict
+  # (services/inference/cmd/server/main.go:106), and an inference that vanishes
+  # silently is the failure this scrape exists to make visible.
+  podSelector:
+    matchLabels: {app: inference}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{protocol: TCP, port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rabbitmq-metrics-from-monitoring
+  namespace: firewatch
+spec:
+  # The metrics listener only. `rabbitmq-entry` keeps 5671 to the two services
+  # that publish or consume, and `rabbitmq-management` keeps 15671 to the
+  # provisioning Job; 15692 is read-only and carries no credentials.
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: rabbitmq}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: monitoring}
+      ports: [{protocol: TCP, port: 15692}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: dns
+  namespace: monitoring
+spec:
+  # Both monitoring pods are in this namespace instead of `firewatch`, so they do
+  # not inherit `dns-and-oidc`, which is the base's DNS rule for the application
+  # namespace. Without this one every target name fails to resolve and every
+  # scrape reads as a down target — the same "nothing scrapes" outcome as a
+  # Compose DNS name, with a different cause.
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-scrape
+  namespace: monitoring
+spec:
+  # One rule, three ports, one destination namespace: this is the egress half of
+  # all six scrape edges. The three ingress-halves the base already writes are
+  # the other half of the first three; the three policies above are the other
+  # half of the rest. Nothing else is opened: no API server (the pod mounts no
+  # service-account token and uses no service discovery), and no internet.
+  podSelector:
+    matchLabels: {app: prometheus}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: firewatch}
+      ports:
+        - {protocol: TCP, port: 8080}
+        - {protocol: TCP, port: 8084}
+        - {protocol: TCP, port: 15692}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-to-prometheus
+  namespace: monitoring
+spec:
+  # The datasource edge, egress half: the panels are read server-side
+  # (`access: proxy`), so the query leaves this pod and not the browser.
+  podSelector:
+    matchLabels: {app: grafana}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: {app: prometheus}
+      ports: [{protocol: TCP, port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-from-grafana
+  namespace: monitoring
+spec:
+  # The same edge, ingress half. Prometheus's UI has no authentication, which is
+  # why it is never published (odd/tasks/pitch-observability.md, S11); the only
+  # client it admits is the dashboard. `kubectl port-forward` is not subject to
+  # NetworkPolicy, so an operator still reaches the UI from the VM without this
+  # rule changing.
+  podSelector:
+    matchLabels: {app: prometheus}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: grafana}
+      ports: [{protocol: TCP, port: 9090}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-from-ingress
+  namespace: monitoring
+spec:
+  # The public edge: Caddy on the VM host → 127.0.0.1:8443 (kind-config.yaml) →
+  # ingress-nginx → this pod on 3000. The selector is the one `gateway-entry`
+  # uses in base/network.yaml, and the port is the only one Grafana serves.
+  podSelector:
+    matchLabels: {app: grafana}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: ingress-nginx}
+      ports: [{protocol: TCP, port: 3000}]

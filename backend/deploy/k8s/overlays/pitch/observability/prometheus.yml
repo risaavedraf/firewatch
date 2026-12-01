@@ -1,0 +1,89 @@
+# The scrape configuration of the pitch cluster: derived from
+# backend/deploy/local/prometheus.yml, with every Compose DNS name replaced by
+# the Service it names in this cluster. That replacement is the whole point of
+# the file — copying the local one unchanged scrapes nothing and leaves the
+# dashboard empty.
+#
+# The mapping (all six Services live in namespace `firewatch`):
+#
+#   gateway:8080    -> gateway.firewatch.svc:8080      base/workloads.yaml:317
+#   jobs:8080       -> jobs.firewatch.svc:8080         base/workloads.yaml:324
+#   risk:8080       -> risk.firewatch.svc:8080         base/workloads.yaml:331
+#   prevention:8084 -> prevention.firewatch.svc:8084   base/workloads.yaml:338
+#   inference:8080  -> inference.firewatch.svc:8080    base/inference.yaml:131
+#   rabbitmq:15692  -> rabbitmq.firewatch.svc:15692    base/rabbitmq.yaml:71
+#
+# Five of the six are scraped over HTTPS, because that is what they serve: every
+# one of those Services publishes `targetPort: https`, each pod terminates TLS
+# with the mounted key pair (services/*/cmd/server/transport.go calls
+# ListenAndServeTLS), and /metrics is a route on that same listener
+# (services/gateway/internal/handler/gateway.go:248). `ca_file` is the internal
+# CA that signed those certificates; they carry `DNS:<service>.firewatch.svc`
+# among their SANs (bootstrap-secrets.sh, issue_certificate), so hostname
+# verification passes on exactly the name written here. The Secret is a copy of
+# that anchor in this namespace, because a Secret cannot be mounted across one.
+#
+# rabbitmq is the exception, and it is not a downgrade: its metrics listener is
+# the prometheus plugin's plain HTTP port (`prometheus.tcp.port = 15692`,
+# base/rabbitmq.yaml:47), which has no TLS options there, and its Service port
+# carries no `targetPort: https` (base/rabbitmq.yaml:71). Asking for TLS on that
+# port fails to connect, so the scheme says what the listener actually serves.
+global:
+  scrape_interval: 15s
+# Alert rules are evaluated by Prometheus itself. Without an Alertmanager the
+# firing alerts are still visible in the Prometheus UI and as the ALERTS series;
+# routing them is a later integration step, and no Alertmanager is deployed.
+# The file is the same one the local stack loads; see alerts.yml.
+rule_files:
+  - /etc/prometheus/alerts.yml
+scrape_configs:
+  - job_name: jobs
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus-ca/ca.crt
+    static_configs:
+      - targets: ['jobs.firewatch.svc:8080']
+  - job_name: risk
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus-ca/ca.crt
+    static_configs:
+      - targets: ['risk.firewatch.svc:8080']
+  # The gateway exposes its own /metrics (latency, response classes, process
+  # signals) and the error alert is written against those families, so it is
+  # scraped like the other two services. Without this job its series exist and
+  # nobody collects them, and the gateway clause of FireWatchTargetDown can
+  # never fire.
+  - job_name: gateway
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus-ca/ca.crt
+    static_configs:
+      - targets: ['gateway.firewatch.svc:8080']
+  # Plain HTTP: the plugin's port has no TLS listener. It is still inside the
+  # cluster, and NetworkPolicy admits it only from this namespace.
+  - job_name: rabbitmq
+    scheme: http
+    static_configs:
+      - targets: ['rabbitmq.firewatch.svc:15692']
+  # prevention publishes its own /metrics on its contract port, so it is scraped
+  # like the services it shares the database with. It is a distinct port because
+  # the gateway owns :8080 on this stack, and the target is the Service in this
+  # cluster, not the name on a compose network.
+  - job_name: prevention
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus-ca/ca.crt
+    static_configs:
+      - targets: ['prevention.firewatch.svc:8084']
+  # inference publishes its own /metrics on the same port `risk` calls it on, so
+  # it is scraped like the services whose failure it participates in. It is the
+  # one dependency `risk` is designed to survive by failing closed: an inference
+  # that stops answering degrades every classification silently, so the alert
+  # has to be able to see the target instead of reading it as absent.
+  - job_name: inference
+    scheme: https
+    tls_config:
+      ca_file: /etc/prometheus-ca/ca.crt
+    static_configs:
+      - targets: ['inference.firewatch.svc:8080']
