@@ -18,10 +18,10 @@ The final-delivery instructivo prescribes its own tree (§9): `README.md`, `LINK
 | `data/` | `data/`, which is **not in version control**: its CSVs are the delivered sources excluded by `.gitignore`, and the versioned reference is [`PROVENANCE.md`](backend/training/tests/fixtures/delivered/PROVENANCE.md) |
 | `tests/` | the per-service trees under `backend/services/*`, plus [`backend/training/tests/`](backend/training/tests/) and [`frontend/tests/`](frontend/tests/) |
 | `deployment/` | [`backend/deploy/`](backend/deploy/) — Compose files, the Kubernetes base and its overlays, and the load scripts |
-| `docs/` | [`docs/`](docs/); `docs/Informe_Tecnico_Final.pdf` has not been delivered yet, and the architecture documentation that exists is [`backend/docs/architecture.md`](backend/docs/architecture.md) |
-| `docs/arquitectura/`, `docs/diagramas/`, `docs/evidencias/` | the three directories exist and are empty; what documents architecture, diagrams and evidence today is [`backend/docs/`](backend/docs/) and [`odd/`](odd/README.md) |
-| `videos/` | [`videos/`](videos/) — the three §9 names are fixed and the recordings do not exist yet |
-| `presentacion_capsula/` | [`presentacion_capsula/`](presentacion_capsula/) — `PPT_Capsula_Tecnica.pdf` has not been exported yet |
+| `docs/` | [`docs/README.md`](docs/README.md) is the delivery index; the integrated report is [`docs/Informe_Final_FireWatch_ITY1102.pdf`](docs/Informe_Final_FireWatch_ITY1102.pdf) — 15 pages, present locally only — and the architecture sources live in [`backend/docs/`](backend/docs/architecture.md) |
+| `docs/arquitectura/`, `docs/diagramas/`, `docs/evidencias/` | each folder has a README that maps sources without copying them: [`arquitectura`](docs/arquitectura/README.md) (arc42 and C4), [`diagramas`](docs/diagramas/README.md) (report figures 1–4) and [`evidencias`](docs/evidencias/README.md) (what each evidence proves and its limit) |
+| `videos/` | [`videos/`](videos/) — three recordings are shared in the [delivery folder](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) and their local copies are untracked, above 100 MiB: [`Firewatch-pitch.mp4`](videos/Firewatch-pitch.mp4) (1:58), [`Firewatch-manual_de_usuario.mp4`](videos/Firewatch-manual_de_usuario.mp4) (3:22) and [`Firewatch-capsula_tecnica.mp4`](videos/Firewatch-capsula_tecnica.mp4) (9:55). Only the durations are verified, not the content. The §9 names stay fixed in [`LINKS_PROYECTO.md`](LINKS_PROYECTO.md) §3 |
+| `presentacion_capsula/` | [`presentacion_capsula/`](presentacion_capsula/) — `PPT_Capsula_Tecnica.pdf`, 14 pages at 960×540 pt, exported 2026-11-30 from the HTML deck beside it; the deck supports the capsule and is not the video |
 
 ## Running the local demonstration
 
@@ -45,6 +45,7 @@ Open it as `localhost`, never as `127.0.0.1`. The identity provider and the gate
 
 ## Documentation
 
+- [Delivery index: what is versioned, local and pending](docs/README.md)
 - [Backend: run, API walkthrough and limits](backend/README.md#quick-start)
 - [Frontend: the page and how to run it](frontend/README.md)
 - [Architecture and delivery boundaries](backend/docs/architecture.md)
