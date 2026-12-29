@@ -2,7 +2,7 @@
 
 Este directorio es el índice documental de la entrega final de FireWatch: reúne el informe, la arquitectura, los diagramas y las evidencias que el instructivo `Referencias/01_Instructivo_Entrega_Final_Integrada_ITY1102.pdf` pide, y dice qué está versionado, qué existe solo en esta máquina y qué falta. No reemplaza a [`LINKS_PROYECTO.md`](../LINKS_PROYECTO.md), que centraliza los accesos al sistema.
 
-**Estado al 2026-12-01.** El pitch (1:58), el manual de usuario (3:22) y la cápsula técnica (9:55) están grabados y compartidos en la [carpeta de Drive](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing). Las copias locales en `videos/` no están versionadas y solo se verificó la duración, no el contenido. El informe existe en `docs/` pero no está versionado, y su Anexo A (página 15) refleja ese estado.
+**Estado al 2026-12-01, corregido en esta revisión documental.** El pitch (1:58), el manual de usuario (3:22) y la cápsula técnica (9:55) están grabados y compartidos en la [carpeta de Drive](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing). Las copias locales en `videos/` no están versionadas y solo se verificó la duración, no el contenido. El informe [`Informe_Final_FireWatch_ITY1102.pdf`](Informe_Final_FireWatch_ITY1102.pdf) está versionado en `docs/` (commit `b78cb18`). Su nombre sigue sin ser el del §9 (`docs/Informe_Tecnico_Final.pdf`).
 
 ## Camino rápido
 
@@ -25,20 +25,20 @@ Este directorio es el índice documental de la entrega final de FireWatch: reún
 | # | Entregable | Dónde está | Estado | Qué falta |
 | --- | --- | --- | --- | --- |
 | 1 | Sistema final funcionando | `https://firewatch-pitch.pages.dev/` (aplicación) y `https://api.34-176-126-138.sslip.io` (API), entorno de demostración desplegado el 2026-11-30; pila local en [`README.md`](../README.md) | Citado, no re-verificado | Repetir el recorrido completo el día de la presentación. Las corridas y el estado de los accesos están en [`LINKS_PROYECTO.md`](../LINKS_PROYECTO.md) §2 y §5; las credenciales de demostración no están en el repositorio (P1) |
-| 2 | Informe Técnico Final Integrado | [`Informe_Final_FireWatch_ITY1102.pdf`](Informe_Final_FireWatch_ITY1102.pdf), 15 páginas | Local, sin versionar | Decidir si se versiona; §9 lo nombra `docs/Informe_Tecnico_Final.pdf` y este archivo usa otro nombre |
+| 2 | Informe Técnico Final Integrado | [`Informe_Final_FireWatch_ITY1102.pdf`](Informe_Final_FireWatch_ITY1102.pdf), 15 páginas | Versionado | §9 lo nombra `docs/Informe_Tecnico_Final.pdf` y este archivo usa otro nombre |
 | 3 | Repositorio GitHub final | [`github.com/risaavedraf/firewatch`](https://github.com/risaavedraf/firewatch) | Versionado | — |
-| 4 | Cápsula Técnica Integrada (8–10 min) | [Carpeta compartida (Drive)](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) — `Firewatch-capsula_tecnica.mp4`; copia local `videos/Firewatch-capsula_tecnica.mp4` | Compartido (Drive) | Contenido no auditado y reproducción desde la carpeta no verificada; la PPT no reemplaza el video |
-| 5 | Pitch ejecutivo (máximo 2 min) | [Carpeta compartida (Drive)](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) — `Firewatch-pitch.mp4`; copia local [`videos/Firewatch-pitch.mp4`](../videos/Firewatch-pitch.mp4) | Compartido (Drive) | Contenido no auditado y reproducción no verificada |
-| 6 | Cápsula Manual de Usuario (3–5 min) | [Carpeta compartida (Drive)](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) — `Firewatch-manual_de_usuario.mp4`; copia local [`videos/Firewatch-manual_de_usuario.mp4`](../videos/Firewatch-manual_de_usuario.mp4) | Compartido (Drive) | Contenido no auditado y reproducción no verificada |
-| 7 | Documento de enlaces | [`LINKS_PROYECTO.md`](../LINKS_PROYECTO.md) | Versionado | Completar P1, P2, P3 y P7 cuando existan |
+| 4 | Cápsula Técnica Integrada (8–10 min) | [Carpeta compartida (Drive)](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) — `Firewatch-capsula_tecnica.mp4`; la copia local en `videos/` no está versionada | Compartido (Drive) | Contenido no auditado y reproducción desde la carpeta no verificada; la PPT no reemplaza el video |
+| 5 | Pitch ejecutivo (máximo 2 min) | [Carpeta compartida (Drive)](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) — `Firewatch-pitch.mp4`; la copia local en `videos/` no está versionada | Compartido (Drive) | Contenido no auditado y reproducción no verificada |
+| 6 | Cápsula Manual de Usuario (3–5 min) | [Carpeta compartida (Drive)](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing) — `Firewatch-manual_de_usuario.mp4`; la copia local en `videos/` no está versionada | Compartido (Drive) | Contenido no auditado y reproducción no verificada |
+| 7 | Documento de enlaces | [`LINKS_PROYECTO.md`](../LINKS_PROYECTO.md) | Versionado | Completar P1 y P2 cuando existan. P3 es una limitación declarada. P7 queda solo como alineación opcional al nombre del §9: el informe ya está versionado |
 
 ## Cápsulas: grabadas y compartidas en Drive
 
 | Cápsula | Archivo | Duración | Tamaño | Estado |
 | --- | --- | --- | --- | --- |
-| Pitch ejecutivo | [`videos/Firewatch-pitch.mp4`](../videos/Firewatch-pitch.mp4) | 1:58 (117,684 s) | 116.296.756 B (111 MiB) | Grabada; compartida |
-| Manual de usuario | [`videos/Firewatch-manual_de_usuario.mp4`](../videos/Firewatch-manual_de_usuario.mp4) | 3:22 (201,802 s) | 127.677.405 B (122 MiB) | Grabada; compartida |
-| Cápsula técnica | [`videos/Firewatch-capsula_tecnica.mp4`](../videos/Firewatch-capsula_tecnica.mp4) | 9:55 (595,033 s) | 243.273.628 B (232 MiB) | Grabada; compartida |
+| Pitch ejecutivo | Drive: `Firewatch-pitch.mp4` (copia local no versionada) | 1:58 (117,684 s) | 116.296.756 B (111 MiB) | Grabada; compartida |
+| Manual de usuario | Drive: `Firewatch-manual_de_usuario.mp4` (copia local no versionada) | 3:22 (201,802 s) | 127.677.405 B (122 MiB) | Grabada; compartida |
+| Cápsula técnica | Drive: `Firewatch-capsula_tecnica.mp4` (copia local no versionada) | 9:55 (595,033 s) | 243.273.628 B (232 MiB) | Grabada; compartida |
 
 Las tres están en la [carpeta compartida de Drive](https://drive.google.com/drive/folders/1i5wACND4CYErL6CDnh1NGR2cSCif5oX2?usp=sharing); el listado sin sesión muestra los tres nombres y la reproducción desde la carpeta no se verificó. Los archivos de la tabla son los locales, que no están versionados.
 
@@ -80,7 +80,7 @@ El informe numera sus secciones 1–14 y agrega el Anexo A; el instructivo enume
 | [`diagramas/README.md`](diagramas/README.md) | Inventario de figuras, su ubicación exacta y su fuente |
 | [`evidencias/README.md`](evidencias/README.md) | Qué acredita cada evidencia, con fecha y límite, incluido el mapa de los bloques de la cápsula |
 | [`presentaciones/`](presentaciones/) | Guiones de pitch, manual, cápsula y presentación del 01-12 |
-| [`Informe_Final_FireWatch_ITY1102.pdf`](Informe_Final_FireWatch_ITY1102.pdf) | Informe técnico final integrado (local, sin versionar) |
+| [`Informe_Final_FireWatch_ITY1102.pdf`](Informe_Final_FireWatch_ITY1102.pdf) | Informe técnico final integrado (versionado; el nombre no es el del §9) |
 
 ## Verificación reproducible
 
@@ -99,5 +99,5 @@ La primera línea muestra `Grabado; compartido` tres veces, una por fila; las l�
 ## Pendientes antes de entregar
 
 - [ ] Verificar la reproducción de los tres videos desde la carpeta compartida y revisar su contenido antes de la presentación: el listado sin sesión se comprobó, la reproducción no.
-- [ ] Decidir si el informe se versiona en `docs/` y si se alinea al nombre que pide §9.
+- [ ] El informe ya está versionado como `docs/Informe_Final_FireWatch_ITY1102.pdf`. Queda decidir si se alinea al nombre que pide §9 (`docs/Informe_Tecnico_Final.pdf`).
 - [ ] Repetir los diez casos de prueba del §10.1 si la defensa los exige: el informe declara que no se repitieron en esta versión.
